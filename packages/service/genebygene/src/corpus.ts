@@ -1,3 +1,4 @@
+import type { ShippingOverrides } from "./shipping.js"
 import type { AttributeDefinitionDto, EventTypeDto, ProductDto } from "./types.js"
 
 export const CORPUS_VERSION = "synthetic-v1"
@@ -126,6 +127,7 @@ export type Catalog = "production" | "staging" | "both"
 export const CATALOGS: readonly Catalog[] = ["production", "staging", "both"]
 
 export type GeneByGeneCorpus = {
+  shipping?: ShippingOverrides
   productionProducts: readonly ProductDto[]
   stagingProducts: readonly ProductDto[]
   productCodes?: Readonly<Record<string, string>>

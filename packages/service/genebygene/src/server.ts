@@ -1,8 +1,9 @@
 /// <reference types="node" />
 import { readFileSync } from "node:fs"
 import { type Listening, listen, type ServeTarget } from "@crvouga/mockingbird-adapter-node"
-import type { GeneByGeneCorpus } from "./corpus.js"
+import { DEFAULT_CORPUS, type GeneByGeneCorpus } from "./corpus.js"
 import { createRuntime, type GeneByGeneRuntime, type GeneByGeneRuntimeOptions } from "./runtime.js"
+import { validateShippingOverrides } from "./shipping.js"
 
 /** Port `mockingbird-genebygene serve` listens on when none is given. */
 export const DEFAULT_PORT = 8788
@@ -40,6 +41,12 @@ function readCorpus(path: string): GeneByGeneCorpus {
   return data
 }
 
+const readShipping = (path: string) => {
+  const data: unknown = JSON.parse(readFileSync(path, "utf8"))
+  validateShippingOverrides(data)
+  return data
+}
+
 /** How `serve` (and `serve --config`) builds the Gene by Gene mock from flags. */
 export const serveTarget: ServeTarget = {
   name: "genebygene",
@@ -49,6 +56,11 @@ export const serveTarget: ServeTarget = {
       type: "string",
       value: "<file>",
       description: "Serve a private GeneByGeneCorpus from JSON",
+    },
+    shipping: {
+      type: "string",
+      value: "<file>",
+      description: "Override the corpus shipping configuration from JSON",
     },
     "webhook-url": {
       type: "string",
@@ -96,6 +108,8 @@ export const serveTarget: ServeTarget = {
   },
   create: (values, common) => {
     const path = text(values.corpus)
+    const shippingPath = text(values.shipping)
+    const corpus = path ? readCorpus(path) : DEFAULT_CORPUS
     const url = text(values["webhook-url"])
     const secret = text(values["webhook-secret"])
     const endpoint = text(values["results-s3-endpoint"])
@@ -109,7 +123,11 @@ export const serveTarget: ServeTarget = {
     const clientId = text(values["client-id"])
     const clientSecret = text(values["client-secret"])
     return createRuntime({
-      ...(path ? { corpus: readCorpus(path) } : {}),
+      ...(shippingPath
+        ? { corpus: { ...corpus, shipping: readShipping(shippingPath) } }
+        : path
+          ? { corpus }
+          : {}),
       ...(url ? { webhooks: { url, ...(secret ? { secret } : {}) } } : {}),
       ...(endpoint && bucket
         ? {
