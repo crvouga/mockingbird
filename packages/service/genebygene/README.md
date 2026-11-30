@@ -34,6 +34,25 @@ slot with 15 s sleeps and 300 s waits resolve in milliseconds.
 
 When upgrading, update assertions that pin example shipping prices or addresses to the synthetic fixtures in this version.
 
+## Shipping overrides
+
+`GeneByGeneCorpus.shipping` accepts JSON-compatible overrides for domestic `couriers`,
+`internationalCouriers`, `zoneFactors`, `anchorZip`, `residentialDhlSurcharge`, and `addresses`.
+Each courier contains `courierName`, `courierServiceCode`, `courierServiceDisplayName`,
+`anchorPrice`, `isOneRate`, and `transitDaysByZone` (integer transit days for zones 2–9).
+Courier lists replace the corresponding default menu. Zone factors merge with the defaults;
+address rows replace the built-in deliverability examples. Namespace rows added through
+`PUT /__admin/addresses/corpus` can still allow an otherwise rejected address.
+
+Pass the same corpus to `createRuntime({ corpus })` or `createServer({ corpus })`, or use
+`serve --corpus catalog.json`. `serve --shipping shipping.json` supplies shipping overrides
+separately and takes precedence over `corpus.shipping`; fleet service flags accept the same
+option. Configuration is validated before serving. Quotes, order placement and shipment
+address edits use the overrides, including stored outbound shipping prices. Reset keeps the
+configured defaults; restoring a snapshot requires the same corpus configuration.
+
+Without overrides, the synthetic shipping prices and address examples stay unchanged.
+
 ## Install
 
 ```bash

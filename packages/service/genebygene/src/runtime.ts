@@ -16,6 +16,7 @@ import { CATALOGS, type Catalog, CORPUS_VERSION, type GeneByGeneCorpus } from ".
 import { type CustomResults, RESULT_FIXTURES, type ResultFixture } from "./fixtures/index.js"
 import { document } from "./generated/openapi.js"
 import { GENEBYGENE_NAMESPACE, GeneByGeneAPI, tokenCredential } from "./index.js"
+import { validateShippingOverrides } from "./shipping.js"
 import type { AddressDto, BlockMode, ProductDto, Settings } from "./types.js"
 import { gxgSigner } from "./webhooks.js"
 
@@ -396,6 +397,7 @@ const SUBSCRIPTION_PREFIX = "gxg_sub_"
  * clock control, fault presets, GxG-signed notifications and a request journal.
  */
 export const createRuntime = (options: GeneByGeneRuntimeOptions = {}): GeneByGeneRuntime => {
+  if (options.corpus?.shipping !== undefined) validateShippingOverrides(options.corpus.shipping)
   const { url, secret, events, retryDelaysMs, fetch: send } = options.webhooks ?? {}
   const hub = createWebhookHub({
     signer: gxgSigner(),

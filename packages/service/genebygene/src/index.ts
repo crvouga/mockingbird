@@ -50,6 +50,7 @@ import {
   RETURN_COURIER,
   type ShippingOption,
   trackingNumberFor,
+  validateShippingOverrides,
 } from "./shipping.js"
 import { GeneByGeneState, netIso } from "./state.js"
 import type {
@@ -106,7 +107,14 @@ export {
 } from "./fixtures/index.js"
 export type { OperationId, SupportedOperationId } from "./generated/openapi.js"
 export { document, operationIds, supportedOperationIds } from "./generated/openapi.js"
-export type { CorpusAddress, CorpusKind, CourierService, ShippingOption } from "./shipping.js"
+export type {
+  CorpusAddress,
+  CorpusKind,
+  CourierOverride,
+  CourierService,
+  ShippingOption,
+  ShippingOverrides,
+} from "./shipping.js"
 export {
   ADDRESS_CORPUS,
   addressValidationErrors,
@@ -675,6 +683,7 @@ export class GeneByGeneAPI implements FetchAPI {
 
   constructor(options: GeneByGeneAPIOptions = {}) {
     this.corpus = options.corpus ?? DEFAULT_CORPUS
+    if (this.corpus.shipping !== undefined) validateShippingOverrides(this.corpus.shipping)
     const sqlite = bootSqlite(options.sqlite)
     const namespace = options.namespace ?? GENEBYGENE_NAMESPACE
     this.now = options.now ?? (() => Date.now())
@@ -918,11 +927,11 @@ export class GeneByGeneAPI implements FetchAPI {
     const quotable = this.quotable(productId)
     if (quotable === "http500") return { kind: "http500" }
     if (quotable === "http400") return { kind: "http400" }
-    const verdict = quoteVerdict(address)
+    const verdict = quoteVerdict(address, this.corpus.shipping)
     if (verdict.kind !== "ok") return verdict
     if (quantity < 1)
       return { kind: "errorMessages", errorMessages: ["Quantity must be at least 1."] }
-    const menu = quoteMenu(address as AddressDto, this.now()) as {
+    const menu = quoteMenu(address as AddressDto, this.now(), this.corpus.shipping) as {
       zone: number
       options: ShippingOption[]
     }
@@ -976,7 +985,7 @@ export class GeneByGeneAPI implements FetchAPI {
    */
   classify(input: { address: AddressDto; productId?: string; courierServiceCode?: string }) {
     const quote = this.quote(input.productId ?? this.corpus.defaultProductId ?? "", input.address)
-    const place = placeCheck(input.address, this.extraCorpus())
+    const place = placeCheck(input.address, this.extraCorpus(), this.corpus.shipping)
     const menu = quote.kind === "options" ? quote.options : []
     const code = input.courierServiceCode
     const badCourier = code !== undefined && !this.courierAllowed(code, menu)
@@ -996,7 +1005,7 @@ export class GeneByGeneAPI implements FetchAPI {
    * undefined when the address would ship. `forceNotFound` is the `address_not_found` preset.
    */
   private placeRefusal(address: AddressDto | undefined, forceNotFound = false) {
-    const check = placeCheck(address, this.extraCorpus())
+    const check = placeCheck(address, this.extraCorpus(), this.corpus.shipping)
     if (!check.ok) return errorDto(400, notValidatedMessage(address, check.reason))
     if (forceNotFound) return errorDto(400, notValidatedMessage(address, MESSAGES.addressNotFound))
     return undefined
@@ -1145,7 +1154,8 @@ export class GeneByGeneAPI implements FetchAPI {
           if (refused) return refused
           const code = str(shipment.courierServiceCode)
           if (!code) return errorDto(400, "A courier service code is required for each shipment.")
-          const menu = quoteMenu(address as AddressDto, this.now())?.options ?? []
+          const menu =
+            quoteMenu(address as AddressDto, this.now(), this.corpus.shipping)?.options ?? []
           if (!this.courierAllowed(code, menu)) {
             return errorDto(
               400,
@@ -1205,7 +1215,7 @@ export class GeneByGeneAPI implements FetchAPI {
           // Echoed field for field, including the nulls the caller sent.
           const address = fullAddress(shipment.address as AddressDto)
           const code = String(shipment.courierServiceCode)
-          const option = quoteMenu(address, this.now())?.options.find(
+          const option = quoteMenu(address, this.now(), this.corpus.shipping)?.options.find(
             (o) => o.courierServiceCode === code,
           )
           const fulfillment: FulfillmentRecord = {

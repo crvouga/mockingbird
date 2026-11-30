@@ -42,6 +42,117 @@ export type CourierService = {
   transitDays: (zone: number) => number
 }
 
+/** JSON-compatible courier, with transit days for zones 2 through 9. */
+export type CourierOverride = Omit<CourierService, "transitDays"> & {
+  transitDaysByZone: Readonly<Record<number, number>>
+}
+
+export type ShippingOverrides = {
+  couriers?: readonly CourierOverride[]
+  internationalCouriers?: readonly CourierOverride[]
+  zoneFactors?: Readonly<Record<number, number>>
+  anchorZip?: string
+  residentialDhlSurcharge?: number
+  /** Replaces the built-in address rows; namespace admin rows still take precedence. */
+  addresses?: readonly CorpusAddress[]
+}
+
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+
+/** Reject invalid JSON configuration before serving any requests. */
+export function validateShippingOverrides(value: unknown): asserts value is ShippingOverrides {
+  const invalid = (field: string): never => {
+    throw new Error(`Invalid shipping override: ${field}`)
+  }
+  if (!record(value)) invalid("expected an object")
+  const shipping = value as Record<string, unknown>
+  if (
+    shipping.anchorZip !== undefined &&
+    (typeof shipping.anchorZip !== "string" || !/^\d{5}$/.test(shipping.anchorZip))
+  ) {
+    invalid("anchorZip must be five digits")
+  }
+  if (
+    shipping.residentialDhlSurcharge !== undefined &&
+    (typeof shipping.residentialDhlSurcharge !== "number" ||
+      !Number.isFinite(shipping.residentialDhlSurcharge) ||
+      shipping.residentialDhlSurcharge < 0)
+  ) {
+    invalid("residentialDhlSurcharge must be finite and nonnegative")
+  }
+  if (shipping.zoneFactors !== undefined) {
+    if (!record(shipping.zoneFactors)) invalid("zoneFactors must be an object")
+    for (const [zone, factor] of Object.entries(shipping.zoneFactors as Record<string, unknown>)) {
+      if (
+        !/^[2-9]$/.test(zone) ||
+        typeof factor !== "number" ||
+        !Number.isFinite(factor) ||
+        factor <= 0
+      ) {
+        invalid("zoneFactors must contain positive finite factors for zones 2 through 9")
+      }
+    }
+  }
+  for (const key of ["couriers", "internationalCouriers"]) {
+    const rows = shipping[key]
+    if (rows === undefined) continue
+    if (!Array.isArray(rows) || rows.length === 0) {
+      invalid("couriers must be a nonempty array")
+    }
+    const codes = new Set<string>()
+    for (const courier of rows as unknown[]) {
+      if (!record(courier)) invalid("courier must be an object")
+      const row = courier as Record<string, unknown>
+      for (const key of ["courierName", "courierServiceCode", "courierServiceDisplayName"]) {
+        if (typeof row[key] !== "string" || !row[key]) invalid(`courier.${key} must be nonempty`)
+      }
+      if (codes.has(row.courierServiceCode as string)) invalid("duplicate courier service code")
+      codes.add(row.courierServiceCode as string)
+      if (
+        typeof row.anchorPrice !== "number" ||
+        !Number.isFinite(row.anchorPrice) ||
+        row.anchorPrice < 0
+      ) {
+        invalid("courier.anchorPrice must be finite and nonnegative")
+      }
+      if (typeof row.isOneRate !== "boolean") invalid("courier.isOneRate must be boolean")
+      if (!record(row.transitDaysByZone)) invalid("courier.transitDaysByZone must be an object")
+      const days = row.transitDaysByZone as Record<string, unknown>
+      for (let zone = 2; zone <= 9; zone += 1) {
+        const day = days[zone]
+        if (typeof day !== "number" || !Number.isSafeInteger(day) || day < 0) {
+          invalid(`courier.transitDaysByZone.${zone} must be a nonnegative integer`)
+        }
+      }
+    }
+  }
+  if (shipping.addresses !== undefined) {
+    if (!Array.isArray(shipping.addresses)) invalid("addresses must be an array")
+    for (const address of shipping.addresses as unknown[]) {
+      if (!record(address)) invalid("address must be an object")
+      const row = address as Record<string, unknown>
+      if (row.kind !== "quote-ok-place-ok" && row.kind !== "quote-ok-place-not-found") {
+        invalid("address.kind is unsupported")
+      }
+      for (const key of ["addressLine1", "city", "stateOrRegion", "postalCode", "note"]) {
+        if (typeof row[key] !== "string") invalid(`address.${key} must be a string`)
+      }
+      if (!/^\d{5}(-\d{4})?$/.test(row.postalCode as string))
+        invalid("address.postalCode must be a ZIP")
+    }
+  }
+}
+
+const configuredCouriers = (
+  rows: readonly CourierOverride[] | undefined,
+  defaults: readonly CourierService[],
+): readonly CourierService[] =>
+  rows?.map(({ transitDaysByZone, ...courier }) => ({
+    ...courier,
+    transitDays: (zone: number) => transitDaysByZone[zone] as number,
+  })) ?? defaults
+
 const DHL_EXPEDITED: CourierService = {
   courierName: "DHL",
   courierServiceCode: "DHL_PARCEL_EXPEDITED",
@@ -194,12 +305,17 @@ export const zoneFor = (zip3: string): number | undefined => {
 }
 
 /** Zone 8 (Hawaii, Alaska) drops FedEx Express Saver, as staging quotes it. */
-export const menuFor = (zone: number): readonly CourierService[] =>
-  zone === INTERNATIONAL_ZONE
-    ? INTERNATIONAL_SERVICES
-    : zone === 8
-      ? COURIER_SERVICES.filter((s) => s.courierServiceCode !== "FEDEX_EXPRESS_SAVER_ONE_RATE")
-      : COURIER_SERVICES
+export const menuFor = (
+  zone: number,
+  shipping: ShippingOverrides = {},
+): readonly CourierService[] => {
+  if (zone === INTERNATIONAL_ZONE)
+    return configuredCouriers(shipping.internationalCouriers, INTERNATIONAL_SERVICES)
+  const couriers = configuredCouriers(shipping.couriers, COURIER_SERVICES)
+  return zone === 8
+    ? couriers.filter((s) => s.courierServiceCode !== "FEDEX_EXPRESS_SAVER_ONE_RATE")
+    : couriers
+}
 
 /** Round half away from zero to cents. */
 export const roundCents = (value: number): number =>
@@ -213,15 +329,17 @@ export const priceFor = (
   service: CourierService,
   zone: number,
   options: { residential: boolean; zip5: string },
+  shipping: ShippingOverrides = {},
 ): number => {
-  const base = roundCents(
-    (service.anchorPrice * (ZONE_FACTORS[zone] ?? 1)) / (ZONE_FACTORS[6] as number),
-  )
+  const factors = { ...ZONE_FACTORS, ...shipping.zoneFactors }
+  const base = roundCents((service.anchorPrice * (factors[zone] ?? 1)) / (factors[6] as number))
   const surcharge =
     options.residential &&
     service.courierServiceCode === "DHL_PARCEL_EXPEDITED" &&
-    options.zip5 !== ANCHOR_ZIP
-  return surcharge ? roundCents(base + RESIDENTIAL_DHL_SURCHARGE) : base
+    options.zip5 !== (shipping.anchorZip ?? ANCHOR_ZIP)
+  return surcharge
+    ? roundCents(base + (shipping.residentialDhlSurcharge ?? RESIDENTIAL_DHL_SURCHARGE))
+    : base
 }
 
 // --- ZIP3 → state (USPS prefix assignments) -----------------------------------------------------
@@ -499,7 +617,10 @@ export type QuoteVerdict =
  * international FedEx menu outside the US. Values are judged as sent: nothing is trimmed,
  * abbreviated or coerced.
  */
-export const quoteVerdict = (address: AddressDto | undefined): QuoteVerdict => {
+export const quoteVerdict = (
+  address: AddressDto | undefined,
+  shipping: ShippingOverrides = {},
+): QuoteVerdict => {
   const errors = addressValidationErrors(address)
   if (Object.keys(errors).length > 0) return { kind: "validation", errors }
   const a = address as AddressDto
@@ -511,7 +632,8 @@ export const quoteVerdict = (address: AddressDto | undefined): QuoteVerdict => {
   }
   if (us && !US_STATES.has(state)) errorMessages.push(MESSAGES.state)
   if (errorMessages.length > 0) return { kind: "errorMessages", errorMessages }
-  if (!us) return { kind: "ok", zone: INTERNATIONAL_ZONE, services: INTERNATIONAL_SERVICES }
+  if (!us)
+    return { kind: "ok", zone: INTERNATIONAL_ZONE, services: menuFor(INTERNATIONAL_ZONE, shipping) }
   const postal = a.postalCode ?? ""
   if (!/^\d{5}(-\d{4})?$/.test(postal)) return { kind: "carrier", message: MESSAGES.postal }
   const zip3 = postal.slice(0, 3)
@@ -520,10 +642,25 @@ export const quoteVerdict = (address: AddressDto | undefined): QuoteVerdict => {
     TERRITORY_STATES.has(state) ||
     inRange(Number(zip3), TERRITORY_ZIP3) ||
     (typeof a.addressLine1 === "string" && PO_BOX.test(a.addressLine1))
-  if (dhlOnly) return { kind: "ok", zone, services: [DHL_EXPEDITED] }
+  const couriers = menuFor(zone, shipping)
+  if (dhlOnly)
+    return {
+      kind: "ok",
+      zone,
+      services: couriers.filter((service) => service.courierServiceCode === "DHL_PARCEL_EXPEDITED"),
+    }
   const assigned = stateForZip3(zip3)
   if (assigned && assigned !== state) return { kind: "carrier", message: MESSAGES.zipState }
-  return { kind: "ok", zone, services: menuFor(zone) }
+  return {
+    kind: "ok",
+    zone,
+    services:
+      zone === 8
+        ? couriers.filter(
+            (service) => service.courierServiceCode !== "FEDEX_EXPRESS_SAVER_ONE_RATE",
+          )
+        : couriers,
+  }
 }
 
 export type PlaceClass =
@@ -541,8 +678,9 @@ export type PlaceClass =
 export const placeCheck = (
   address: AddressDto | undefined,
   extra: readonly CorpusAddress[] = [],
+  shipping: ShippingOverrides = {},
 ): PlaceClass => {
-  const verdict = quoteVerdict(address)
+  const verdict = quoteVerdict(address, shipping)
   if (verdict.kind === "validation") {
     const [first] = Object.values(verdict.errors).flat()
     return { ok: false, kind: "structural", reason: first as string }
@@ -561,7 +699,7 @@ export const placeCheck = (
   const line = normalizeLine(a.addressLine1 as string)
   const zip5 = (a.postalCode as string).slice(0, 5)
   const zip3 = zip5.slice(0, 3)
-  const corpus = [...extra, ...ADDRESS_CORPUS]
+  const corpus = [...extra, ...(shipping.addresses ?? ADDRESS_CORPUS)]
   const listed = (kind: CorpusKind) =>
     corpus.some(
       (row) =>
@@ -595,8 +733,9 @@ export type ShippingOption = {
 export const quoteMenu = (
   address: AddressDto,
   nowMs: number,
+  shipping: ShippingOverrides = {},
 ): { zone: number; options: ShippingOption[] } | undefined => {
-  const verdict = quoteVerdict(address)
+  const verdict = quoteVerdict(address, shipping)
   if (verdict.kind !== "ok") return undefined
   const { zone } = verdict
   const zip5 = (address.postalCode ?? "").slice(0, 5)
@@ -611,7 +750,7 @@ export const quoteMenu = (
         courierServiceCode: service.courierServiceCode,
         courierServiceDisplayName: service.courierServiceDisplayName,
         estimatedShipDate: net7(chicagoToUtc(ship, 8)),
-        estimatedPrice: priceFor(service, zone, { residential, zip5 }),
+        estimatedPrice: priceFor(service, zone, { residential, zip5 }, shipping),
         estimatedDeliveryDate:
           transit > 0 ? net7(chicagoToUtc(addBusinessDays(ship, transit), 17)) : null,
         attributes: { isSaturdayDelivery: "false", isOneRate: String(service.isOneRate) },
