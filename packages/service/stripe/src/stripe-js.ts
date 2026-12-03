@@ -611,9 +611,9 @@ export const stripeJs = (base: string): string => `/* Mockingbird Stripe.js stan
     "4000000000009995": "tok_chargeDeclinedInsufficientFunds",
     "4000000000000069": "tok_chargeDeclinedExpiredCard",
     "4000000000000341": "tok_chargeCustomerFail",
-    "4000002500003155": "tok_threeDSecure2Required",
+    "4000002500003155": "tok_mockingbird_card_3155",
     "4000002760003184": "tok_threeDSecureRequired",
-    "4000000000003220": "tok_authenticationRequired",
+    "4000000000003220": "tok_mockingbird_card_3220",
     "4000000000000259": "tok_createDispute",
     "4000051230000072": "tok_hsa",
   };

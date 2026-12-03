@@ -297,6 +297,119 @@ export const SHOPIFY_SDL = /* GraphQL */ `
     deliveredAt: DateTime
   }
 
+  enum FulfillmentOrderStatus {
+    OPEN
+    CLOSED
+    CANCELLED
+  }
+
+  enum FulfillmentOrderRequestStatus {
+    UNSUBMITTED
+  }
+
+  type FulfillmentOrderAssignedLocation {
+    name: String!
+  }
+
+  type FulfillmentOrder {
+    id: ID!
+    status: FulfillmentOrderStatus!
+    requestStatus: FulfillmentOrderRequestStatus!
+    assignedLocation: FulfillmentOrderAssignedLocation!
+  }
+
+  type FulfillmentOrderEdge {
+    cursor: String!
+    node: FulfillmentOrder!
+  }
+
+  type FulfillmentOrderConnection {
+    nodes: [FulfillmentOrder!]!
+    edges: [FulfillmentOrderEdge!]!
+    pageInfo: PageInfo!
+  }
+
+  input UniqueMetafieldValueInput {
+    namespace: String
+    key: String!
+    value: String!
+  }
+
+  input OrderIdentifierInput {
+    id: ID
+    customId: UniqueMetafieldValueInput
+  }
+
+  input MetafieldCapabilityUniqueValuesInput {
+    enabled: Boolean!
+  }
+
+  input MetafieldCapabilityCreateInput {
+    uniqueValues: MetafieldCapabilityUniqueValuesInput
+  }
+
+  input MetafieldDefinitionInput {
+    name: String!
+    namespace: String
+    key: String!
+    type: String!
+    ownerType: MetafieldOwnerType!
+    description: String
+    capabilities: MetafieldCapabilityCreateInput
+  }
+
+  type MetafieldDefinitionType {
+    name: String!
+  }
+
+  type MetafieldCapabilityUniqueValues {
+    enabled: Boolean!
+  }
+
+  type MetafieldCapabilities {
+    uniqueValues: MetafieldCapabilityUniqueValues!
+  }
+
+  type MetafieldDefinition {
+    id: ID!
+    name: String!
+    namespace: String!
+    key: String!
+    ownerType: MetafieldOwnerType!
+    description: String
+    type: MetafieldDefinitionType!
+    capabilities: MetafieldCapabilities!
+  }
+
+  type MetafieldDefinitionEdge {
+    cursor: String!
+    node: MetafieldDefinition!
+  }
+
+  type MetafieldDefinitionConnection {
+    nodes: [MetafieldDefinition!]!
+    edges: [MetafieldDefinitionEdge!]!
+    pageInfo: PageInfo!
+  }
+
+  enum MetafieldDefinitionCreateUserErrorCode {
+    BLANK
+    INVALID
+    INVALID_CAPABILITY
+    TAKEN
+  }
+
+  type MetafieldDefinitionCreateUserError {
+    field: [String!]
+    message: String!
+    code: MetafieldDefinitionCreateUserErrorCode
+  }
+
+  type MetafieldDefinitionCreatePayload {
+    createdDefinition: MetafieldDefinition
+    userErrors: [MetafieldDefinitionCreateUserError!]!
+  }
+
   type Order {
     id: ID!
     legacyResourceId: UnsignedInt64!
@@ -306,6 +419,8 @@ export const SHOPIFY_SDL = /* GraphQL */ `
     note: String
     tags: [String!]!
     test: Boolean!
+    sourceIdentifier: String
+    requiresShipping: Boolean!
     sourceName: String
     currencyCode: CurrencyCode!
     createdAt: DateTime!
@@ -321,6 +436,7 @@ export const SHOPIFY_SDL = /* GraphQL */ `
     shippingAddress: MailingAddress
     lineItems(first: Int, after: String): LineItemConnection!
     fulfillments(first: Int): [Fulfillment!]!
+    fulfillmentOrders(first: Int, after: String, last: Int, before: String, reverse: Boolean): FulfillmentOrderConnection!
     metafield(namespace: String, key: String!): Metafield
     metafields(first: Int, after: String, namespace: String): MetafieldConnection!
   }
@@ -437,6 +553,7 @@ export const SHOPIFY_SDL = /* GraphQL */ `
     currency: CurrencyCode
     financialStatus: OrderCreateFinancialStatus
     sourceName: String
+    sourceIdentifier: String
     test: Boolean
     processedAt: DateTime
     lineItems: [OrderCreateLineItemInput!]
@@ -519,6 +636,17 @@ export const SHOPIFY_SDL = /* GraphQL */ `
   type Query {
     shop: Shop!
     order(id: ID!): Order
+    orderByIdentifier(identifier: OrderIdentifierInput!): Order
+    metafieldDefinitions(
+      ownerType: MetafieldOwnerType!
+      namespace: String
+      key: String
+      first: Int
+      after: String
+      last: Int
+      before: String
+      reverse: Boolean
+    ): MetafieldDefinitionConnection!
     draftOrder(id: ID!): DraftOrder
     productVariant(id: ID!): ProductVariant
     productVariants(
@@ -545,6 +673,7 @@ export const SHOPIFY_SDL = /* GraphQL */ `
     orderCreate(order: OrderCreateOrderInput!, options: OrderCreateOptionsInput): OrderCreatePayload
     draftOrderCreate(input: DraftOrderInput!): DraftOrderCreatePayload
     draftOrderComplete(id: ID!, paymentPending: Boolean, sourceName: String): DraftOrderCompletePayload
+    metafieldDefinitionCreate(definition: MetafieldDefinitionInput!): MetafieldDefinitionCreatePayload
     metafieldsSet(metafields: [MetafieldsSetInput!]!): MetafieldsSetPayload
     webhookSubscriptionCreate(
       topic: WebhookSubscriptionTopic!

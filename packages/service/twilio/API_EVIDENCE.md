@@ -21,3 +21,23 @@ The emulator keeps the vendor form of these URIs under every mount. The un-prefi
 the same newest-first order, so a raw client following the URIs from the emulator origin pages
 correctly. Tested in `twilio.collections.test.ts` (`#762` tests), including twilio-node paging
 `PageSize=1` across two pages with and without the `/api` prefix.
+
+## Recipient refusals and scripted delivery (#949, #950)
+
+**Best guess, not oracle-verified.** `bun run parity` reported missing `TWILIO_ACCOUNT_SID` and
+`TWILIO_AUTH_TOKEN`. Real SMS sends were skipped. The offline acceptance tests use
+`twilio@5.13.1`, including its `validateRequest` signature verifier.
+
+- Twilio's error pages give the descriptions of [21610](https://www.twilio.com/docs/api/errors/21610),
+  [21614](https://www.twilio.com/docs/api/errors/21614), [21408](https://www.twilio.com/docs/api/errors/21408)
+  and [30003–30008](https://www.twilio.com/docs/api/errors). The recipient controls set these
+  deterministically for tests. HTTP 400 defaults, custom refusal status and fault precedence
+  are emulator decisions.
+- Twilio's [Advanced Opt-Out guide](https://www.twilio.com/docs/messaging/tutorials/advanced-opt-out)
+  describes service-level keyword handling. The emulator uses the issue's fixed English keyword
+  set and keys each block by account, recipient and sender or Messaging Service.
+- Twilio's [Message resource](https://www.twilio.com/docs/messaging/api/message-resource),
+  [outbound status callbacks](https://www.twilio.com/docs/messaging/guides/outbound-message-status-in-status-callbacks)
+  and [webhook security](https://www.twilio.com/docs/usage/webhooks/webhooks-security) describe
+  the states, callback payload and HMAC. The direct transitions, optional carrier errors,
+  conflict response and namespace-clock schedule are explicit controls for scripting outcomes.

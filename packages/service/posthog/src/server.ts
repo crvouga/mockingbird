@@ -1,7 +1,8 @@
 /// <reference types="node" />
+import { readFileSync } from "node:fs"
 import { type Listening, listen, type ServeTarget } from "@crvouga/mockingbird-adapter-node"
 import { ACME_FLAG_STATE } from "./flag-state-fixture.js"
-import { specsFromState } from "./import.js"
+import { parseFlagImport } from "./import.js"
 import { createRuntime, type PostHogRuntime, type PostHogRuntimeOptions } from "./runtime.js"
 
 /** Port `mockingbird-posthog serve` listens on when none is given. */
@@ -40,6 +41,11 @@ export const serveTarget: ServeTarget = {
       value: "<dev|prod>",
       description: "Seed every namespace from the synthetic member-app example",
     },
+    "import-flags-file": {
+      type: "string",
+      value: "<path>",
+      description: "Seed every namespace from a JSON flag snapshot",
+    },
     "session-recording": {
       type: "boolean",
       description: "Advertise session recording ({endpoint: /s/}) in remote config",
@@ -50,8 +56,27 @@ export const serveTarget: ServeTarget = {
     if (env !== undefined && env !== "dev" && env !== "prod") {
       throw new Error('--import-flags must be "dev" or "prod"')
     }
+    const file = text(values["import-flags-file"])
+    const snapshot: unknown = file
+      ? JSON.parse(readFileSync(file, "utf8"))
+      : env
+        ? ACME_FLAG_STATE
+        : undefined
+    const report = file || env ? parseFlagImport(snapshot, { env: env ?? "dev" }) : undefined
+    if (report && "detail" in report) throw new Error(`${report.attr}: ${report.detail}`)
+    if (report?.unmodelled.length) {
+      console.warn("PostHog snapshot contains unsupported filters", report.unmodelled)
+    }
     return createRuntime({
-      ...(env ? { flags: specsFromState(ACME_FLAG_STATE, { env }) } : {}),
+      ...(report ? { flags: report.specs } : {}),
+      ...(file
+        ? {
+            readFlagSnapshot: (name: string) => {
+              if (name !== file) throw new Error("unknown snapshot")
+              return JSON.parse(readFileSync(file, "utf8")) as unknown
+            },
+          }
+        : {}),
       ...(values["session-recording"] === true ? { settings: { sessionRecording: true } } : {}),
       ...(common.adminPrefix !== undefined ? { adminPrefix: common.adminPrefix } : {}),
       ...(common.adminKey !== undefined ? { adminKey: common.adminKey } : {}),

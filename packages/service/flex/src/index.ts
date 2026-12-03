@@ -30,6 +30,7 @@ import {
 import {
   type CustomerRecord,
   FlexState,
+  type LastPaymentError,
   type LineItemRecord,
   NEXT_ACTION_TYPES,
   type NextAction,
@@ -97,6 +98,7 @@ export const FLEX_EVENT_TYPES = [
   "checkout.session.expired",
   "checkout_session.expired",
   "payment_intent.succeeded",
+  "payment_intent.payment_failed",
   "customer.subscription.created",
   "refund.created",
   "refund.updated",
@@ -623,12 +625,14 @@ export class FlexAPI implements FetchAPI {
       this.settle(session.checkout_session_id, { paymentMethod: method.payment_method_id })
       return
     }
+    if (outcome === "declined") {
+      this.decline(session.checkout_session_id, {}, method.payment_method_id)
+      return
+    }
     this.setPaymentIntent(session.checkout_session_id, {
-      status: outcome === "declined" ? "requires_payment_method" : "requires_action",
+      status: "requires_action",
       payment_method: method.payment_method_id,
     })
-    if (outcome === "declined")
-      this.emitSession("checkout.session.async_payment_failed", session.checkout_session_id)
   }
 
   private view(context: OperationContext): SessionView {
@@ -646,11 +650,13 @@ export class FlexAPI implements FetchAPI {
         ? (this.state.customers.get(session.customer) ?? session.customer)
         : session.customer
       : null
-    const intent = session.payment_intent
-      ? view.expandPaymentIntent
-        ? (this.state.paymentIntents.get(session.payment_intent) ?? session.payment_intent)
-        : session.payment_intent
-      : null
+    const expandedIntent =
+      view.expandPaymentIntent && session.payment_intent
+        ? this.state.paymentIntents.get(session.payment_intent)
+        : undefined
+    const intent = expandedIntent
+      ? this.presentPaymentIntent(session, expandedIntent)
+      : session.payment_intent
     const refunds = this.state.refunds
       .list()
       .map((row) => row.value)
@@ -961,6 +967,30 @@ export class FlexAPI implements FetchAPI {
 
   // --- lifecycle (hosted page, admin, off-session) ----------------------------------------
 
+  private presentPaymentIntent(session: SessionRecord, intent: PaymentIntentRecord) {
+    return {
+      ...intent,
+      metadata: session.metadata,
+      payment_card_type: intent.payment_card_type ?? (intent.payment_method ? "primary" : null),
+      invoice: null,
+      latest_charge: null,
+      last_payment_error: intent.last_payment_error ?? null,
+    }
+  }
+
+  private paymentError(
+    paymentMethod: string,
+    overrides: Partial<Pick<LastPaymentError, "code" | "decline_code">> = {},
+  ): LastPaymentError {
+    return {
+      type: "card_error",
+      code: overrides.code ?? "card_declined",
+      decline_code: overrides.decline_code ?? "generic_decline",
+      message: "Your card was declined.",
+      payment_method: paymentMethod,
+    }
+  }
+
   private paymentIntentFor(session: SessionRecord): PaymentIntentRecord {
     const existing = session.payment_intent
       ? this.state.paymentIntents.get(session.payment_intent)
@@ -986,16 +1016,24 @@ export class FlexAPI implements FetchAPI {
   /** Create or update the session's payment intent (`PUT /__admin/sessions/:id/payment-intent`). */
   setPaymentIntent(
     id: string,
-    patch: Partial<
-      Pick<PaymentIntentRecord, "status" | "amount_received" | "payment_method" | "customer">
-    >,
+    patch: Partial<Omit<PaymentIntentRecord, "payment_intent_id" | "amount" | "created_at">>,
   ): PaymentIntentRecord | undefined {
     const session = this.state.sessions.get(id)
     if (!session) return undefined
-    const intent = { ...this.paymentIntentFor(session), ...patch }
+    const intent = {
+      ...this.paymentIntentFor(session),
+      ...(patch.status === "succeeded" || (patch.payment_method && !patch.last_payment_error)
+        ? { last_payment_error: null }
+        : {}),
+      ...patch,
+    }
     this.state.paymentIntents.update(intent.payment_intent_id, intent)
     if (patch.status === "succeeded") {
-      this.emit("payment_intent.succeeded", { ...intent }, session.test_mode)
+      this.emit(
+        "payment_intent.succeeded",
+        this.presentPaymentIntent(session, intent),
+        session.test_mode,
+      )
     }
     return intent
   }
@@ -1079,7 +1117,11 @@ export class FlexAPI implements FetchAPI {
   }
 
   /** Decline: the payment intent falls back to requires_payment_method. */
-  decline(id: string): SessionRecord | undefined {
+  decline(
+    id: string,
+    overrides: Partial<Pick<LastPaymentError, "code" | "decline_code">> = {},
+    savedMethod?: string,
+  ): SessionRecord | undefined {
     const session = this.state.sessions.get(id)
     if (!session) return undefined
     if (session.mode === "setup") {
@@ -1092,7 +1134,19 @@ export class FlexAPI implements FetchAPI {
           status: "requires_payment_method",
         })
     } else {
-      this.setPaymentIntent(id, { status: "requires_payment_method", amount_received: null })
+      const intent = this.setPaymentIntent(id, {
+        status: "requires_payment_method",
+        amount_received: null,
+        payment_method: savedMethod ?? null,
+        payment_card_type: "primary",
+        last_payment_error: this.paymentError(savedMethod ?? this.state.nextId("fpm_"), overrides),
+      })
+      if (intent)
+        this.emit(
+          "payment_intent.payment_failed",
+          this.presentPaymentIntent(session, intent),
+          session.test_mode,
+        )
     }
     this.emitSession("checkout.session.async_payment_failed", id)
     return this.state.sessions.get(id)
@@ -1164,7 +1218,7 @@ export class FlexAPI implements FetchAPI {
       ? this.state.paymentIntents.get(session.payment_intent)
       : undefined
     if (key === "payment_intent") {
-      const intent = existingIntent ?? {
+      const intent: PaymentIntentRecord = existingIntent ?? {
         payment_intent_id: `fpi_${session.checkout_session_id.slice(4)}`,
         amount: session.amount_total,
         amount_received: null,
@@ -1173,7 +1227,24 @@ export class FlexAPI implements FetchAPI {
         status: "requires_payment_method",
         created_at: session.created_at,
       }
-      return this.emit(type, { ...intent }, session.test_mode)
+      if (type === "payment_intent.payment_failed") {
+        return this.emit(
+          type,
+          this.presentPaymentIntent(session, {
+            ...intent,
+            status: "requires_payment_method",
+            amount_received: null,
+            payment_card_type: "primary",
+            last_payment_error:
+              intent.last_payment_error ??
+              this.paymentError(
+                intent.payment_method ?? `fpm_${session.checkout_session_id.slice(4)}`,
+              ),
+          }),
+          session.test_mode,
+        )
+      }
+      return this.emit(type, this.presentPaymentIntent(session, intent), session.test_mode)
     }
     if (key === "refund" || key === "charge") {
       const refund = this.state.refunds

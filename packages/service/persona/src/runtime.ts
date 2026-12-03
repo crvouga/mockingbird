@@ -153,6 +153,31 @@ const adminRoutes = (runtime: ServiceRuntime<PersonaAPI>): AdminRoutes => {
       }
       return json(200, runtime.instance(namespace).state.update(patch))
     },
+    "PUT /webhook-secrets": ({ body, namespace }) => {
+      const secrets: unknown = isRecord(body) ? body.secrets : undefined
+      const order = isRecord(body) && body.order !== undefined ? body.order : "forward"
+      if (
+        !Array.isArray(secrets) ||
+        secrets.length < 1 ||
+        secrets.length > 2 ||
+        !secrets.every(
+          (secret): secret is string => typeof secret === "string" && !!secret.trim(),
+        ) ||
+        new Set(secrets).size !== secrets.length ||
+        (order !== "forward" && order !== "reverse")
+      ) {
+        return adminError(
+          400,
+          'expected one or two distinct nonempty secrets and order "forward" or "reverse"',
+        )
+      }
+      runtime.instance(namespace).state.webhookSecrets = { secrets, order }
+      return json(200, { secrets: secrets.map(() => "(set)"), order })
+    },
+    "DELETE /webhook-secrets": ({ namespace }) => {
+      runtime.instance(namespace).state.webhookSecrets = undefined
+      return json(200, { status: "ok" })
+    },
     "POST /signature-faults": ({ body, namespace }) => {
       const mode = isRecord(body) ? body.mode : undefined
       if (mode !== "mismatch" && mode !== "short") {
@@ -186,28 +211,65 @@ const adminRoutes = (runtime: ServiceRuntime<PersonaAPI>): AdminRoutes => {
 export const createRuntime = (options: PersonaRuntimeOptions = {}): PersonaRuntime => {
   const { retryDelaysMs, fetch: send, ...endpoint } = options.webhooks ?? { url: "" }
   const sign = signers.timestamped(PERSONA_SIGNATURE_HEADER)
-  const hub = createWebhookHub({
+  const sendAttempt = async (request: Request) => {
+    const { signal } = request
+    signal.throwIfAborted()
+    let abort: (() => void) | undefined
+    try {
+      return await Promise.race([
+        new Promise<never>((_, reject) => {
+          abort = () => reject(signal.reason)
+          signal.addEventListener("abort", abort, { once: true })
+        }),
+        (send ?? fetch)(new Request(request, { redirect: "manual" })),
+      ])
+    } finally {
+      if (abort) signal.removeEventListener("abort", abort)
+    }
+  }
+  const hub: WebhookHub = createWebhookHub({
     signer: signers.custom(async (input) => {
-      const headers = await sign(input)
+      // Restored messages carry their destination namespace. The ID also identifies
+      // the namespace for older in-flight events evicted from the message history.
+      const namespace =
+        hub
+          .messages()
+          .reverse()
+          .find((message) => message.id === input.messageId)?.namespace ??
+        /^([^:]+):evt_/.exec(input.messageId)?.[1]
+      const rotation =
+        namespace === undefined ? undefined : runtime.instance(namespace).state.webhookSecrets
+      const secrets = rotation?.secrets ?? (input.secret ? [input.secret] : [])
+      if (!secrets.length) return {}
+      const ordered = rotation?.order === "reverse" ? [...secrets].reverse() : secrets
       const fault = input.tags.signatureFault as SignatureFault | undefined
-      const value = headers[PERSONA_SIGNATURE_HEADER]
-      if (!fault || !value) return headers
-      if (fault === "short") {
-        return {
-          [PERSONA_SIGNATURE_HEADER]: value.replace(
-            /v1=([0-9a-f]+)/,
-            (_, hex: string) => `v1=${hex.slice(0, 16)}`,
-          ),
-        }
-      }
-      const wrong = await sign({ ...input, secret: `${input.secret}-wrong` })
-      return { [PERSONA_SIGNATURE_HEADER]: wrong[PERSONA_SIGNATURE_HEADER] as string }
+      const signatures = await Promise.all(
+        ordered.map(async (secret) => {
+          const headers = await sign({ ...input, secret })
+          const value = headers[PERSONA_SIGNATURE_HEADER] as string
+          if (fault === "short") {
+            return value.replace(/v1=([0-9a-f]+)/, (_, hex: string) => `v1=${hex.slice(0, 16)}`)
+          }
+          if (fault === "mismatch") {
+            return value.replace(
+              /v1=([0-9a-f])/,
+              (_, first: string) => `v1=${first === "0" ? "1" : "0"}`,
+            )
+          }
+          return value
+        }),
+      )
+      return { [PERSONA_SIGNATURE_HEADER]: signatures.join(" ") }
     }),
-    ...(retryDelaysMs ? { retryDelaysMs } : {}),
-    ...(send ? { fetch: send } : {}),
+    retryDelaysMs: retryDelaysMs ?? [
+      0, 3_000, 64_000, 729_000, 4_096_000, 15_625_000, 46_656_000, 117_649_000,
+    ],
+    timeoutMs: 5_000,
+    delivered: (status) => status === 200 || status === 201 || status === 202 || status === 204,
+    fetch: sendAttempt,
     endpoints: options.webhooks ? [endpoint as WebhookEndpoint] : [],
   })
-  const runtime = createServiceRuntime<PersonaAPI>({
+  const runtime: ServiceRuntime<PersonaAPI> = createServiceRuntime<PersonaAPI>({
     name: PERSONA_NAMESPACE,
     document,
     ...(options.sqlite ? { sqlite: options.sqlite } : {}),

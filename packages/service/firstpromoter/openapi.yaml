@@ -626,6 +626,7 @@ paths:
       operationId: FulfillCommissions
       x-mockingbird:
         supported: true
+        reason: Changed commissions emit commission.updated. Best guess, not oracle-verified (see README).
         parity:
           enabled: true
           safe: false
@@ -886,6 +887,7 @@ paths:
       operationId: TrackSale
       x-mockingbird:
         supported: true
+        reason: Emits commission.created then commission.updated for auto-approval. Best guess, not oracle-verified (see README).
         parity:
           enabled: true
           safe: false
@@ -1514,6 +1516,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "501": *unsupported
+webhooks:
+  commission.created:
+    $ref: "#/components/pathItems/CommissionWebhookDelivery"
+  commission.updated:
+    $ref: "#/components/pathItems/CommissionWebhookDelivery"
 components:
   securitySchemes:
     bearerAuth:
@@ -1525,6 +1532,31 @@ components:
       in: header
       name: X-API-KEY
       description: "Legacy v1 API: `X-API-KEY: <key>` (no Account-ID)."
+  pathItems:
+    CommissionWebhookDelivery:
+      post:
+        parameters:
+          - in: header
+            name: X-Event-Id
+            required: true
+            schema:
+              type: string
+              format: uuid
+          - in: header
+            name: X-Event-Type
+            required: true
+            schema:
+              type: string
+              enum: [commission.created, commission.updated]
+        requestBody:
+          required: true
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommissionWebhook"
+        responses:
+          "200":
+            description: Webhook accepted
   schemas:
     Campaign:
       type: object
@@ -2268,6 +2300,47 @@ components:
             - "null"
         is_expired:
           type: boolean
+    CommissionWebhook:
+      type: object
+      required: [event_id, event_type, action, entity_type, entity_id, changes, performed_by, data, timestamp]
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        event_type:
+          type: string
+          enum: [commission.created, commission.updated]
+        action:
+          type: string
+          enum: [created, updated]
+        entity_type:
+          const: commission
+        entity_id:
+          type: integer
+        changes:
+          type: object
+          additionalProperties:
+            type: array
+            minItems: 2
+            maxItems: 2
+        performed_by:
+          type: object
+          required: [type, id, name, email]
+          properties:
+            type:
+              type: string
+              enum: [system, api]
+            id:
+              type: ["integer", "null"]
+            name:
+              type: ["string", "null"]
+            email:
+              type: ["string", "null"]
+        data:
+          $ref: "#/components/schemas/Commission"
+        timestamp:
+          type: string
+          format: date-time
     Commission:
       type: object
       properties:
@@ -2368,6 +2441,9 @@ components:
         amount:
           type: integer
           description: Commission amount
+        fulfilled:
+          type: boolean
+          description: Whether the commission has been fulfilled
         is_paid:
           type: boolean
           description: Whether the commission has been paid

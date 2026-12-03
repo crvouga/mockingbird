@@ -11,6 +11,7 @@ import {
 import type { OpenAPIDocument } from "@crvouga/mockingbird-openapi"
 import {
   type APIOptions,
+  AT_HEADER,
   annotateResponse,
   basicAuth,
   bootSqlite,
@@ -27,9 +28,17 @@ import {
 } from "@crvouga/mockingbird-service"
 import type { SqliteClient } from "@crvouga/mockingbird-sqlite"
 import { Hono } from "hono"
+import {
+  callbackUrl,
+  deliveryErrors,
+  e164,
+  type MessageDelivery,
+  type Refusal,
+  refusalMessages,
+  type StatusChange,
+} from "./delivery.js"
 import { syncFromExpanded, syncToExpanded } from "./expanded-state.js"
-import { document } from "./generated/openapi.js"
-import { type NativeOperationId, nativeOperationIds } from "./native-operations.js"
+import { type NativeOperationId, nativeOperationIds, vendorDocument } from "./native-operations.js"
 import { e164Key, type LookupResult, lookup, lookupBody } from "./phone.js"
 import {
   type LookupOverride,
@@ -77,6 +86,12 @@ export type TwilioAPIOptions = APIOptions &
      * non-empty password authenticates (Twilio's test credentials included).
      */
     accounts?: Record<string, string>
+    onMessageStatus?: (
+      message: MessageRecord,
+      callback: string | undefined,
+      token: string | undefined,
+    ) => void
+    onDeliveryScheduled?: () => void
   }
 
 /** Twilio's JSON error body, `{code, message, more_info, status}`, with `X-Twilio-Error-Code`. */
@@ -112,7 +127,7 @@ const routingDocument = (source: OpenAPIDocument): OpenAPIDocument => ({
     ]),
   ),
 })
-const ROUTING = routingDocument(selectOperations(document, nativeOperationIds))
+const ROUTING = routingDocument(selectOperations(vendorDocument, nativeOperationIds))
 
 /** The path Twilio names in a 404: the upstream path, without the mock's product prefix. */
 const upstreamPath = (pathname: string) =>
@@ -135,11 +150,9 @@ const segments = (body: string) => {
 }
 
 /** The form body as flat strings; repeated keys keep every value. */
-const formOf = (context: OperationContext): Record<string, string | string[]> => {
-  const value =
-    context.body.kind === "form" || context.body.kind === "json" ? context.body.value : undefined
+const formFields = (value: unknown): Record<string, string | string[]> => {
   if (typeof value !== "object" || value === null) return {}
-  const out: Record<string, string | string[]> = {}
+  const out: Record<string, string | string[]> = Object.create(null)
   for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
     if (typeof item === "string") out[key] = item
     else if (Array.isArray(item)) out[key] = item.map(String)
@@ -147,6 +160,9 @@ const formOf = (context: OperationContext): Record<string, string | string[]> =>
   }
   return out
 }
+
+const formOf = ({ body }: OperationContext) =>
+  formFields(body.kind === "form" || body.kind === "json" ? body.value : undefined)
 
 const one = (value: string | string[] | undefined): string | undefined =>
   Array.isArray(value) ? value.at(-1) : value
@@ -190,6 +206,9 @@ export class TwilioAPI implements FetchAPI {
   private readonly expansion: ProviderExpansion
   private readonly service: Service
   private readonly now: () => number
+  private readonly callbackTokens = new Map<string, string>()
+  private readonly onMessageStatus: TwilioAPIOptions["onMessageStatus"]
+  private readonly onDeliveryScheduled: TwilioAPIOptions["onDeliveryScheduled"]
   private readonly accounts: Record<string, string> | undefined
 
   constructor(options: TwilioAPIOptions = {}) {
@@ -197,6 +216,8 @@ export class TwilioAPI implements FetchAPI {
     const namespace = options.namespace ?? TWILIO_NAMESPACE
     this.now = options.now ?? (() => Date.now())
     this.accounts = options.accounts
+    this.onMessageStatus = options.onMessageStatus
+    this.onDeliveryScheduled = options.onDeliveryScheduled
     this.state = new TwilioState(sqlite, namespace, options.verify ?? {})
     const handlers = defineOperations<NativeOperationId>({
       FetchPhoneNumber: (context) => this.fetchPhoneNumber(context),
@@ -233,7 +254,7 @@ export class TwilioAPI implements FetchAPI {
     this.sqlite = this.service.sqlite
     this.expansion = new ProviderExpansion(
       twilioPlugin,
-      selectOperations(document, nativeOperationIds),
+      selectOperations(vendorDocument, nativeOperationIds),
       {
         ...(options.baseUrl ? { baseUrl: options.baseUrl } : {}),
         ...(options.tokens ? { tokens: options.tokens } : {}),
@@ -321,6 +342,7 @@ export class TwilioAPI implements FetchAPI {
 
   async reset(): Promise<void> {
     await this.tail
+    this.callbackTokens.clear()
     await this.service.reset()
     await this.expansion.reset()
     syncFromExpanded(this.state, this.expansion)
@@ -663,9 +685,29 @@ export class TwilioAPI implements FetchAPI {
 
   // ---- Messaging -----------------------------------------------------------------------------
 
-  private createMessage(context: OperationContext): Response {
-    const accountSid = this.requireAccount(context)
-    const form = formOf(context)
+  private optOutKey(accountSid: string, recipient: string, sender: string) {
+    return JSON.stringify([
+      accountSid,
+      recipient,
+      /^\+?[0-9(). -]+$/.test(sender) ? e164Key(sender) : sender,
+    ])
+  }
+
+  applyOptOutKeyword(params: Record<string, string>): void {
+    const recipient = params.From ?? ""
+    const sender = params.MessagingServiceSid || params.To
+    const account = params.AccountSid
+    if (!e164.test(recipient) || !sender || !account) return
+    const keyword = params.Body?.trim().toUpperCase() ?? ""
+    const key = this.optOutKey(account, recipient, sender)
+    if (["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"].includes(keyword)) {
+      if (!this.state.optOuts.has(key)) this.state.optOuts.insert(key, true)
+    } else if (["START", "UNSTOP", "YES"].includes(keyword)) {
+      this.state.optOuts.delete(key)
+    }
+  }
+
+  private readMessage(form: ReturnType<typeof formOf>) {
     const to = one(form.To)
     const body = one(form.Body) ?? ""
     const from = one(form.From)
@@ -687,6 +729,67 @@ export class TwilioAPI implements FetchAPI {
     const recipient = this.resolveLookup(whatsapp ? to.trim().slice("whatsapp:".length) : to)
     if (!recipient.valid) throw fail(400, 21211, `Invalid 'To' Phone Number: ${to}`)
     const address = whatsapp ? `whatsapp:${recipient.phone_number}` : recipient.phone_number
+    return { address, body, from, messagingServiceSid, media, whatsapp }
+  }
+
+  private refusalFor(
+    accountSid: string,
+    { address, from, messagingServiceSid }: ReturnType<TwilioAPI["readMessage"]>,
+  ): Refusal | undefined {
+    const sender = messagingServiceSid || from
+    if (sender && this.state.optOuts.has(this.optOutKey(accountSid, address, sender)))
+      return { code: 21610 }
+    return this.state.recipients.get(address)?.refuse
+  }
+
+  private refusalResponse({ code, status = 400 }: Refusal) {
+    return annotateResponse(twilioError(status, code, refusalMessages[code]), {
+      ids: { errorCode: String(code) },
+    })
+  }
+
+  // The runtime calls this before taking a counted fault. Invalid input still follows the
+  // usual authentication and validation path.
+  async beforeFaults(request: Request): Promise<Response | undefined> {
+    if (!request.headers.has(AT_HEADER)) this.tickDeliveries()
+    if (request.method !== "POST") return undefined
+    const match = /^\/api\/2010-04-01\/Accounts\/(AC[0-9a-f]{32})\/Messages\.json$/i.exec(
+      new URL(request.url).pathname,
+    )
+    const accountSid = match?.[1]
+    if (!accountSid || this.state.recipients.count() + this.state.optOuts.count() === 0)
+      return undefined
+    const auth = basicAuth(request)
+    if (this.rejects(auth?.username ?? "", auth?.password ?? "")) return undefined
+    let form: ReturnType<typeof formOf>
+    try {
+      const copy = request.clone()
+      if (copy.headers.get("content-type")?.includes("application/json")) {
+        form = formFields(await copy.json())
+      } else {
+        form = Object.create(null) as ReturnType<typeof formOf>
+        for (const [key, value] of await copy.formData()) {
+          if (typeof value !== "string") continue
+          const prior = form[key]
+          form[key] = prior === undefined ? value : [...many(prior), value]
+        }
+      }
+      const refusal = this.refusalFor(accountSid, this.readMessage(form))
+      return refusal ? this.refusalResponse(refusal) : undefined
+    } catch (error) {
+      if (error instanceof HttpError || error instanceof TypeError || error instanceof SyntaxError)
+        return undefined
+      throw error
+    }
+  }
+
+  private createMessage(context: OperationContext): Response {
+    const accountSid = this.requireAccount(context)
+    const form = formOf(context)
+    const input = this.readMessage(form)
+    const refusal = this.refusalFor(accountSid, input)
+    if (refusal) return this.refusalResponse(refusal)
+    const { address, body, from, messagingServiceSid, media, whatsapp } = input
     const now = this.now()
     const sid = this.state.sid(media.length > 0 ? "MM" : "SM")
     const base = `/2010-04-01/Accounts/${accountSid}/Messages/${sid}`
@@ -728,6 +831,23 @@ export class TwilioAPI implements FetchAPI {
       ...(media.length > 0 ? { mediaUrls: media } : {}),
       createdAt: new Date(now).toISOString(),
     })
+    const messagingService = messagingServiceSid
+      ? getTwilioStore(this.expansion.store).messagingServices.findOneBy("sid", messagingServiceSid)
+      : undefined
+    const callback = callbackUrl(
+      one(form.StatusCallback) ??
+        (messagingService?.account_sid === accountSid
+          ? messagingService.status_callback
+          : undefined),
+    )
+    const deliver = this.state.recipients.get(address)?.deliver
+    const auth = basicAuth(context.request)
+    this.trackDelivery(
+      message,
+      callback,
+      deliver,
+      auth?.username === accountSid ? auth.password : undefined,
+    )
     // The resource exists; the caller never sees the response bytes.
     if (faultEffect(context.request, "accepted_then_socket_drop") !== undefined) {
       throw new DroppedConnectionError()
@@ -737,6 +857,90 @@ export class TwilioAPI implements FetchAPI {
       return annotateResponse(jsonRes(201, withoutSid), { ids: { messageSid } })
     }
     return annotateResponse(jsonRes(201, message), { ids: { messageSid: sid } })
+  }
+
+  private trackDelivery(
+    message: MessageRecord,
+    callback: string | undefined,
+    deliver: (StatusChange & { afterMs?: number }) | undefined,
+    token: string | undefined,
+  ): void {
+    if (!callback && !deliver) return
+    const delivery: MessageDelivery = {
+      ...(callback ? { callback } : {}),
+      ...(deliver
+        ? {
+            pending: {
+              status: deliver.status,
+              ...(deliver.errorCode !== undefined ? { errorCode: deliver.errorCode } : {}),
+              dueAt: this.now() + (deliver.afterMs ?? 0),
+            },
+          }
+        : {}),
+    }
+    this.state.deliveries.insert(message.sid, delivery)
+    if (callback && token && !this.accounts?.[message.account_sid])
+      this.callbackTokens.set(message.sid, token)
+    if (delivery.pending) this.onDeliveryScheduled?.()
+  }
+
+  changeMessageStatus(sid: string, change: StatusChange, at = this.now()): MessageRecord {
+    const message = this.state.messages.get(sid)
+    if (!message) throw fail(404, 20404, "The requested resource was not found")
+    const pending = ["accepted", "queued", "sending"].includes(message.status)
+    if (!pending && (message.status !== "sent" || change.status === "sent"))
+      throw fail(409, 20001, "Invalid Message status transition")
+    const date = rfc2822(at)
+    const sent = ["sent", "delivered", "undelivered"].includes(change.status)
+    const updated: MessageRecord = {
+      ...message,
+      status: change.status,
+      date_updated: date,
+      date_sent: message.date_sent ?? (sent ? date : null),
+      error_code: change.errorCode ?? null,
+      error_message: change.errorCode === undefined ? null : deliveryErrors[change.errorCode],
+    }
+    const delivery = this.state.deliveries.get(sid)
+    this.sqlite.transaction(() => {
+      this.state.messages.update(sid, updated)
+      if (delivery?.pending && change.status !== "sent") {
+        if (delivery.callback) this.state.deliveries.update(sid, { callback: delivery.callback })
+        else this.state.deliveries.delete(sid)
+      }
+    })
+    if (this.onMessageStatus) {
+      const store = getTwilioStore(this.expansion.store)
+      const callback =
+        delivery?.callback ?? callbackUrl(store.messages.findOneBy("sid", sid)?.status_callback)
+      const token =
+        this.callbackTokens.get(sid) ??
+        store.accounts.findOneBy("sid", message.account_sid)?.auth_token
+      this.onMessageStatus(updated, callback, token)
+    }
+    return updated
+  }
+
+  tickDeliveries(): number | undefined {
+    const now = this.now()
+    let next: number | undefined
+    for (const { id, value } of this.state.deliveries.list()) {
+      const pending = value.pending
+      if (!pending) continue
+      if (pending.dueAt > now) {
+        next = Math.min(next ?? pending.dueAt, pending.dueAt)
+        continue
+      }
+      // Clear first so a scheduled "sent" transition also runs only once.
+      if (value.callback) this.state.deliveries.update(id, { callback: value.callback })
+      else this.state.deliveries.delete(id)
+      try {
+        this.changeMessageStatus(id, pending, pending.dueAt)
+      } catch (error) {
+        if (!(error instanceof HttpError && [404, 409].includes(error.toResponse().status)))
+          throw error
+      }
+    }
+    return next
   }
 
   private fetchMessage(context: OperationContext): Response {

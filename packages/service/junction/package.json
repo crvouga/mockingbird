@@ -131,6 +131,7 @@
     "@crvouga/mockingbird-service-sqlite": "workspace:*",
     "@tryvital/vital-node": "3.1.551",
     "fast-check": "4.9.0",
+    "svix": "1.41.0",
     "wrangler": "^4.151.3",
     "@crvouga/mockingbird-core": "workspace:*",
     "@crvouga/mockingbird-sqlite": "workspace:*",

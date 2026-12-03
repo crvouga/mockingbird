@@ -29,6 +29,7 @@ import {
   restView,
 } from "./flags.js"
 import { document, type SupportedOperationId } from "./generated/openapi.js"
+import { validateFilters } from "./release-conditions.js"
 import { type CapturedEvent, PostHogState, type Settings } from "./state.js"
 
 export type { FetchAPI } from "@crvouga/mockingbird-core"
@@ -127,6 +128,10 @@ const invalidFlagFilters = (filters: unknown): Response | undefined => {
       "Payloads must be passed as a dictionary",
       "filters",
     )
+  }
+  if (filters !== undefined) {
+    const issue = validateFilters(filters)
+    if (issue) return error(400, "validation_error", "invalid_input", issue, "filters")
   }
   return undefined
 }
@@ -323,7 +328,7 @@ export class PostHogAPI implements FetchAPI {
 
   /** Every flag this subject sees, in id order, restricted to `keys` when given. */
   evaluate(subject: FlagSubject, keys?: readonly string[]): Evaluation[] {
-    const only = keys && keys.length > 0 ? new Set(keys) : undefined
+    const only = keys === undefined ? undefined : new Set(keys)
     return this.state
       .listFlags()
       .filter((flag) => !only || only.has(flag.key))
@@ -367,10 +372,11 @@ export class PostHogAPI implements FetchAPI {
       requestId: this.state.ids.next("req_", 24),
       evaluatedAt: this.now(),
     }
+    const includeReason = detailed && this.state.current().flagEvaluationReasons
     const answer = detailed
       ? {
           ...config,
-          flags: Object.fromEntries(evaluations.map((e) => [e.key, flagDetail(e)])),
+          flags: Object.fromEntries(evaluations.map((e) => [e.key, flagDetail(e, includeReason)])),
           ...common,
         }
       : { ...config, ...legacyMaps(evaluations), ...common }
@@ -496,11 +502,7 @@ export class PostHogAPI implements FetchAPI {
     if (typeof body.deleted === "boolean") patch.deleted = body.deleted
     if (body.filters !== undefined) {
       Object.assign(patch, fromFilters(body.filters))
-      if (flag.filters && isRecord(body.filters))
-        patch.filters = {
-          ...body.filters,
-          groups: Array.isArray(body.filters.groups) ? body.filters.groups : [],
-        }
+      patch.rolloutPercentage = null
     }
     const updated = this.state.patchFlag(flag.key, patch) ?? flag
     return annotateResponse(jsonRes(200, restView(updated)), { ids: { flag: flag.key } })

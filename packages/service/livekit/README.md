@@ -63,6 +63,27 @@ Real agent worker registration, job execution, publisher dispatch, restart/deplo
 
 Official oracles: [LiveKit RoomService API](https://docs.livekit.io/reference/other/roomservice-api/) and [AgentDispatchService API](https://docs.livekit.io/reference/agents/agent-dispatch-service-api/).
 
+When a participant joins through `/rtc`, a signed access token can include the SDK's
+`roomConfig` claim. For a missing room it supplies `metadata`, `emptyTimeout`,
+`departureTimeout` and `maxParticipants`. Each entry in `agents` creates a dispatch with
+its agent name and metadata and an empty jobs list. Existing rooms keep their settings and
+dispatches. A positive participant limit caps both signaling and admin joins. An omitted
+configuration uses the usual defaults. A malformed configuration is refused as an invalid
+join token. Configuration follows the SDK's protobuf JSON field names, including their
+snake_case aliases.
+
+Use `POST /__admin/rooms/:room/participants` with `{"token":"<join JWT>"}` to exercise the
+same join in a test without signaling. Token dispatches carry `source: "token"` in
+`ListDispatch`, the `livekit_dispatches` collection under `/__admin/state`, and the
+`TokenAgentDispatch` journal entries. Use the existing jobs control to assign a job.
+Room deletion, reset and snapshots cover these dispatches. Room creation emits one
+`room_started` webhook.
+
+This behavior is a **best guess, not oracle-verified**. The first-join rule follows
+[LiveKit's dispatch documentation](https://docs.livekit.io/agents/server/agent-dispatch/).
+The claim and field encoding were checked against [the LiveKit Node SDK](https://github.com/livekit/node-sdks/blob/main/packages/livekit-server-sdk/src/AccessToken.ts).
+Timeout fields are stored like the corresponding CreateRoom fields.
+
 ### Opt-in signaling and media fixtures (#781)
 
 [Signaling, worker/Node integration, controls and proof](BROWSER.md) are documented together.

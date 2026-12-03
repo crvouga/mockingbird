@@ -1,4 +1,4 @@
-import { opaqueToken } from "@crvouga/mockingbird-service"
+import { opaqueToken, type WebhookFault } from "@crvouga/mockingbird-service"
 import { type JunctionWebhookEvent, WEBHOOK_RETRY_DELAYS_MS } from "./state.js"
 
 /**
@@ -53,13 +53,14 @@ export type WebhookDispatcher = {
   publish(event: JunctionWebhookEvent, namespace: string): WebhookDelivery
   deliveries(namespace?: string): WebhookDelivery[]
   /** Deliver a message again now, as a new attempt, whatever its state. */
-  replay(messageId: string): Promise<WebhookDelivery | undefined>
+  replay(messageId: string, namespace?: string): Promise<WebhookDelivery | undefined>
   /** Run every pending retry now instead of waiting out its delay. */
   flush(): Promise<void>
   /** Resolve once no delivery is in flight. */
   idle(): Promise<void>
   /** Cancel pending retries and forget every delivery. */
   clear(namespace?: string): void
+  fault(namespace: string, fault: WebhookFault): void
 }
 
 const encoder = new TextEncoder()
@@ -119,7 +120,7 @@ export const verifySvix = async (
   return headers["svix-signature"].split(" ").some((entry) => entry === expected)
 }
 
-type Pending = { delivery: WebhookDelivery; timer: unknown | undefined }
+type Pending = { run: () => void; timer: unknown }
 
 /** Keep a long retry from holding the process open, where the runtime supports it. */
 const unref = (timer: unknown) => {
@@ -140,6 +141,9 @@ export const createWebhookDispatcher = (endpoint: WebhookEndpoint): WebhookDispa
   const deliveries = new Map<string, WebhookDelivery>()
   const pending = new Map<string, Pending>()
   const inFlight = new Set<Promise<void>>()
+  const faults = new Map<string, { mode: WebhookFault["mode"]; remaining: number }[]>()
+  const held = new Map<string, WebhookDelivery>()
+  const active = new Map<string, Promise<boolean>>()
   let sequence = 0
 
   const attempt = async (delivery: WebhookDelivery): Promise<boolean> => {
@@ -194,8 +198,22 @@ export const createWebhookDispatcher = (endpoint: WebhookEndpoint): WebhookDispa
     void work.finally(() => inFlight.delete(work))
   }
 
-  const schedule = (delivery: WebhookDelivery) => {
-    const index = delivery.attempts.length
+  const sendAttempt = (delivery: WebhookDelivery) => {
+    const previous = active.get(delivery.messageId)
+    const work = previous ? previous.then(() => attempt(delivery)) : attempt(delivery)
+    active.set(delivery.messageId, work)
+    void work.finally(() => {
+      if (active.get(delivery.messageId) === work) active.delete(delivery.messageId)
+    })
+    return work
+  }
+
+  const schedule = (
+    delivery: WebhookDelivery,
+    index = 0,
+    after?: (ok: boolean) => Promise<void>,
+  ) => {
+    if (!deliveries.has(delivery.messageId)) return
     if (index >= delays.length) {
       delivery.state = "failed"
       pending.delete(delivery.messageId)
@@ -204,9 +222,11 @@ export const createWebhookDispatcher = (endpoint: WebhookEndpoint): WebhookDispa
     const run = () => {
       pending.delete(delivery.messageId)
       track(
-        attempt(delivery).then((ok) => {
-          if (ok) delivery.state = "delivered"
-          else schedule(delivery)
+        sendAttempt(delivery).then(async (ok) => {
+          if (!deliveries.has(delivery.messageId)) return
+          if (after) await after(ok)
+          else if (ok) delivery.state = "delivered"
+          else schedule(delivery, index + 1)
         }),
       )
     }
@@ -217,7 +237,7 @@ export const createWebhookDispatcher = (endpoint: WebhookEndpoint): WebhookDispa
     }
     const timer = scheduleTimer(run, delay)
     unref(timer)
-    pending.set(delivery.messageId, { delivery, timer })
+    pending.set(delivery.messageId, { run, timer })
   }
 
   return {
@@ -231,38 +251,64 @@ export const createWebhookDispatcher = (endpoint: WebhookEndpoint): WebhookDispa
         attempts: [],
       }
       deliveries.set(delivery.messageId, delivery)
-      schedule(delivery)
+      const waiting = held.get(namespace)
+      if (waiting) held.delete(namespace)
+      const queue = faults.get(namespace)
+      const fault = waiting ? undefined : queue?.[0]
+      if (fault && --fault.remaining === 0) queue?.shift()
+      if (fault?.mode === "drop") delivery.state = "failed"
+      else if (fault?.mode === "reorder") held.set(namespace, delivery)
+      else if (waiting || fault?.mode === "duplicate") {
+        schedule(delivery, 0, async (ok) => {
+          if (waiting && deliveries.has(waiting.messageId)) schedule(waiting)
+          if (fault?.mode === "duplicate") ok = (await sendAttempt(delivery)) || ok
+          if (ok) delivery.state = "delivered"
+          else schedule(delivery, 1)
+        })
+      } else schedule(delivery)
       return delivery
     },
     deliveries: (namespace) =>
       [...deliveries.values()].filter((d) => namespace === undefined || d.namespace === namespace),
-    async replay(messageId) {
+    async replay(messageId, namespace) {
       const delivery = deliveries.get(messageId)
-      if (!delivery) return undefined
+      if (!delivery || (namespace !== undefined && delivery.namespace !== namespace))
+        return undefined
+      if (held.get(delivery.namespace) === delivery) held.delete(delivery.namespace)
       const queued = pending.get(messageId)
       if (queued?.timer !== undefined) cancel(queued.timer)
       pending.delete(messageId)
-      const ok = await attempt(delivery)
+      const ok = await sendAttempt(delivery)
       delivery.state = ok ? "delivered" : "failed"
       return delivery
     },
     async flush() {
-      for (const [id, queued] of [...pending]) {
-        if (queued.timer !== undefined) cancel(queued.timer)
-        pending.delete(id)
-        track(
-          attempt(queued.delivery).then((ok) => {
-            if (ok) queued.delivery.state = "delivered"
-            else schedule(queued.delivery)
-          }),
-        )
+      for (const [namespace, delivery] of held) {
+        held.delete(namespace)
+        schedule(delivery)
+      }
+      for (const queued of [...pending.values()]) {
+        cancel(queued.timer)
+        queued.run()
       }
       await Promise.all([...inFlight])
+    },
+    fault(namespace, fault) {
+      const queue = faults.get(namespace) ?? []
+      queue.push({ mode: fault.mode, remaining: fault.count ?? 1 })
+      faults.set(namespace, queue)
     },
     async idle() {
       while (inFlight.size > 0) await Promise.all([...inFlight])
     },
     clear(namespace) {
+      if (namespace === undefined) {
+        faults.clear()
+        held.clear()
+      } else {
+        faults.delete(namespace)
+        held.delete(namespace)
+      }
       for (const [id, delivery] of [...deliveries]) {
         if (namespace !== undefined && delivery.namespace !== namespace) continue
         const queued = pending.get(id)

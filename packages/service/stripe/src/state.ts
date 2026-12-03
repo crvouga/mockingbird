@@ -114,6 +114,8 @@ export type PaymentMethodRecord = {
    * was detached from one.
    */
   consumed?: boolean
+  /** Customer for whom an off-session setup completed. */
+  off_session_setup_customer?: string
 }
 
 export type PaymentIntentStatus =
@@ -150,6 +152,7 @@ export type PaymentIntentRecord = {
   cancellation_reason: string | null
   charge_ids: string[]
   automatic_payment_methods?: { enabled: boolean; allow_redirects?: string } | null
+  request_three_d_secure?: "automatic" | "any" | "challenge" | undefined
   next_action?: Record<string, unknown> | null
 }
 
@@ -176,6 +179,7 @@ export type SetupIntentRecord = {
   cancellation_reason: string | null
   canceled_at: number | null
   automatic_payment_methods?: { enabled: boolean; allow_redirects?: string } | null
+  request_three_d_secure?: "automatic" | "any" | "challenge" | undefined
   next_action?: Record<string, unknown> | null
 }
 

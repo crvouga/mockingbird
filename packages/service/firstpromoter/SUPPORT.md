@@ -18,13 +18,13 @@ Generated from `openapi.yaml`; do not edit by hand.
 | `ListReferrals` | `GET /v2/company/referrals` | ✅ supported | ✅ |  |
 | `GetReferral` | `GET /v2/company/referrals/{id}` | ✅ supported | ✅ |  |
 | `ListCommissions` | `GET /v2/company/commissions` | ✅ supported | ✅ |  |
-| `FulfillCommissions` | `POST /v2/company/commissions/mark_fulfilled` | ✅ supported | ⚠️ unsafe (opt-in) |  |
+| `FulfillCommissions` | `POST /v2/company/commissions/mark_fulfilled` | ✅ supported | ⚠️ unsafe (opt-in) | Changed commissions emit commission.updated. Best guess, not oracle-verified (see README). |
 | `DestroyCommissions` | `DELETE /v2/company/commissions/destroy` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `UpdateCommission` | `PUT /v2/company/commissions/{id}` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `ListBatchProcesses` | `GET /v2/company/batch_processes` | ✅ supported | ✅ |  |
 | `BatchProcessProgress` | `GET /v2/company/batch_processes/progress` | ✅ supported | ✅ |  |
 | `GetBatchProcess` | `GET /v2/company/batch_processes/{id}` | ✅ supported | ✅ |  |
-| `TrackSale` | `POST /v2/track/sale` | ✅ supported | ⚠️ unsafe (opt-in) |  |
+| `TrackSale` | `POST /v2/track/sale` | ✅ supported | ⚠️ unsafe (opt-in) | Emits commission.created then commission.updated for auto-approval. Best guess, not oracle-verified (see README). |
 | `ListCampaigns` | `GET /v2/company/campaigns` | ✅ supported | ✅ | Best guess from the vendor docs, not oracle-verified (see README). |
 | `ListRewards` | `GET /v2/company/rewards` | ✅ supported | ✅ | Best guess from the vendor docs, not oracle-verified (see README). |
 | `V1ListPromoters` | `GET /v1/promoters/list` | ✅ supported | ❌ disabled | Best guess from the vendor docs, not oracle-verified (see README). |

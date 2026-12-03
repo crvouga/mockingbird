@@ -334,11 +334,37 @@ is sent even when `channel.payload` is absent. Headers include `Content-Type: ap
 `https://www.medplum.com/fhir/StructureDefinition-subscriptionSecret` URL) signs the exact body
 with HMAC-SHA256 in `X-Signature` as lowercase hex.
 
-Deliveries leave a transactional outbox only after the FHIR request commits; rolled-back changes
-send nothing. Each delivery gets one attempt, with a 10-second timeout, before `fetch()` resolves.
-The namespace lock is released before calling a hook, so receivers can call back into the API.
-Hook errors do not fail the write or prevent delivery to other subscribers. Background retries,
-subscription AuditEvents, and attachment URL rewriting in webhook payloads are not modelled.
+Deliveries leave a transactional outbox after the FHIR request commits. The first attempt runs
+before `fetch()` resolves, and each attempt has a 10-second timeout. The namespace lock is released
+before calling the receiver so it can call back into the API. Hook failures are isolated from the
+write and from other subscribers.
+
+HTTP rest-hooks get four attempts by default, including the first. Set
+`https://medplum.com/fhir/StructureDefinition/subscription-max-attempts` to a `valueInteger` from 1
+through 18. Create and update return a 400 FHIR OperationOutcome for values outside that range or
+extensions that lack an integer. This validation is a **best guess, not oracle-verified**. A
+transport failure or a status outside the success set schedules a retry. The default success set
+is HTTP 2xx. Set `https://medplum.com/fhir/StructureDefinition/subscription-success-codes` to a
+comma-separated `valueString` such as `"200-399,404"` to replace it. Malformed lists fall back to
+the default. Redirect status codes are evaluated directly. Bot endpoints still execute once.
+
+Each retry sends the original versioned body, interaction and signature. A pending retry is
+discarded if its Subscription is deleted or inactive when the retry is claimed. Backoff starts at
+20 seconds and doubles after each failure, with seeded ±10% jitter and an eight-hour cap. Advance
+`POST /__admin/clock` with `{"advance": 22000}` to trigger a due retry, or call
+`POST /__admin/webhooks/flush` to drain pending retries immediately.
+`GET /__admin/webhooks` lists the namespace's messages and each attempt's start time, HTTP status
+(or `null` for transport failures) and success result.
+
+The retry policy follows the published extension guidance and was checked against pinned source.
+The emulator follows issue #936 for the 2xx default and for redelivery after a newer resource version
+exists. The pinned worker's default check accepts 2xx and 3xx and skips retries for superseded
+versions. Subscription AuditEvents, automatic disabling after repeated failures and attachment URL
+rewriting in webhook payloads are outside this emulation. A live oracle run was unavailable because
+`redis-server` was missing.
+[Extension guide](https://www.medplum.com/docs/subscriptions/subscription-extensions) ·
+[Pinned worker](https://github.com/medplum/medplum/blob/v5.1.37/packages/server/src/workers/subscription.ts) ·
+[Pinned success check](https://github.com/medplum/medplum/blob/v5.1.37/packages/server/src/workers/utils.ts)
 
 The local oracle can be started with `startOracle({ allowUnsafeOutbound: true })` for loopback
 webhook receivers; its default outbound restrictions remain enabled otherwise. The regressions
@@ -352,7 +378,7 @@ These answer the server's 404 (or are stored but inert):
 - terminology operations (`ValueSet/$expand`, `CodeSystem/$lookup`, …)
 - bulk `$export`
 - running deployed bot code (`bots` runs the suite's own handler instead; see [Bots](#bots))
-- subscription channels other than `rest-hook`, server-scoped subscriptions, and webhook retries
+- subscription channels other than `rest-hook` and server-scoped subscriptions
 - email (password-reset and verification mail is replaced by `onSecurityRequest`)
 - self-registration (`/auth/newuser`)
 - the super-admin maintenance routes (`/admin/super/*`)

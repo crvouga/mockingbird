@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { AccessToken } from "livekit-server-sdk"
+import { AccessToken, RoomAgentDispatch, RoomConfiguration } from "livekit-server-sdk"
 import { createRuntime } from "./src/runtime.js"
 
 const key = "fixture"
@@ -159,5 +159,115 @@ describe("dispatch control and isolation", () => {
     expect(await (await rpc("ListDispatch", { room: "synthetic-room" })).json()).toMatchObject({
       agentDispatches: [created],
     })
+  })
+})
+
+test("SDK room configuration applies only when a token creates a room", async () => {
+  const { runtime, call, rpc } = await harness()
+  const room = "token-room"
+  const path = `/__admin/rooms/${room}/participants`
+  const joinToken = async (identity: string) => {
+    const token = new AccessToken(key, secret, { identity })
+    token.addGrant({ roomJoin: true, room })
+    token.roomConfig = new RoomConfiguration({
+      metadata: identity,
+      emptyTimeout: 60,
+      departureTimeout: 12,
+      maxParticipants: 2,
+      agents: [
+        new RoomAgentDispatch({ agentName: "voice-agent", metadata: '{"k":"v"}' }),
+        new RoomAgentDispatch({ agentName: "second-agent" }),
+      ],
+    })
+    return token.toJwt()
+  }
+  expect((await call(path, { token: await joinToken("first") })).status).toBe(201)
+  expect((await call(path, { token: await joinToken("second") })).status).toBe(201)
+  expect((await call(path, { token: await joinToken("third") })).status).toBe(409)
+  expect(
+    await (await call("/twirp/livekit.RoomService/ListRooms", { names: [room] })).json(),
+  ).toMatchObject({
+    rooms: [{ metadata: "first", emptyTimeout: 60, departureTimeout: 12, maxParticipants: 2 }],
+  })
+  expect(await (await rpc("ListDispatch", { room })).json()).toMatchObject({
+    agentDispatches: [
+      {
+        room,
+        agentName: "voice-agent",
+        metadata: '{"k":"v"}',
+        source: "token",
+        state: { jobs: [] },
+      },
+      { room, agentName: "second-agent", state: { jobs: [] } },
+    ],
+  })
+  expect(runtime.webhooks.messages().filter(({ type }) => type === "room_started")).toHaveLength(1)
+  expect(runtime.journal.list({ operationId: "TokenAgentDispatch" }).map(({ ids }) => ids)).toEqual(
+    [
+      { dispatch: expect.any(String), room, source: "token" },
+      { dispatch: expect.any(String), room, source: "token" },
+    ],
+  )
+  const state = await runtime.fetch(new Request("http://mock/__admin/state/livekit_dispatches"))
+  expect(await state.json()).toMatchObject({
+    records: [{ value: { source: "token" } }, { value: { source: "token" } }],
+  })
+  const snapshot = runtime.fleetSnapshot("default")
+  expect(await (await rpc("ListDispatch", { room }, "/__admin/ns/other")).json()).toEqual({
+    agentDispatches: [],
+  })
+  await call("/twirp/livekit.RoomService/DeleteRoom", { room })
+  expect(await (await rpc("ListDispatch", { room })).json()).toEqual({ agentDispatches: [] })
+  runtime.fleetRestore(snapshot, "default")
+  expect(await (await rpc("ListDispatch", { room })).json()).toMatchObject({
+    agentDispatches: [{ source: "token" }, { source: "token" }],
+  })
+  await runtime.reset("default")
+  expect(await (await rpc("ListDispatch", { room })).json()).toEqual({ agentDispatches: [] })
+})
+
+test("a CreateRoom limit applies to token joins and an unconfigured token uses defaults", async () => {
+  const { runtime, call, rpc } = await harness()
+  const existing = "existing-room"
+  expect(
+    (
+      await call("/twirp/livekit.RoomService/CreateRoom", {
+        name: existing,
+        metadata: "original",
+        maxParticipants: 1,
+      })
+    ).status,
+  ).toBe(200)
+  const token = new AccessToken(key, secret, { identity: "visitor" })
+  token.addGrant({ roomJoin: true, room: existing })
+  token.roomConfig = new RoomConfiguration({
+    metadata: "ignored",
+    maxParticipants: 12,
+    agents: [new RoomAgentDispatch({ agentName: "ignored" })],
+  })
+  const path = `/__admin/rooms/${existing}/participants`
+  expect((await call(path, { token: await token.toJwt() })).status).toBe(201)
+  expect((await call(path, { identity: "overflow" })).status).toBe(409)
+  expect(runtime.instance().getRoom(existing)).toMatchObject({
+    metadata: "original",
+    maxParticipants: 1,
+  })
+  expect(await (await rpc("ListDispatch", { room: existing })).json()).toEqual({
+    agentDispatches: [],
+  })
+
+  const plain = new AccessToken(key, secret, { identity: "plain" })
+  plain.addGrant({ roomJoin: true, room: "defaults" })
+  expect(
+    (await call("/__admin/rooms/defaults/participants", { token: await plain.toJwt() })).status,
+  ).toBe(201)
+  expect(runtime.instance().getRoom("defaults")).toMatchObject({
+    metadata: "",
+    maxParticipants: 0,
+    emptyTimeout: 300,
+    departureTimeout: 20,
+  })
+  expect(await (await rpc("ListDispatch", { room: "defaults" })).json()).toEqual({
+    agentDispatches: [],
   })
 })

@@ -155,6 +155,7 @@ finds the payment through the payment intent.
 | `customer.subscription.created` (the subscription), before those two | a subscription-mode session settles |
 | `checkout.session.async_payment_succeeded` | settling a session whose intent was `processing` |
 | `checkout.session.async_payment_failed` | a decline (page, admin, off-session) |
+| `payment_intent.payment_failed` | a payment decline (page, admin, off-session), emitted before the checkout event |
 | `checkout.session.expired` | `…/expire`, or `expires_at` passing on the emulator clock (default 24 h) |
 | `checkout.session.refunded` (the session, with every refund in `refunds`), then `refund.created` (twice), `charge.refunded`, `refund.updated`, `charge.refund.updated` | each refund, through the API or the dashboard (`POST /__admin/sessions/:id/refund`). The refund and charge events follow the order production delivers a dashboard refund; each refund's `items` name its payment intent |
 | `product.updated` | `PATCH /v1/products/{id}` and `PUT /__admin/products/:id` |
@@ -169,13 +170,30 @@ never receives.
 retried (immediately, 5 s, 5 min, 30 min, 2 h); `GET /__admin/webhooks`, `…/events`,
 `POST /__admin/webhooks/flush`, `…/:id/replay`, `PUT /__admin/webhook-endpoints` as usual.
 
+**Decline details are a best guess, not oracle-verified.** The
+[Flex event catalog](https://docs.withflex.com/developer-guides/webhooks/events.md) documents
+`payment_intent.payment_failed`, and the
+[checkout session schema](https://docs.withflex.com/api-reference/checkout-sessions/get-checkout-session.md)
+documents the PaymentIntent fields. The local parity command could not access the sandbox without
+`FLEX_API_URL` and `FLEX_API_KEY`.
+
+A failed payment attempt leaves the session open and the intent in `requires_payment_method`.
+The signed event and `GET /v1/checkout/sessions/{id}?expand_payment_intent=true` show session
+`metadata`, `payment_card_type: "primary"`, nullable `invoice` and `latest_charge`, and
+`last_payment_error` with `type: "card_error"`, `code: "card_declined"`,
+`decline_code: "generic_decline"`, a message and the attempted payment method ID.
+The off-session path uses the saved method's ID. A subsequent successful payment clears the error.
+`POST /__admin/events` with `{type: "payment_intent.payment_failed", session}` uses the same shape,
+using default error details for a session with no recorded failure.
+Setup-only declines still emit the checkout failure event.
+
 ### Admin (beyond the standard contract)
 
 | Route | Effect |
 | --- | --- |
 | `PUT /__admin/products/:id` | `{hsa_fsa_eligibility?, active?, test_mode?, visit_type?, client_reference_id?, name?, metadata?}`; emits `product.updated`. |
 | `POST /__admin/sessions/:id/complete` | `{card?}`: settle as if paid (HSA card unless `card` is `4242…`). |
-| `POST /__admin/sessions/:id/decline` | Payment intent → `requires_payment_method`. |
+| `POST /__admin/sessions/:id/decline` | Decline an open session. Optional `{code?, decline_code?}` overrides the default error codes with non-empty strings. |
 | `POST /__admin/sessions/:id/expire` | Session → `expired`. |
 | `POST /__admin/sessions/:id/refund` | `{amount?}`: a refund made in Flex's dashboard (full by default); emits the refund events. 409 when unpaid, 400 over the unrefunded amount. |
 | `POST /__admin/sessions/:id/require_action` | `{next_action_type?}`: `collect_letter_of_medical_necessity` (default), `provide_second_payment_method`, `provide_alternative_payment_method`, `payment_failed`. |

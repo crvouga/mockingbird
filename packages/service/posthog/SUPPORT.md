@@ -8,7 +8,7 @@ Generated from `openapi.yaml`; do not edit by hand.
 
 | operationId | route | emulator | parity | notes |
 | --- | --- | --- | --- | --- |
-| `EvaluateFlags` | `POST /flags` | ✅ supported | ✅ |  |
+| `EvaluateFlags` | `POST /flags` | ✅ supported | ✅ | Person-property conditions and SDK bucketing. Snapshot evaluation is a best guess without live oracle verification. |
 | `Decide` | `POST /decide` | ✅ supported | ✅ |  |
 | `GetRemoteConfig` | `GET /array/{token}/config` | ✅ supported | ✅ |  |
 | `GetRemoteConfigScript` | `GET /array/{token}/config.js` | ✅ supported | ✅ |  |

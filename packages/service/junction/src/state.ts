@@ -105,6 +105,7 @@ export type AppointmentRecord = {
 }
 
 export type BookingKeyRecord = {
+  pinned_for_order_id?: string
   key: string
   start: string
   end: string

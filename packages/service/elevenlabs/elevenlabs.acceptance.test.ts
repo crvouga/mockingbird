@@ -570,7 +570,13 @@ describe("test controls", () => {
     // The emulator's own presets, beside the standard ones every emulator has.
     expect(listed).toEqual(expect.arrayContaining(Object.keys(ELEVENLABS_PRESETS)))
     expect(Object.keys(ELEVENLABS_PRESETS).sort()).toEqual(
-      [...Object.keys(expected), "network_reset", "slow_response"].sort(),
+      [
+        ...Object.keys(expected),
+        "network_reset",
+        "slow_response",
+        "cut_after_bytes",
+        "stall_after_bytes",
+      ].sort(),
     )
     for (const [preset, [status, type, legacy]] of Object.entries(expected)) {
       await admin(`/faults/presets/${preset}`, {})
@@ -614,6 +620,10 @@ describe("test controls", () => {
     const fingerprint = speechFingerprint({ voice_id: VOICE, model_id: MODEL, text: PROMPT })
     expect(body.calls[0]).toEqual({
       id: expect.stringMatching(/^[A-Za-z0-9]{20}$/),
+      endpoint: "convert",
+      enable_logging: true,
+      bytes_sent: expect.any(Number),
+      aborted: false,
       voice_id: VOICE,
       model_id: MODEL,
       output_format: "mp3_44100_128",
@@ -910,4 +920,171 @@ describe("served over HTTP", () => {
       await server.close()
     }
   })
+})
+
+test("streaming sends matching PCM in chunks and records privacy preferences", async () => {
+  const { raw, admin } = harness({ streamChunkSize: 512 })
+  const request = {
+    method: "POST",
+    headers: { "xi-api-key": DEFAULT_API_KEY, "content-type": "application/json" },
+    body: JSON.stringify({ text: PROMPT }),
+  }
+  const convert = await raw("?output_format=pcm_24000", request)
+  const stream = await raw("/stream?output_format=pcm_24000&enable_logging=false", request)
+  expect(stream.status).toBe(200)
+  expect(stream.headers.get("content-type")).toBe("audio/pcm")
+  expect(stream.headers.get("content-length")).toBeNull()
+  expect(stream.headers.get("character-cost")).toBe(convert.headers.get("character-cost"))
+  const reader = stream.body?.getReader()
+  if (!reader) throw new Error("Missing speech stream")
+  const chunks: Uint8Array[] = []
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    chunks.push(value)
+  }
+  expect(chunks.length).toBeGreaterThan(1)
+  const audio = new Uint8Array(await new Blob(chunks as BlobPart[]).arrayBuffer())
+  expect(audio).toEqual(new Uint8Array(await convert.arrayBuffer()))
+  expect(audio.length % 2).toBe(0)
+  expect((await admin("/calls")).body.calls[1]).toMatchObject({
+    endpoint: "stream",
+    enable_logging: false,
+    bytes_sent: audio.length,
+    aborted: false,
+  })
+  const invalid = await raw("/stream?enable_logging=maybe", request)
+  expect(invalid.status).toBe(422)
+  expect(await invalid.json()).toMatchObject({ detail: [{ loc: ["query", "enable_logging"] }] })
+})
+
+test("streaming consumes scripts once and records cuts and client cancellations", async () => {
+  const { raw, admin, queue } = harness({ streamChunkSize: 4 })
+  const path = "/stream?output_format=pcm_24000"
+  const request = {
+    method: "POST",
+    headers: { "xi-api-key": DEFAULT_API_KEY, "content-type": "application/json" },
+    body: JSON.stringify({ text: PROMPT }),
+  }
+  const audio = Uint8Array.of(0, 1, 2, 3, 4, 5, 6, 7)
+  const match = { output_format: "pcm_24000" }
+  await queue({ match, audio, times: 1 })
+  expect(new Uint8Array(await (await raw(path, request)).arrayBuffer())).toEqual(audio)
+  expect((await admin("/scripts")).body.scripts.at(-1)).toMatchObject({ hits: 1, remaining: 0 })
+
+  for (const effect of ["cut_after_bytes", "stall_after_bytes"]) {
+    await queue({ match, audio, times: 1 })
+    expect(
+      (
+        await admin("/faults", {
+          operationId: "StreamTextToSpeech",
+          effect,
+          params: { bytes: 5 },
+          count: 1,
+        })
+      ).status,
+    ).toBe(201)
+    const response = await raw(path, request)
+    const reader = response.body?.getReader()
+    if (!reader) throw new Error("Missing speech stream")
+    expect(await reader.read()).toEqual({ done: false, value: audio.slice(0, 4) })
+    expect(await reader.read()).toEqual({ done: false, value: audio.slice(4, 5) })
+    if (effect === "cut_after_bytes") {
+      await expect(reader.read()).rejects.toThrow()
+    } else {
+      const pending = reader.read()
+      const result = await Promise.race([pending, Bun.sleep(15).then(() => "stalled")])
+      expect(result).toBe("stalled")
+      await reader.cancel()
+      expect(await pending).toMatchObject({ done: true })
+    }
+    expect((await admin("/scripts")).body.scripts.at(-1)).toMatchObject({ hits: 1, remaining: 0 })
+    expect((await admin("/calls")).body.calls.at(-1)).toMatchObject({
+      bytes_sent: 5,
+      audio_bytes: 8,
+      aborted: effect === "stall_after_bytes",
+    })
+  }
+})
+
+test("streaming shares convert error handling and fault presets", async () => {
+  const { raw, admin, runtime } = harness()
+  const headers = { "xi-api-key": DEFAULT_API_KEY, "content-type": "application/json" }
+  const request = { method: "POST", headers, body: JSON.stringify({ text: PROMPT }) }
+  const send = (path: string, init: RequestInit) =>
+    runtime.fetch(new Request(`${ORIGIN}/v1/text-to-speech/${path}`, init))
+  for (const [voice, query, init, status] of [
+    [VOICE, "", { ...request, headers: { "content-type": "application/json" }, body: "{}" }, 422],
+    [VOICE, "", { ...request, headers: { "content-type": "application/json" } }, 401],
+    [VOICE, "", { ...request, headers: { ...headers, "xi-api-key": "unknown" } }, 401],
+    ["unknown", "", request, 404],
+    [VOICE, "?output_format=unsupported", request, 400],
+  ] as const) {
+    const convert = await send(`${voice}${query}`, init)
+    const stream = await send(`${voice}/stream${query}`, init)
+    expect(stream.status).toBe(status)
+    expect(convert.status).toBe(status)
+    const converted = await convert.json()
+    const streamed = await stream.json()
+    if ("request_id" in converted.detail) converted.detail.request_id = streamed.detail.request_id
+    expect(streamed).toEqual(converted)
+  }
+  for (const [name, status] of Object.entries({
+    quota_exceeded: 402,
+    rate_limited: 429,
+    server_error: 500,
+    service_unavailable: 503,
+  })) {
+    await admin(`/faults/presets/${name}`, {})
+    const response = await raw("/stream", request)
+    expect(response.status).toBe(status)
+    await admin(`/faults/presets/${name}`, {})
+    const convert = await raw("", request)
+    expect(await response.json()).toEqual(await convert.json())
+  }
+  await admin("/faults/presets/network_reset", {})
+  await expect(raw("/stream", request)).rejects.toThrow(TypeError)
+  const convert = await raw("?enable_logging=false", request)
+  expect(convert.status).toBe(200)
+  expect((await admin("/calls")).body.calls.at(-1)).toMatchObject({
+    endpoint: "convert",
+    enable_logging: false,
+  })
+})
+
+test("a served stream sends bytes before a connection cut or client abort", async () => {
+  const server = await createServer({ streamChunkSize: 1024 })
+  const path = `${server.url}/v1/text-to-speech/${VOICE}/stream?output_format=pcm_24000`
+  try {
+    for (const preset of ["cut_after_bytes", "stall_after_bytes"]) {
+      server.runtime.applyPreset(preset)
+      const controller = new AbortController()
+      const response = await fetch(path, {
+        method: "POST",
+        headers: { "xi-api-key": DEFAULT_API_KEY, "content-type": "application/json" },
+        body: JSON.stringify({ text: PROMPT }),
+        signal: controller.signal,
+      })
+      expect(response.status).toBe(200)
+      expect(response.headers.get("content-length")).toBeNull()
+      expect(response.headers.get("transfer-encoding")).toBe("chunked")
+      const reader = response.body?.getReader()
+      if (!reader) throw new Error("Missing speech stream")
+      let received = 0
+      while (received < 4096) {
+        const chunk = await reader.read()
+        if (chunk.done) throw new Error("Stream ended before the fault threshold")
+        received += chunk.value.length
+      }
+      expect(received).toBe(4096)
+      if (preset === "stall_after_bytes") controller.abort()
+      await expect(reader.read()).rejects.toThrow()
+    }
+  } finally {
+    await server.close()
+  }
+  expect(server.runtime.instance().calls()).toMatchObject([
+    { bytes_sent: 4096, aborted: false },
+    { bytes_sent: 4096, aborted: true },
+  ])
 })

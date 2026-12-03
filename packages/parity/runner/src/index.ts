@@ -12,6 +12,13 @@ export {
   observationCacheKey,
   requestBodyForCacheKey,
 } from "./execute.js"
+export type {
+  InstalledParity,
+  InstalledParityOptions,
+  InstalledParityResult,
+  ParityDivergence,
+} from "./installed.js"
+export { installedParity } from "./installed.js"
 export type { MockTarget, ParityOptions, ParityReport, RealTarget, WalkCleanup } from "./parity.js"
 export { formatReport, parity } from "./parity.js"
 export type {

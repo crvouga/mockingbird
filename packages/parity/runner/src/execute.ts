@@ -229,6 +229,7 @@ export const executeCommand = async (
           kind: "mock-conformance",
           request: mockRequest,
           response: mockResponse,
+          realResponse,
           problems,
         },
         context.redact,
@@ -270,7 +271,10 @@ export const executeCommand = async (
     )
   }
   if (mockMs >= realMs + context.latencyToleranceMs) {
-    throw new ParityError({ ...base, kind: "latency", realMs, mockMs }, context.redact)
+    throw new ParityError(
+      { ...base, kind: "latency", realMs, mockMs, realResponse, mockResponse },
+      context.redact,
+    )
   }
   context.trace?.(
     `${context.provider} ${realRequest.method.toUpperCase()} ${context.redact(realRequest.path)} -> ${realResponse.status} (+${discovered})`,

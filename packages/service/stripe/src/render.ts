@@ -587,7 +587,7 @@ export const renderCheckoutSession = (session: CheckoutSessionRecord): RecordVal
   url: session.status === "open" && session.ui_mode !== "embedded_page" ? session.url : null,
 })
 
-const renderInvoiceLine = (
+export const renderInvoiceLine = (
   invoice: InvoiceRecord,
   line: InvoiceLineRecord,
   scope: AccountState,

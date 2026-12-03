@@ -1,6 +1,7 @@
 import { Collection, IdSequence, OutboxStore } from "@crvouga/mockingbird-service"
 import type { SqliteClient } from "@crvouga/mockingbird-sqlite"
 import type { SrpChallenge } from "./srp.js"
+import type { TriggerInvocation, TriggerRule } from "./triggers.js"
 
 export type CognitoAttribute = { Name: string; Value?: string }
 export type CognitoUser = {
@@ -116,6 +117,8 @@ export class CognitoState {
   readonly users: Collection<CognitoUser>
   readonly sessions: Collection<CognitoSession>
   readonly appClients: Collection<CognitoAppClient>
+  readonly triggerRules: Collection<TriggerRule[]>
+  readonly triggerJournal: Collection<TriggerInvocation>
   readonly groups: Collection<CognitoGroup>
   readonly hosted: Collection<HostedGrant>
   /** The account the next /oauth2/authorize picks without rendering the picker. */
@@ -133,6 +136,8 @@ export class CognitoState {
     this.users = new Collection(sqlite, namespace, "cognito_users")
     this.sessions = new Collection(sqlite, namespace, "cognito_sessions")
     this.appClients = new Collection(sqlite, namespace, "cognito_app_clients")
+    this.triggerRules = new Collection(sqlite, namespace, "cognito_trigger_rules")
+    this.triggerJournal = new Collection(sqlite, namespace, "cognito_trigger_journal")
     this.groups = new Collection(sqlite, namespace, "cognito_groups")
     this.hosted = new Collection(sqlite, namespace, "cognito_hosted_grants")
     this.nextAccount = new Collection(sqlite, namespace, "cognito_hosted_next_account")

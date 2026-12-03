@@ -12,6 +12,7 @@ import {
 } from "@crvouga/mockingbird-adapter-node"
 import { parse as parseYaml } from "yaml"
 import { DASHBOARD_PORT } from "./dashboard.js"
+import { runFleetParity } from "./parity.js"
 import { startFleet } from "./start.js"
 
 const projectRoot = process.cwd()
@@ -121,6 +122,39 @@ const main = () =>
           summary: "Make Fleet Cloud match mockingbird.yaml",
           options: declarationOptions,
           run: (values) => sendDeclaration(values, false),
+        },
+        parity: {
+          summary: "Compare an installed emulator against its live sandbox",
+          options: {
+            config: {
+              type: "string",
+              description: "Fleet configuration in YAML or JSON (required)",
+            },
+            fleet: { type: "string", description: "Which fleet of a declaration to compare" },
+            service: {
+              type: "string",
+              description: "Service entry in the configuration (required)",
+            },
+            seed: { type: "string", description: "Replay a fast-check seed" },
+            out: { type: "string", description: "JSON report path (default: report.json)" },
+            "project-root": { type: "string", description: "Consumer package root (default: cwd)" },
+            "safe-only": {
+              type: "boolean",
+              description: "Only run safe live operations (default)",
+            },
+            "include-unsafe": {
+              type: "boolean",
+              description: "Enable service-approved unsafe operations",
+            },
+          },
+          async run(values) {
+            if (typeof values.config !== "string") throw new Error("--config required")
+            return runFleetParity(
+              values,
+              await localConfig(values.config, values.fleet),
+              typeof values["project-root"] === "string" ? values["project-root"] : projectRoot,
+            )
+          },
         },
         serve: {
           summary: "Start a fleet locally from mockingbird.yaml or a fleet configuration",

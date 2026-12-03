@@ -1,6 +1,7 @@
 import { opaqueToken } from "@crvouga/mockingbird-service"
 import { cardError, invalidRequest, resourceMissing, stateError } from "./errors.js"
 import { type RequestScope, requireLiveCustomer } from "./internal.js"
+import { assertMinimumCharge } from "./minimum-charge.js"
 import {
   renderBalanceTransaction,
   renderCharge,
@@ -18,6 +19,7 @@ import {
 } from "./state.js"
 import {
   AUTHENTICATION_REQUIRED,
+  authenticationFor,
   type CardDetails,
   cardDetailsFor,
   chargeOutcomeFor,
@@ -414,17 +416,27 @@ export const confirmIntent = (
       undefined,
       "payment_intent_unexpected_state",
     )
+  assertMinimumCharge(intent.amount, intent.currency)
   if (method.consumed === true) throw invalidRequest(REUSE_AFTER_CONSUMED, "payment_method")
   const outcome = chargeOutcomeFor(method.token)
+  const authentication = authenticationFor(outcome, intent.request_three_d_secure)
   const forced = forcedDecline(scope)
   let decline: DeclineOutcome | undefined = forced
   if (decline === undefined) {
     if (outcome.kind === "card_error") decline = outcome
-    else if (outcome.kind === "authenticate" && !options.autoAuthenticate) {
-      if (options.offSession) {
-        if (outcome.offSession === "decline" || method.customer === null)
-          decline = AUTHENTICATION_REQUIRED
-      } else {
+    else if (authentication !== undefined) {
+      const canSkipOffSession =
+        authentication.offSession === "skip" ||
+        (authentication.offSession === "succeed_when_attached" && method.customer !== null) ||
+        (authentication.offSession === "succeed_when_setup" &&
+          intent.customer !== null &&
+          method.customer === intent.customer &&
+          method.off_session_setup_customer === intent.customer)
+      if (authentication.lookupFailure !== undefined) decline = authentication.lookupFailure
+      else if (options.autoAuthenticate || (options.offSession && canSkipOffSession))
+        decline = authentication.afterAuthentication
+      else if (options.offSession) decline = AUTHENTICATION_REQUIRED
+      else {
         const waiting: PaymentIntentRecord = {
           ...intent,
           payment_method: method.id,
@@ -512,6 +524,14 @@ export const confirmIntent = (
   else if (method.customer === null) {
     saved = { ...method, consumed: true }
     scope.account.paymentMethods.update(method.id, saved)
+  }
+  if (
+    saved.customer !== null &&
+    saved.customer === intent.customer &&
+    intent.setup_future_usage === "off_session"
+  ) {
+    saved = { ...saved, off_session_setup_customer: saved.customer }
+    scope.account.paymentMethods.update(saved.id, saved)
   }
   const settled: PaymentIntentRecord = {
     ...intent,

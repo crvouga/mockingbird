@@ -6,11 +6,24 @@ import type {
   FirstPromoterState,
 } from "./state.js"
 
+export type CommissionWebhook = {
+  event_id: string
+  event_type: "commission.created" | "commission.updated"
+  action: "created" | "updated"
+  entity_type: "commission"
+  entity_id: number
+  changes: Record<string, [unknown, unknown]>
+  performed_by: { type: "system" | "api"; id: null; name: null; email: null }
+  data: ReturnType<Commissions["render"]>
+  timestamp: string
+}
+
 /** Stored commissions and deterministic batch work share the promoter/referral collections. */
 export class Commissions {
   constructor(
     private readonly state: FirstPromoterState,
     private readonly now: () => number,
+    private readonly onWebhook?: (event: CommissionWebhook) => void,
   ) {}
 
   enrolment(id: number) {
@@ -67,6 +80,7 @@ export class Commissions {
       fraud_check: "no_suspicion",
       amount: row.amount,
       is_paid: row.is_paid,
+      fulfilled: row.fulfilled,
       is_split: false,
       created_at: row.created_at,
       status_updated_at: null,
@@ -92,6 +106,39 @@ export class Commissions {
       reward: { id: reward?.reward_id ?? 0, name: reward?.name ?? "Custom commission" },
       split_details: null,
     }
+  }
+
+  publishAutoApproved(row: CommissionRecord): void {
+    this.publish("created", { ...row, status: "pending" }, {}, "system")
+    this.publish("updated", row, { status: ["pending", row.status] }, "system")
+  }
+
+  changeStatus(id: number, status: CommissionRecord["status"]): CommissionRecord | undefined {
+    const row = this.state.commissions.get(String(id))
+    if (!row || row.status === status) return row
+    const next = { ...row, status }
+    this.state.commissions.update(String(id), next)
+    this.publish("updated", next, { status: [row.status, status] }, "system")
+    return next
+  }
+
+  private publish(
+    action: CommissionWebhook["action"],
+    row: CommissionRecord,
+    changes: CommissionWebhook["changes"],
+    actor: CommissionWebhook["performed_by"]["type"],
+  ): void {
+    this.onWebhook?.({
+      event_id: crypto.randomUUID(),
+      event_type: `commission.${action}`,
+      action,
+      entity_type: "commission",
+      entity_id: row.id,
+      changes,
+      performed_by: { type: actor, id: null, name: null, email: null },
+      data: this.render(row),
+      timestamp: new Date(this.now()).toISOString(),
+    })
   }
 
   /** `PUT /v2/company/commissions/{id}`: only the two notes are writable. */
@@ -231,7 +278,11 @@ export class Commissions {
         errors.push(`Commission ${id} is monetary`)
       else {
         if (task.action === "destroy") this.state.commissions.delete(String(id))
-        else this.state.commissions.update(String(id), { ...row, fulfilled: true })
+        else if (!row.fulfilled) {
+          const next = { ...row, fulfilled: true }
+          this.state.commissions.update(String(id), next)
+          this.publish("updated", next, { fulfilled: [false, true] }, "api")
+        }
         processed++
       }
     }

@@ -16,12 +16,69 @@ servers:
   - url: https://withpersona.com/api/v1
 security:
   - bearerAuth: []
+webhooks:
+  InquiryEvent:
+    post:
+      description: |
+        An immediate attempt and up to seven retries, with a five-second response deadline.
+        Retry delays in seconds are 3, 64, 729, 4096, 15625, 46656 and 117649.
+        Docs: https://docs.withpersona.com/webhooks#retry-logic
+      security: []
+      parameters:
+        - name: Persona-Signature
+          in: header
+          description: |
+            One t=<unix>,v1=<hex> set per active secret, separated by a single space.
+            Each set signs the same timestamp and raw body with HMAC-SHA256.
+            Docs: https://docs.withpersona.com/webhooks-best-practices#rotating-secrets-safely
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Delivered
+        "201":
+          description: Delivered
+        "202":
+          description: Delivered
+        "204":
+          description: Delivered
+        default:
+          description: Delivery failed
+x-mockingbird-webhook-secrets:
+  path: /__admin/webhook-secrets
+  scope: namespace
+  put:
+    requestBody:
+      type: object
+      required: [secrets]
+      properties:
+        secrets:
+          type: array
+          minItems: 1
+          maxItems: 2
+          uniqueItems: true
+          items:
+            type: string
+            pattern: '\S'
+        order:
+          enum: [forward, reverse]
+          default: forward
+    responses:
+      "200":
+        description: Active secrets represented as "(set)" and the effective order.
+      "400":
+        description: Invalid request.
+  delete:
+    responses:
+      "200":
+        description: Override removed, restoring the endpoint-configured secret.
 paths:
   /inquiries:
     post:
       operationId: CreateInquiry
       x-mockingbird:
         supported: true
+        reason: Emits inquiry.created with documented webhook signing, secret rotation and retry behavior. See README.md for controls and evidence.
         parity:
           enabled: true
           safe: false

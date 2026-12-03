@@ -124,7 +124,7 @@ Generated from `openapi.yaml`; do not edit by hand.
 | `UnsupportedPostSalesordersUnpaid` | `POST /api/salesorders/unpaid` | ❌ unsupported | — | Outside the practitioner ordering surface |
 | `UnsupportedPutLabVantageSalesOrder` | `PUT /api/LabVantage/SalesOrder` | ❌ unsupported | — | Outside the practitioner ordering surface |
 | `UnsupportedPostLabVantageSalesOrder` | `POST /api/LabVantage/SalesOrder` | ❌ unsupported | — | Outside the practitioner ordering surface |
-| `ListOrderLines` | `GET /api/salesorderlines` | ✅ supported | ✅ |  |
+| `ListOrderLines` | `GET /api/salesorderlines` | ✅ supported | ✅ | Descending order IDs and admin date/cancellation overrides model reports |
 | `UnsupportedPostSalesorderlinesArchive` | `POST /api/salesorderlines/Archive` | ❌ unsupported | — | Outside the practitioner ordering surface |
 | `UnsupportedPostSalesorderlinesUnarchive` | `POST /api/salesorderlines/Unarchive` | ❌ unsupported | — | Outside the practitioner ordering surface |
 | `CancelOrderLines` | `POST /api/salesorderlines/Cancel` | ✅ supported | ⚠️ unsafe (opt-in) |  |

@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test"
-import { createRuntime } from "./src/index.js"
+import { createRuntime, type FirstPromoterRuntimeOptions } from "./src/index.js"
 import { createServer } from "./src/server.js"
 
-const harness = () => {
-  const runtime = createRuntime({ settings: { autoConvert: false } })
+const harness = (webhooks?: FirstPromoterRuntimeOptions["webhooks"]) => {
+  const runtime = createRuntime({
+    settings: { autoConvert: false },
+    ...(webhooks ? { webhooks } : {}),
+  })
   runtime.clock.freeze()
   runtime.clock.set(Date.parse("2026-10-04T12:00:00Z"))
   const send = (
@@ -44,6 +47,142 @@ const harness = () => {
 }
 
 describe("FirstPromoter sale tracking", () => {
+  test("commission webhooks deliver ordered snapshots, retries, custom headers and subscriptions", async () => {
+    const received: { url: string; headers: Headers; body: Record<string, unknown> }[] = []
+    const { runtime, json, seed } = harness({
+      url: "http://receiver.test/commissions",
+      events: ["commission.created", "commission.updated"],
+      headers: { Authorization: "Bearer fixture" },
+      retryDelaysMs: [0, 0],
+      fetch: async (request) => {
+        received.push({ url: request.url, headers: request.headers, body: await request.json() })
+        return new Response(null, { status: received.length === 1 ? 500 : 204 })
+      },
+    })
+    runtime.webhooks.setEndpoints("default", [
+      { url: "http://receiver.test/updates", events: ["commission.updated"] },
+    ])
+    const { referral } = await seed()
+    const sale = await json("/v2/track/sale", {
+      event_id: "webhook-sale",
+      amount: 1000,
+      email: "sale-customer@example.test",
+    })
+    const { id } = sale.commissions[0]
+    await runtime.webhooks.idle()
+    const primary = received.filter((entry) => entry.url.endsWith("/commissions"))
+    expect(primary.map(({ body }) => body.event_type)).toEqual([
+      "commission.created",
+      "commission.updated",
+      "commission.created",
+    ])
+    const created = primary[0]?.body
+    const updated = primary[1]?.body
+    expect(primary[2]?.body).toEqual(created)
+    expect(created).toMatchObject({
+      action: "created",
+      entity_type: "commission",
+      entity_id: id,
+      changes: {},
+      timestamp: "2026-10-04T12:00:00.000Z",
+      data: {
+        id,
+        status: "pending",
+        amount: 100,
+        unit: "cash",
+        created_at: "2026-10-04T12:00:00.000Z",
+        referral: { id: referral.id, email: "sale-customer@example.test", uid: "sale-customer" },
+      },
+    })
+    expect(updated).toMatchObject({
+      action: "updated",
+      entity_id: id,
+      changes: { status: ["pending", "approved"] },
+    })
+    expect(await json(`/v2/company/commissions?ids[]=${id}`)).toEqual([updated?.data])
+    expect(
+      received.filter((entry) => entry.url.endsWith("/updates")).map(({ body }) => body.event_type),
+    ).toEqual(["commission.updated"])
+    for (const { headers, body } of primary) {
+      expect(headers.get("x-event-id")).toBe(body.event_id as string)
+      expect(headers.get("x-event-type")).toBe(body.event_type as string)
+      expect(headers.get("authorization")).toBe("Bearer fixture")
+    }
+  })
+
+  test("pending commission fixtures can be approved or denied and fulfillment only emits on change", async () => {
+    const received: unknown[] = []
+    const { runtime, json, seed } = harness({
+      url: "http://receiver.test/updates",
+      events: ["commission.updated"],
+      fetch: async (request) => {
+        received.push(await request.json())
+        return new Response(null, { status: 204 })
+      },
+    })
+    const { promoter, referral } = await seed()
+    const fixture = {
+      promoter_campaign_id: promoter.promoter_campaigns[0]?.id,
+      referral_id: referral.id,
+      amount: 25,
+      unit: "points",
+      status: "pending",
+    }
+    const approved = await json("/__admin/commissions", fixture, 201)
+    const denied = await json("/__admin/commissions", fixture, 201)
+    await json(`/__admin/commissions/${approved.id}`, { status: "approved" }, 200, "PUT")
+    await json(`/__admin/commissions/${denied.id}`, { status: "denied" }, 200, "PUT")
+    await json(`/__admin/commissions/${denied.id}`, { status: "denied" }, 200, "PUT")
+    const outstanding = "/v2/company/commissions?filters[status]=approved&filters[fulfilled]=no"
+    expect(await json(outstanding)).toMatchObject([{ id: approved.id, fulfilled: false }])
+    for (let i = 0; i < 2; i++)
+      await json("/v2/company/commissions/mark_fulfilled", { ids: [approved.id] })
+    expect(await json(outstanding)).toEqual([])
+    await runtime.webhooks.idle()
+    expect(received).toHaveLength(3)
+    expect(received).toMatchObject([
+      {
+        entity_id: approved.id,
+        changes: { status: ["pending", "approved"] },
+        data: { status: "approved" },
+      },
+      {
+        entity_id: denied.id,
+        changes: { status: ["pending", "denied"] },
+        data: { status: "denied" },
+      },
+      { entity_id: approved.id, changes: { fulfilled: [false, true] }, data: { fulfilled: true } },
+    ])
+  })
+
+  test("commission delivery faults duplicate the same event or suppress delivery without undoing the sale", async () => {
+    const received: { event_id: string }[] = []
+    const { runtime, json, seed } = harness({
+      url: "http://receiver.test/created",
+      events: ["commission.created"],
+      fetch: async (request) => {
+        received.push(await request.json())
+        return new Response(null, { status: 204 })
+      },
+    })
+    await seed()
+    const sale = { amount: 1000, email: "sale-customer@example.test" }
+    runtime.applyPreset("webhook_duplicate", "default")
+    await json("/v2/track/sale", { ...sale, event_id: "duplicate" })
+    await runtime.webhooks.idle()
+    expect(received).toHaveLength(2)
+    expect(received[0]?.event_id).toBeTruthy()
+    expect(received[0]).toEqual(received[1])
+    runtime.webhooks.setEndpoints("default", [{ url: "http://receiver.test/all" }])
+    runtime.applyPreset("webhook_drop", "default", { count: 3 })
+    const dropped = await json("/v2/track/sale", { ...sale, event_id: "drop" })
+    await runtime.webhooks.idle()
+    expect(received).toHaveLength(2)
+    expect(await json(`/v2/company/commissions?ids[]=${dropped.commissions[0].id}`)).toEqual(
+      dropped.commissions,
+    )
+  })
+
   test("sale attributes minor-unit revenue and a commission to the existing referral", async () => {
     const { runtime, json, seed } = harness()
     const { promoter, referral } = await seed()
@@ -84,7 +223,7 @@ describe("FirstPromoter sale tracking", () => {
       customers: 1,
     })
     const events = (await json("/__admin/webhooks/events")) as { events: unknown[] }
-    expect(events.events).toHaveLength(1)
+    expect(events.events).toHaveLength(3)
   })
 
   test("same event ID yields the documented conflict without a second commission, credit or webhook", async () => {
@@ -101,7 +240,7 @@ describe("FirstPromoter sale tracking", () => {
     expect(runtime.instance("default").state.byId(promoter.id)).toEqual(before)
     expect(await json("/v2/company/commissions")).toHaveLength(1)
     expect(((await json("/__admin/webhooks/events")) as { events: unknown[] }).events).toHaveLength(
-      1,
+      3,
     )
     await json("/v2/track/sale", { ...body, event_id: "sale-renewal" })
     expect(runtime.instance("default").state.byId(promoter.id)).toMatchObject({
@@ -208,7 +347,7 @@ describe("FirstPromoter sale tracking", () => {
       earnings_cash: 200,
     })
     expect(((await json("/__admin/webhooks/events")) as { events: unknown[] }).events).toHaveLength(
-      1,
+      3,
     )
     // The lead exists now, so a renewal needs no attribution and signup tracking sees it taken.
     await json("/v2/track/sale", { event_id: "renewal", amount: 1000, email: "buyer@example.test" })

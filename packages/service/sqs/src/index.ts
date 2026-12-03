@@ -29,6 +29,7 @@ export type SqsAPIOptions = APIOptions & {
 }
 
 type Input = Record<string, unknown>
+const MAX_MESSAGE_BYTES = 1_048_576
 /** The operations this emulator answers, the rest of SQS's API as `UNIMPLEMENTED_OPERATIONS`. */
 const OPERATIONS = new Set([
   "CreateQueue",
@@ -142,7 +143,7 @@ export class SqsAPI {
       arn: `arn:aws:sqs:${this.region}:${this.accountId}:${name}`,
       attributes: {
         VisibilityTimeout: "30",
-        MaximumMessageSize: "1048576",
+        MaximumMessageSize: String(MAX_MESSAGE_BYTES),
         MessageRetentionPeriod: "345600",
         DelaySeconds: "0",
         ReceiveMessageWaitTimeSeconds: "0",
@@ -199,7 +200,7 @@ export class SqsAPI {
     const attributesMd5 = this.attributeMd5(messageAttributes)
     if (
       new TextEncoder().encode(body).length + this.attributeSize(messageAttributes) >
-      Number(queue.attributes.MaximumMessageSize ?? 1048576)
+      Number(queue.attributes.MaximumMessageSize ?? MAX_MESSAGE_BYTES)
     )
       throw new RangeError("Message must be shorter than 1 MiB")
     const fifo = queue.name.endsWith(".fifo")
@@ -625,9 +626,16 @@ export class SqsAPI {
     ) {
       const invalid = this.validateBatch(input.Entries)
       if (invalid) return invalid
+      const entries = input.Entries as Input[]
+      if (target === "SendMessageBatch" && this.batchSize(entries) > MAX_MESSAGE_BYTES) {
+        return this.error(
+          "AWS.SimpleQueueService.BatchRequestTooLong",
+          "The batch request exceeds the 1 MiB total message size limit.",
+        )
+      }
       const successful: unknown[] = []
       const failed: unknown[] = []
-      for (const entry of Array.isArray(input.Entries) ? (input.Entries as Input[]) : []) {
+      for (const entry of entries) {
         try {
           if (target === "SendMessageBatch")
             successful.push({ Id: String(entry.Id), ...(await this.enqueue(queue, entry)) })
@@ -722,7 +730,7 @@ export class SqsAPI {
     const ranges: Record<string, [number, number]> = {
       DelaySeconds: [0, 900],
       VisibilityTimeout: [0, 43200],
-      MaximumMessageSize: [1024, 1048576],
+      MaximumMessageSize: [1024, MAX_MESSAGE_BYTES],
       MessageRetentionPeriod: [60, 1209600],
       ReceiveMessageWaitTimeSeconds: [0, 20],
       KmsDataKeyReusePeriodSeconds: [60, 86400],
@@ -781,6 +789,21 @@ export class SqsAPI {
     if (new Set(ids).size !== ids.length)
       return this.error("BatchEntryIdsNotDistinct", "Two or more batch entries have the same Id")
     return undefined
+  }
+  private batchSize(entries: Input[]) {
+    const encoder = new TextEncoder()
+    let bytes = 0
+    for (const entry of entries) {
+      if (typeof entry.MessageBody === "string") bytes += encoder.encode(entry.MessageBody).length
+      try {
+        bytes += this.attributeSize(
+          (entry.MessageAttributes ?? {}) as Record<string, SqsMessageAttribute>,
+        )
+      } catch {
+        // Malformed attributes still receive an individual failure from enqueue.
+      }
+    }
+    return bytes
   }
   private attributeSize(attributes: Record<string, SqsMessageAttribute>) {
     return Object.entries(attributes).reduce(

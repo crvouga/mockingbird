@@ -38,6 +38,8 @@ export const TURN_FAULTS = [
   "validation",
   "access_denied",
   "model_timeout",
+  "model_error",
+  "model_not_ready",
   "service_unavailable",
   "internal_server",
   "resource_not_found",
@@ -52,6 +54,9 @@ export type TurnFault = {
   type: TurnFaultType
   /** Error / exception message. Each type has a realistic default. */
   message?: string
+  /** The downstream status and resource for a model_error. */
+  originalStatusCode?: number
+  resourceName?: string
   /** `mid_stream_exception` / `truncated_frame`: content chunks sent before the failure. Default 1. */
   afterChunks?: number
   /** `mid_stream_exception`: the exception frame's type. Default `modelStreamErrorException`. */

@@ -611,3 +611,70 @@ test("published out-of-scope paths return Mockingbird's 501; unknown routes retu
   }
   expect((await client.request("/api/unknown")).status).toBe(404)
 })
+
+test("#920 line transitions preserve explicit dates through both admin routes", async () => {
+  const { admin, place, line } = scenario()
+  const { orderId, lineId } = await place()
+  const dates = {
+    shippedDate: "2034-06-15T09:08:07.432",
+    receivedDate: "2034-06-16T10:09:08.543",
+    estimatedCompletion: "2034-06-23T11:10:09.654Z",
+    completedDate: "2034-06-22T12:11:10.765-05:00",
+  }
+  for (const path of [`/lines/${lineId}/transition`, `/lines/${orderId}/263/transition`]) {
+    const result = await admin(path, "POST", { statusId: 1, ...dates })
+    expect(result.status).toBe(200)
+    expect(await result.json()).toMatchObject(dates)
+    expect(await line(orderId)).toMatchObject(dates)
+  }
+})
+
+test("#921 canCancel overrides persist and cancellation still checks status", async () => {
+  const { admin, client, place, line } = scenario()
+  const { orderId, lineId } = await place()
+  expect(await line(orderId)).toMatchObject({ statusId: 4, canCancel: true })
+  const transition = (body: object) => admin(`/lines/${lineId}/transition`, "POST", body)
+  expect((await transition({ statusId: 7 })).status).toBe(200)
+  expect(await line(orderId)).toMatchObject({ statusId: 7, canCancel: false })
+  const override = await admin(`/lines/${orderId}/263/transition`, "POST", {
+    statusId: 7,
+    canCancel: true,
+  })
+  expect(override.status).toBe(200)
+  expect(await override.json()).toMatchObject({ statusId: 7, canCancel: true })
+  expect((await client.cancel(orderId, [263], 3)).response.status).toBe(200)
+  expect(await line(orderId)).toMatchObject({ statusId: 7, canCancel: true })
+  expect((await transition({ statusId: 2 })).status).toBe(200)
+  expect(await line(orderId)).toMatchObject({ statusId: 2, canCancel: true })
+  expect((await transition({ statusId: 1, canCancel: "false" })).status).toBe(400)
+  expect(await line(orderId)).toMatchObject({ statusId: 2, canCancel: true })
+  expect((await transition({ statusId: 4, canCancel: false })).status).toBe(200)
+  expect(await line(orderId)).toMatchObject({ statusId: 4, canCancel: false })
+})
+
+test("#922 filters and sorts newest sales order first before slicing pages", async () => {
+  const { client } = scenario()
+  const patientId = await client.id(await client.createPatient())
+  const orderIds = []
+  for (let index = 0; index < 4; index++) {
+    orderIds.push(await client.id(await client.createOrder(orderBody(patientId))))
+  }
+  const [a, b, c, d] = orderIds.sort((a, b) => a - b)
+  for (const [index, ids] of [
+    [d, c],
+    [b, a],
+  ].entries()) {
+    const pageIndex = index + 1
+    const result = await client.lines({
+      PageIndex: pageIndex,
+      RecordsPerPage: 2,
+      SalesOrderLineStatusId: 4,
+    })
+    expect(result.status).toBe(200)
+    expect(await result.json()).toMatchObject({
+      totalRecords: 4,
+      pageIndex,
+      data: ids.map((orderId) => ({ orderId, statusId: 4 })),
+    })
+  }
+})
