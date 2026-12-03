@@ -167,6 +167,12 @@ test("the landing page opens the live workspace inline and delivers an emulated 
       }),
     ).toBe(true)
 
+    await app.getByRole("button", { name: "Continue with Google" }).click()
+    const provider = app.getByTestId("hosted-page")
+    await provider.locator('[data-testid="oauth-mock-account"][data-account-id="admin"]').waitFor()
+    expect(await provider.evaluate((host) => host.scrollHeight <= host.clientHeight + 1)).toBe(true)
+    await app.getByRole("button", { name: "Close", exact: true }).click()
+
     await app.locator('[data-testid="demo-account"][data-email="admin@example.test"]').click()
     await app.getByTestId("sign-in-email-submit").click()
     await app.getByTestId("open-inbox").click()

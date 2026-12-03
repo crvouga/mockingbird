@@ -83,7 +83,9 @@ export const scopeEmbeddedCss = (
   const sized = out.replace(/\b100[sdl]?vh\b/g, "100%")
   // `.page` is the query container. Its inline size is the host's width, not
   // the min-content of a wide layout, so the rewritten queries stack inside a popup.
-  return `${scopeSelector}{display:block;box-sizing:border-box;width:100%;max-width:100%;min-width:0}${scopeSelector}>.page{box-sizing:border-box;width:100%;max-width:100%;min-width:0;min-height:100%;container-type:inline-size}${sized}`
+  // The surrounding workspace can be taller than the popup. Let the pasted
+  // content size naturally while its document box still fills the popup.
+  return `${scopeSelector}{display:block;box-sizing:border-box;width:100%;max-width:100%;min-width:0}${scopeSelector}>.page{--mb-app-height:0px;box-sizing:border-box;width:100%;max-width:100%;min-width:0;min-height:100%;container-type:inline-size}${sized}`
 }
 
 /**
@@ -138,6 +140,7 @@ export const pasteHtml = (
   page.className = "page"
   host.append(style, page)
   for (const node of [...parsed.body.childNodes]) page.append(owner.adoptNode(node))
+  host.scrollTop = 0
 
   const detach = options.onSubmit ? attachFormInterceptor(host, options.onSubmit) : () => {}
   return () => {

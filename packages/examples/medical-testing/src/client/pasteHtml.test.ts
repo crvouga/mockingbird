@@ -20,7 +20,7 @@ html, body { height: 100%; }
       '[data-mockingbird-paste="test"]{display:block;box-sizing:border-box;width:100%;max-width:100%;min-width:0}',
     )
     expect(css).toContain(
-      '[data-mockingbird-paste="test"]>.page{box-sizing:border-box;width:100%;max-width:100%;min-width:0;min-height:100%;container-type:inline-size}',
+      '[data-mockingbird-paste="test"]>.page{--mb-app-height:0px;box-sizing:border-box;width:100%;max-width:100%;min-width:0;min-height:100%;container-type:inline-size}',
     )
     expect(css).toContain('[data-mockingbird-paste="test"]>.page{margin:0;min-height:100%}')
     expect(css).toContain('[data-mockingbird-paste="test"]>.page h1{font-size:24px}')
