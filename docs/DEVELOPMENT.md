@@ -58,9 +58,8 @@ bun run preview:ui               # the System harness, the lab, the emulators an
 ```
 
 It serves the preview from memory, rebuilds when a file under `packages/examples/medical-testing`
-is saved, and swaps the new version into every open tab without a reload
-([Develop in the preview](PREVIEWS.md#develop-in-the-preview)). Workspace packages are read from
-their `dist`; `--packages` rebuilds them as their source changes.
+is saved, and swaps the new version into every open tab without a reload. Workspace packages are
+read from their `dist`; `--packages` rebuilds them as their source changes.
 
 ## Infrastructure health
 

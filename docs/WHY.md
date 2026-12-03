@@ -1,8 +1,9 @@
 # Why Mockingbird
 
-Mockingbird gives applications local, stateful emulators for the vendor APIs and databases
-they depend on. Run integrations inside your process, control the state and clock, and inspect
-exactly which vendor operations each emulator supports.
+Mockingbird is a catalog of high-fidelity emulators for public third-party APIs and databases.
+Each entry documents the vendor operations it supports and how to run them with your client.
+The project focuses on expanding that coverage and matching vendor behavior, including state
+changes, errors, and webhooks.
 
 ## Local execution
 

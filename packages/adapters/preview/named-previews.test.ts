@@ -315,7 +315,7 @@ describe("#856 named Previews of one assets-only Worker", () => {
   })
 
   test("4. the docs say /__preview/* live status is unavailable in this mode", () => {
-    const docs = readFileSync(join(import.meta.dir, "../../../docs/PREVIEWS.md"), "utf8")
+    const docs = readFileSync(join(import.meta.dir, "README.md"), "utf8")
     expect(docs).toMatch(/named-previews[\s\S]*`\/__preview\/\*`[\s\S]*not available/)
   })
 })

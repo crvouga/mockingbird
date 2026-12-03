@@ -756,9 +756,8 @@ first `list()` re-applies stored Dev choices that are still available.
 
 ## Live previews
 
-A PR preview that knows what CI is doing to it and moves itself to every new deploy, with no hard
-refresh: the open tab shows when a newer commit is building, deployed or failed, the PR's checks,
-and how fresh it is, then swaps in the new build in place.
+The browser boot loader reads build and check status and replaces the running app when a new
+version is ready.
 
 Everything is stateless and nothing reads a GitHub API. CI **pushes** its status into the preview
 Worker's own configuration: the preview workflow runs `mockingbird-preview status`, which writes
@@ -779,56 +778,6 @@ flowchart LR
   B -. "GET /version.json every 60 s (the update gate)" .-> V
   B -- "newer deployed version: dispose the running app,<br/>import the new hashed entry, mount it. Never location.reload()" --> B
 ```
-
-### Using it in your project
-
-One caller workflow; the reusable workflow builds your app, deploys a Worker named after the PR
-(`<name>-pr-<number>`), stamps `version.json`, pushes build and checks status, and removes the
-preview when the PR closes. Your app module exports
-`start(host, { build }): Promise<() => void>`, and your build command calls `buildPreview`.
-
-```yaml
-# .github/workflows/preview.yml
-name: Preview
-on:
-  pull_request: { types: [opened, synchronize, reopened, closed] }
-  workflow_run: { workflows: [CI], types: [requested, completed] }
-# contents: read checks out the code; pull-requests: write writes the PR link and reads the PR head.
-permissions: { contents: read, pull-requests: write }
-jobs:
-  preview:
-    uses: crvouga/mockingbird/.github/workflows/preview.yml@main
-    with: { name: lab, install: bun install --frozen-lockfile, build: bun run preview:build, outdir: preview-dist }
-    secrets:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-```
-
-Inputs:
-
-| Input               | Meaning                                                                                 |
-| ------------------- | --------------------------------------------------------------------------------------- |
-| `name`              | Preview name; Workers are `<name>-pr-<number>`.                                         |
-| `working-directory` | Where `install` and `build` run (default the repository root).                          |
-| `install`           | Install command.                                                                        |
-| `build`             | Build command; it writes the static preview to `outdir` (see `buildPreview`).           |
-| `outdir`            | The built preview, relative to `working-directory`.                                     |
-| `wrangler-config`   | Optional path to your own wrangler config (e.g. a Worker with a dev proxy).             |
-| `bun-version`       | Bun version for the job.                                                                |
-| `hosting`           | `cloudflare` (default) or `vercel` (`createVercelPreviewHosting`).                      |
-| `runs-on`, `timeout-minutes`, `package-manager`, `node-version(-file)`, `pnpm-version` | The build jobs' runner and toolchain. |
-| `cache-paths`, `cache-key-prefix` | Build caches: restored read-only on PRs, saved only on the default branch. |
-| `paths`             | Globs of what the preview ships; a push changing none of them builds nothing.           |
-| `link-path`, `pr-link` | Where the PR's Preview link opens (default `/`); `false` leaves the description alone. |
-| `max-file-mib`, `max-files`, `split-large-files` | The asset preflight, and splitting large files.  |
-
-The full table, the trust model (the PR's code builds in a job with no secret; the deploy never
-runs it) and examples are in [docs/PREVIEWS.md](../../../docs/PREVIEWS.md).
-
-The `workflow_run` trigger is what reports your CI checks (`running` on `requested`, `passed` or
-`failed` on `completed`) to the preview of that commit's PR. Secrets are passed explicitly, never
-with `secrets: inherit`: the two Cloudflare values, and optionally `WORKER_SECRETS`, `KEY=value`
-lines set on the preview Worker.
 
 ### Status in the Worker env
 
@@ -1042,9 +991,10 @@ are a **best guess, not verified** against a live account.
 
 #### Named Previews of one assets-only Worker
 
-The reusable workflow's `mode: named-previews` ([docs/PREVIEWS.md](../../../docs/PREVIEWS.md))
-runs these commands. They read `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `GITHUB_TOKEN`
-(plus `GITHUB_API_URL` / `GITHUB_SERVER_URL` when set) from the environment.
+The reusable workflow runs these commands in `named-previews` mode. These previews serve static
+assets, so `/__preview/*` live status is not available. The commands read `CLOUDFLARE_API_TOKEN`,
+`CLOUDFLARE_ACCOUNT_ID` and `GITHUB_TOKEN` (plus `GITHUB_API_URL` / `GITHUB_SERVER_URL` when set)
+from the environment.
 
 ```sh
 mockingbird-preview deploy-preview --worker <name> --outdir <dir> --commit <sha> \

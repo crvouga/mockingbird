@@ -27,7 +27,7 @@ export const IDENTITY = {
   name: "Mockingbird",
   icon: "🐦‍⬛",
   tagline: "Local emulators. Real API contracts.",
-  note: "Run your entire application system in the browser for pull-request previews, backed by local emulators with real API contracts. Inspect apps, services, databases and notifications in one harness.",
+  note: "A catalog of high-fidelity emulators for public third-party APIs and databases.",
   guide: `${HOME}/blob/main/docs/DESIGN.md`,
   home: HOME,
   /** Public docs site, including the service catalog at `/services`. */
@@ -58,12 +58,12 @@ export const RISK_DISCLAIMER = {
 }
 
 export const HEADLINE = {
-  lead: "Your whole system.",
-  accent: "In the browser.",
+  lead: "High-fidelity",
+  accent: "emulators",
 }
 
 export const PITCH =
-  "Run entire application systems in the browser for pull-request previews. Mockingbird supplies the third-party APIs and SQL databases behind them, with vendor-compatible contracts and deterministic controls. A shared harness puts apps, emulator inspectors and notifications one switch away."
+  "Browse emulators by service, see which operations each one supports, and run it with your existing client. Test stateful workflows with vendor-compatible responses and deterministic controls."
 
 export const FEATURES = [
   {

@@ -34,11 +34,11 @@ const serviceLines: string[] = []
 const toolingLines: string[] = []
 const previewTools: Record<string, string> = {
   "@crvouga/mockingbird-adapter-browser":
-    "Browser runtime and build adapters for virtual Node networking, filesystem and supported framework APIs. Read the documented compatibility limits before bundling an application.",
+    "Browser runtime adapters for examples that run with emulators in a tab.",
   "@crvouga/mockingbird-preview":
-    "Worker hosts, streaming MessagePort bridges, verified artifacts, Node harness transport and named Cloudflare preview lifecycle helpers. Application composition and credential policy belong to the host.",
+    "Worker hosting, Fetch transport and build helpers used by browser-based emulator examples.",
   "@crvouga/mockingbird-ui":
-    "Reusable browser system harness with lazy surfaces, switching, retry and disposal, plus a CSS reset. This is UI tooling, not a vendor emulator.",
+    "Shared UI for emulator inspectors, dashboards and examples.",
 }
 for (const pkg of pkgs) {
   const manifest = JSON.parse(readFileSync(pkg.manifestPath, "utf8")) as Manifest
@@ -54,7 +54,7 @@ for (const pkg of pkgs) {
   }
   if (pkg.name === "@crvouga/mockingbird-runtime" && manifest.mockingbird?.layer === "runtime") {
     toolingLines.push(
-      `- [${pkg.name}](${RAW}/${pkg.relDir}/README.md): The runtime every emulator service depends on (router, admin API and page, snapshots, faults, clock), installed once however many emulators an application uses. Installed with each emulator; the supported UI and preview entries expose the reusable system harness, worker hosting, streaming bridge and artifact helpers.`,
+      `- [${pkg.name}](${RAW}/${pkg.relDir}/README.md): The runtime every emulator service depends on (router, admin API and page, snapshots, faults, clock), installed once however many emulators an application uses.`,
     )
     continue
   }

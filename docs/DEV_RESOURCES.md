@@ -16,7 +16,7 @@ else about the app changes: the same code, the same SDK calls, the same URLs.
 - [Production safety](#production-safety)
 - [Providers](#providers)
 - [Use it in the lab preview](#use-it-in-the-lab-preview)
-- [Add it to your own app](#add-it-to-your-own-app)
+- [Configure the proxy](#configure-the-proxy)
 - [What dev resources do not do](#what-dev-resources-do-not-do)
 
 ## How it works
@@ -125,20 +125,7 @@ emulated, and the System screen says why. A provider is a small object; see the
 
 ## Use it in the lab preview
 
-Every same-repository PR's lab preview (`mockingbird-lab-pr-<n>`) runs the proxy at `/__dev`. Its
-allow-list is in [`src/worker.ts`](../packages/examples/medical-testing/src/worker.ts): Stripe test
-keys and Junction sandbox keys out of the box. The
-[System preview workflow](../.github/workflows/system-preview.yml) copies whichever of these
-GitHub Actions secrets exist to that Worker after each deploy (see [Secrets](SECRETS.md)):
-
-```bash
-gh secret set STRIPE_SECRET_KEY        # sk_test_…; and any other provider's values you want available
-```
-
-Then open the PR's preview, press **←** to reach **System**, and switch a service to **Dev**. The choice is remembered in that browser and
-applied again on the next load; the emulators themselves start fresh on every load.
-
-Locally, run the same Worker with credentials in a gitignored `.dev.vars`:
+Run the example Worker locally with credentials in a gitignored `.dev.vars`:
 
 ```bash
 bunx turbo run preview:build --filter=@crvouga/mockingbird-example-medical-testing
@@ -147,7 +134,9 @@ printf 'STRIPE_SECRET_KEY=sk_test_…\n' > .dev.vars
 bunx wrangler dev
 ```
 
-## Add it to your own app
+In the System screen, switch a service to **Dev** to route its requests to the configured sandbox.
+
+## Configure the proxy
 
 1. **Give each emulator a transport** when you create it, and **pass the controls** to the System
    screen:

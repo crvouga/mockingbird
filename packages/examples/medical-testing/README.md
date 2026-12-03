@@ -17,7 +17,7 @@ mounted, so drafts and emulator selections survive switching.
 The docs example at `/examples/medical-testing` and the standalone static preview share this
 implementation. No application backend or vendor account is needed.
 
-## Static PR preview on Cloudflare Workers
+## Static browser build
 
 From the repository root, after `bun run setup`:
 
@@ -29,16 +29,6 @@ The output is `packages/examples/medical-testing/preview-dist`. Serve it with an
 This build includes the [browser runtime adapter](../../adapters/browser/README.md): shared virtual
 files, Node library polyfills and browser-local Node/Bun/Deno servers. See its compatibility table
 for supported APIs and explicit limits; this does not turn the browser into a complete host OS.
-The colocated `wrangler.jsonc` configures Cloudflare Workers Static Assets plus a small Worker
-(`src/worker.ts`) that only answers `/__dev/*`, the [dev proxy](#dev-resources). Every
-application request still executes inside the browser. To publish a distinct
-PR environment from CI, use Wrangler with `--name mockingbird-lab-pr-<number>` from this package
-directory. Deployment requires `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in GitHub Actions
-repository secrets. No deployment is performed by the build command. The System preview workflow builds a downloadable
-artifact for every PR, deploys same-repository PRs when these secrets exist, and deletes their Worker
-when the PR closes. Successful deployments put a single Preview link, opening the example app,
-at the top of the PR description, preserving the rest of its content. Fork PRs only receive artifacts. The docs site's existing fleet deployment remains separate.
-
 Standalone links use `?surface=app`, `?surface=system`, `?surface=emulators` or
 `?surface=notifications`; browser back/forward restores the selected surface. A reload starts a
 fresh demonstration world. URLs do not contain patient data or session state.
@@ -51,28 +41,6 @@ An adapter may mount a client, an iframe, or a controller/inspector for a non-cl
 Abort cancels pending work on teardown, and late mount results are disposed. The host owns the
 system's topology and transports; the shell never imports application or emulator code.
 The current lab client has module-scoped ports and supports one system per document.
-
-### Live, self-updating previews
-
-An open preview always knows where CI is and updates itself; no reload is ever needed.
-
-- **CI state, pushed by CI, no state of its own.** The lab's preview uses the reusable workflow
-  every project can use ([Live PR previews](../../../docs/PREVIEWS.md)). When a build starts,
-  deploys or fails, and when `CI` starts or finishes for the PR, it writes the status into the
-  preview Worker's own configuration (`wrangler secret bulk`). The stateless Worker
-  (`createPreviewWorker` in `src/worker.ts`) serves it as Server-Sent Events at `/__preview/live`,
-  and the tab polls `/__preview/status` if SSE is unavailable. No GitHub token, database or
-  Durable Object.
-- **Updates without reloading.** `index.html` loads the package's boot loader (`preview.js`),
-  which is never swapped. It runs the app version `version.json` names (`app-<hash>.js`, built
-  from `src/app.ts` by `scripts/build-preview.ts`, stamped with the PR head at deploy). When a
-  newer version deploys, it unmounts the running app and imports the new one into the same page:
-  the switcher order and each service's mode carry over; the demonstration
-  world starts fresh. Updates apply after a short countdown (**Update now** / **Not now**), or at
-  once in a background tab; turn auto-update off on the System screen.
-- **Freshness everywhere.** A dot on the switcher bar shows live / building / update ready /
-  failed / offline, and the System screen's **Preview** card shows the version this tab runs and
-  its age, the latest deploy, the build and checks with links to their runs, and the connection.
 
 ### The System screen
 
@@ -96,8 +64,7 @@ allow-list in `src/worker.ts`. That list holds Stripe test keys and Junction's s
 format proves they are not production. Pin your dev account's identifier there to enable Twilio,
 FCM, Resend or Slack. A production key is refused even if a pattern would match it. Nothing is
 rebuilt, and no credential reaches the browser: the proxy, on the page's own origin, injects them
-and refuses requests from any other site. The workflow copies the credentials from GitHub Actions
-secrets to each PR's Worker. How it works, the safety model, the providers and their limits are in
+and refuses requests from any other site. Provider configuration and limits are in
 [Dev resources](../../../docs/DEV_RESOURCES.md). The wiring is `src/composition/dev.ts` (browser)
 and `src/worker.ts` (proxy).
 

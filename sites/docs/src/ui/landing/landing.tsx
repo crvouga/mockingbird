@@ -43,10 +43,10 @@ export function Hero({
           className="mt-5 max-w-[54ch] text-base leading-relaxed text-muted [&_a]:text-link [&_code]:font-mono [&_code]:text-[0.85em]"
         />
         <div className="mt-7 flex flex-wrap gap-2.5">
-          <ButtonLink href="/docs/getting-started" variant="primary" arrow>
-            Get started
+          <ButtonLink href="/services" variant="primary" arrow>
+            Explore emulators
           </ButtonLink>
-          <ButtonLink href="/services">Explore emulators</ButtonLink>
+          <ButtonLink href="/docs/getting-started">Get started</ButtonLink>
           <ButtonLink href="#admin-controls">Admin controls</ButtonLink>
           <ButtonLink href="#notifications" icon="bell">
             Notifications

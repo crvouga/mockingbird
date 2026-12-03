@@ -596,12 +596,7 @@ describe("#868 the PR link and permissions", () => {
     expect(source).not.toContain("/?surface=app)")
   })
 
-  test("#868.2 the documented permissions match the workflow header, with a reason for each", () => {
-    const docs = readFileSync(join(import.meta.dir, "../../../docs/PREVIEWS.md"), "utf8")
-    const header = source.match(/^# {3}permissions: (.*)$/m)?.[1]
-    expect(header).toBe("{ contents: read, pull-requests: write }")
-    expect(docs).toContain(`permissions: ${header}`)
-    expect(docs).not.toContain("actions: read")
+  test("#868.2 the workflow header explains its permissions", () => {
     expect(source).not.toContain("actions: read")
     expect(source).toContain("`contents: read` checks out the code; `pull-requests: write`")
   })

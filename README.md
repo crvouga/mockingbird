@@ -4,9 +4,9 @@
 
 <h1>🐦‍⬛ Mockingbird</h1>
 
-**Your whole system. In the browser.**
+**High-fidelity emulators**
 
-Run your entire application system in the browser for pull-request previews, backed by local emulators with real API contracts. Inspect apps, services, databases and notifications in one harness.
+A catalog of high-fidelity emulators for public third-party APIs and databases.
 
 [![CI](https://github.com/crvouga/mockingbird/actions/workflows/pr.yml/badge.svg)](https://github.com/crvouga/mockingbird/actions/workflows/pr.yml) [![License](https://img.shields.io/badge/license-MIT-2563eb)](#license)
 
@@ -14,7 +14,7 @@ Run your entire application system in the browser for pull-request previews, bac
 
 </div>
 
-Run entire application systems in the browser for pull-request previews. Mockingbird supplies the third-party APIs and SQL databases behind them, with vendor-compatible contracts and deterministic controls. A shared harness puts apps, emulator inspectors and notifications one switch away.
+Browse emulators by service, see which operations each one supports, and run it with your existing client. Test stateful workflows with vendor-compatible responses and deterministic controls.
 
 Each emulator is its own npm package. The catalog — names, parity, and what each one covers — is on the [docs site](https://mockingbird.chrisvouga.dev/services).
 
@@ -372,7 +372,7 @@ Building, testing and `bun run check` need no secrets and no accounts. Live pari
 | [Fleets](docs/FLEETS.md) | A fleet is the recommended way to run Mockingbird: one `mockingbird.json`, one process, every emulator your application calls on its own port, one controller that resets and snapshots them together, and one dashboard for their admin UIs and the notifications your app sent. |
 | [Admin controls](docs/ADMIN_CONTROLS.md) | Every Mockingbird HTTP emulator answers the same controls: isolate state by key, reset it, snapshot and restore it, move the clock, inject faults, latency and timeouts, and replay all of it from a seed. They are the same on every emulator, and the same whether you set them at boot, call the admin API, or send a request header. |
 | [Notifications](docs/NOTIFICATIONS.md) | See every SMS, WhatsApp message, email, push and chat message your application sends, the way the person receiving it would: on a phone's Messages app, an iOS lock screen or Android notification shade, a webmail inbox, and a team chat window. The notifications harness reads the Twilio, Resend, FCM, SES, SNS, Customer.io, Mailosaur, Slack and Cognito emulators your app already sends through, and gives tests the same messages through a JSON API and a small client. |
-| [Why Mockingbird](docs/WHY.md) | Mockingbird gives applications local, stateful emulators for the vendor APIs and databases they depend on. Run integrations inside your process, control the state and clock, and inspect exactly which vendor operations each emulator supports. |
+| [Why Mockingbird](docs/WHY.md) | Mockingbird is a catalog of high-fidelity emulators for public third-party APIs and databases. Each entry documents the vendor operations it supports and how to run them with your client. The project focuses on expanding that coverage and matching vendor behavior, including state changes, errors, and webhooks. |
 | [Testing and parity](docs/TESTING.md) | How every emulator is proven to behave like its vendor: differential contracts, property-based walks, and live parity against real sandboxes. |
 | [Authoring a Mockingbird service](docs/AUTHORING_A_SERVICE.md) | Build a custom HTTP emulator in your own project with the public runtime, or contribute a vendor emulator to the Mockingbird catalog. |
 | [Developing Mockingbird](docs/DEVELOPMENT.md) | Working on this repo: requirements, how the packages are layered, and the quality gates every change passes. |
@@ -384,7 +384,6 @@ Building, testing and `bun run check` need no secrets and no accounts. Live pari
 | [Dev resources](docs/DEV_RESOURCES.md) | Run an app against its emulators, then point any one third-party service at a real **non-production** resource (Stripe test mode, Junction's sandbox, your dev Resend account) without rebuilding, redeploying, or putting a credential in the browser. Production is never reachable: every credential must match a non-production allow-list you write, and known production formats are refused regardless. |
 | [Emulate coverage audit](docs/EMULATE_COVERAGE.md) | Mockingbird covers the 14 public providers in [Emulate](https://emulate.dev/) and [vercel-labs/emulate](https://github.com/vercel-labs/emulate). The comparison target is the npm package `emulate@0.12.1`, pinned in `packages/parity/package-oracle/package.json` and `bun.lock`. Licensed handler sources are pinned to commit `c77cb73e7ab525c5260dd36c04c91a54a23e7e75`; `packages/http/provider/port.json` records every source path and SHA-256 digest. |
 | [Infrastructure and orchestration emulators](docs/INFRASTRUCTURE_EMULATORS.md) | This document defines the boundaries and planned evidence for the Docker Engine, Hermes peer-run, and GitHub REST packages. |
-| [Live PR previews](docs/PREVIEWS.md) | Give every pull request a live, self-updating preview of your app on Cloudflare Workers (or Vercel), with one workflow file and no setup beyond the credentials any hosting needs. |
 
 ## License
 
