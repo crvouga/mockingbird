@@ -50,6 +50,8 @@ export default defineConfig({
         "astro:config:setup": ({ command, updateConfig }) => {
           // A build must not replace optimized dependencies that a running dev server serves.
           updateConfig({
+            // Astro's build-time CSP cannot hash styles and scripts injected by Vite in dev.
+            ...(command === "dev" ? { security: { csp: false } } : {}),
             vite: {
               cacheDir: fileURLToPath(new URL(`./node_modules/.vite/${command}/`, import.meta.url)),
             },

@@ -37,8 +37,7 @@ const previewTools: Record<string, string> = {
     "Browser runtime adapters for examples that run with emulators in a tab.",
   "@crvouga/mockingbird-preview":
     "Worker hosting, Fetch transport and build helpers used by browser-based emulator examples.",
-  "@crvouga/mockingbird-ui":
-    "Shared UI for emulator inspectors, dashboards and examples.",
+  "@crvouga/mockingbird-ui": "Shared UI for emulator inspectors, dashboards and examples.",
 }
 for (const pkg of pkgs) {
   const manifest = JSON.parse(readFileSync(pkg.manifestPath, "utf8")) as Manifest

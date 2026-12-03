@@ -10,7 +10,7 @@ A catalog of high-fidelity emulators for public third-party APIs and databases.
 
 [![CI](https://github.com/crvouga/mockingbird/actions/workflows/pr.yml/badge.svg)](https://github.com/crvouga/mockingbird/actions/workflows/pr.yml) [![License](https://img.shields.io/badge/license-MIT-2563eb)](#license)
 
-[Quick start](#quick-start) · [Notifications](#notifications) · [Why](docs/WHY.md) · [Design](docs/DESIGN.md) · [Guides](#guides) · [Catalog](https://mockingbird.chrisvouga.dev/services) · [llms.txt](llms.txt)
+[Catalog](https://mockingbird.chrisvouga.dev/services) · [Quick start](#quick-start) · [Notifications](#notifications) · [Why](docs/WHY.md) · [Design](docs/DESIGN.md) · [Guides](#guides) · [llms.txt](llms.txt)
 
 </div>
 

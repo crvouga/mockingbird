@@ -28,7 +28,8 @@ bunx turbo run preview:build --filter=@crvouga/mockingbird-example-medical-testi
 The output is `packages/examples/medical-testing/preview-dist`. Serve it with any static host.
 This build includes the [browser runtime adapter](../../adapters/browser/README.md): shared virtual
 files, Node library polyfills and browser-local Node/Bun/Deno servers. See its compatibility table
-for supported APIs and explicit limits; this does not turn the browser into a complete host OS.
+for supported APIs.
+
 Standalone links use `?surface=app`, `?surface=system`, `?surface=emulators` or
 `?surface=notifications`; browser back/forward restores the selected surface. A reload starts a
 fresh demonstration world. URLs do not contain patient data or session state.
