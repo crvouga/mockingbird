@@ -58,12 +58,13 @@ const SERVICES = Object.keys(import.meta.glob("../../../../packages/service/*/RE
   .map((path) => path.split("/").at(-2) ?? "")
   .sort()
 
-/** The docs site at `path`, in a frame that grows to the page when it can measure it. */
-function site(path: string): HTMLElement {
+/** The docs site at `path`, with an optional fixed viewport for interactive sections. */
+function site(path: string, expand = true): HTMLElement {
   const iframe = document.createElement("iframe")
   iframe.title = `Docs site ${path}`
   iframe.src = `${DOCS}${path}`
   iframe.style.cssText = `display:block;width:100%;border:0;height:${Math.max(window.innerHeight, 600)}px`
+  if (!expand) return iframe
   iframe.addEventListener("load", () => {
     try {
       const doc = iframe.contentDocument
@@ -83,6 +84,7 @@ function site(path: string): HTMLElement {
 const at = (path: string): StoryObj => ({ render: () => site(path) })
 
 export const Home: StoryObj = at("/")
+export const LiveExampleSection: StoryObj = { render: () => site("/#live-example", false) }
 export const QuickStartSection: StoryObj = at("/#quick-start")
 export const InProcessSection: StoryObj = at("/#in-process")
 export const AdminControlsSection: StoryObj = at("/#admin-controls")
@@ -125,5 +127,10 @@ export const MedicalTestingExample: StoryObj = at("/examples/medical-testing")
 
 export const HomeOnAPhone: StoryObj = {
   ...at("/"),
+  globals: { viewport: { value: "phone", isRotated: false } },
+}
+
+export const LiveExampleOnAPhone: StoryObj = {
+  ...LiveExampleSection,
   globals: { viewport: { value: "phone", isRotated: false } },
 }

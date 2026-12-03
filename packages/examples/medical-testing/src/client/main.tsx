@@ -87,7 +87,7 @@ const App = ({ embedded }: { embedded: boolean }) => {
     )
   if (user === undefined)
     return (
-      <div className="flex min-h-dvh items-center justify-center">
+      <div className="flex min-h-[var(--mb-app-height,100dvh)] items-center justify-center">
         <LoadingState label="Loading your workspace…" />
       </div>
     )

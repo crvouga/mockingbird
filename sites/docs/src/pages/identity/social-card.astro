@@ -4,8 +4,6 @@
 import { HEADLINE, IDENTITY, MARK_HREF, SOCIAL_CARD } from "../../lib/content.ts"
 import { SocialCard } from "../../ui/social-card.tsx"
 import "../../styles/app.css"
-
-const [summary] = IDENTITY.note.split(". ")
 ---
 
 <!doctype html>
@@ -24,7 +22,7 @@ const [summary] = IDENTITY.note.split(". ")
       host={new URL(IDENTITY.docs).host}
       lead={HEADLINE.lead}
       accent={HEADLINE.accent}
-      summary={`${summary}.`}
+      summary={IDENTITY.note}
       runtimes={["Node.js", "Bun", "Browser", "Workers"]}
     />
   </body>

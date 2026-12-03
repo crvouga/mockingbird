@@ -1,18 +1,4 @@
-# Reusable: a live, self-updating preview of each pull request on Cloudflare Workers (or Vercel).
-#
-# A project adopts it with one workflow file (see docs/PREVIEWS.md):
-#
-#   on:
-#     pull_request: { types: [opened, synchronize, reopened, closed] }
-#     workflow_run: { workflows: [CI], types: [requested, completed] }
-#   permissions: { contents: read, pull-requests: write }
-#   jobs:
-#     preview:
-#       uses: crvouga/mockingbird/.github/workflows/preview.yml@main
-#       with: { name: my-app, build: bun run preview:build, outdir: preview-dist }
-#       secrets:
-#         CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-#         CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+# Reusable workflow for browser example previews.
 #
 # Permissions, and why: `contents: read` checks out the code; `pull-requests: write` writes the
 # preview link (or section) into the PR description and reads the PR's head and changed files.

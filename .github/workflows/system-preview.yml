@@ -1,7 +1,6 @@
 name: System preview
 
-# The lab's live PR preview, through the reusable workflow every project uses
-# (.github/workflows/preview.yml, docs/PREVIEWS.md). It needs only CLOUDFLARE_API_TOKEN and
+# The lab example uses .github/workflows/preview.yml. It needs CLOUDFLARE_API_TOKEN and
 # CLOUDFLARE_ACCOUNT_ID; the dev resource credentials below are optional.
 
 # No `workflow_run` of CI any more: relaying CI status into the preview ran this workflow twice per

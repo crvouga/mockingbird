@@ -1,6 +1,6 @@
 /**
- * Every live example on the site (per-service `mockingbird.examples` and the
- * full-stack app examples) opens in the same modal surface: a native modal
+ * Live examples share a mount lifecycle. The landing page mounts its example
+ * inline when it comes into view. Other launchers open a native modal
  * `<dialog>` in the top layer, with the example mounted inside a window that
  * is its own containing block (`contain: layout paint` on
  * the window's body, src/ui/examples/example-view.tsx).
@@ -29,6 +29,7 @@ export function defineExampleLauncher(
     private cleanup: (() => void) | undefined
     private generation = 0
     private opener: HTMLElement | null = null
+    private observer: IntersectionObserver | undefined
 
     private get dialog() {
       return this.querySelector<HTMLDialogElement>("dialog[data-example-modal]")
@@ -72,6 +73,15 @@ export function defineExampleLauncher(
         button.addEventListener("click", this.close)
       this.querySelector("[data-example-retry]")?.addEventListener("click", this.retry)
       this.dialog?.addEventListener("close", this.closed)
+      if (this.hasAttribute("data-example-inline")) {
+        this.observer = new IntersectionObserver(([entry]) => {
+          if (!entry?.isIntersecting || !this.isConnected || !this.observer) return
+          this.observer.disconnect()
+          this.observer = undefined
+          void this.launch()
+        })
+        this.observer.observe(this)
+      }
     }
 
     disconnectedCallback() {
@@ -81,8 +91,14 @@ export function defineExampleLauncher(
         button.removeEventListener("click", this.close)
       this.querySelector("[data-example-retry]")?.removeEventListener("click", this.retry)
       this.dialog?.removeEventListener("close", this.closed)
-      if (this.dialog?.open) this.dialog.close()
-      this.closed()
+      this.observer?.disconnect()
+      this.observer = undefined
+      if (this.dialog) {
+        if (this.dialog.open) this.dialog.close()
+        this.closed()
+      } else {
+        this.unmount()
+      }
     }
 
     private unmount() {
@@ -123,8 +139,10 @@ export function defineExampleLauncher(
         if (state) state.hidden = true
         host.removeAttribute("aria-busy")
         status.hidden = true
-        const focusRoot = host.shadowRoot ?? host
-        focusRoot.querySelector<HTMLElement>("button, select, a, input, [tabindex='0']")?.focus()
+        if (this.dialog?.open || document.activeElement === retry) {
+          const focusRoot = host.shadowRoot ?? host
+          focusRoot.querySelector<HTMLElement>("button, select, a, input, [tabindex='0']")?.focus()
+        }
       } catch (error) {
         if (generation !== this.generation) return
         host.removeAttribute("aria-busy")

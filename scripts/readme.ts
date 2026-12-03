@@ -104,7 +104,7 @@ const body = [
     `[![License](${badge("license", license, "2563eb")})](#license)`,
   ].join(" "),
   "",
-  `[Quick start](#quick-start) · [Notifications](#notifications) · [Why](docs/WHY.md) · [Design](docs/DESIGN.md) · [Guides](#guides) · [Catalog](${catalog}) · [llms.txt](llms.txt)`,
+  `[Catalog](${catalog}) · [Quick start](#quick-start) · [Notifications](#notifications) · [Why](docs/WHY.md) · [Design](docs/DESIGN.md) · [Guides](#guides) · [llms.txt](llms.txt)`,
   "",
   "</div>",
   "",

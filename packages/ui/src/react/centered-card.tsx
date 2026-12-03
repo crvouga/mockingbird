@@ -36,7 +36,7 @@ export function CenteredCard({
 }: CenteredCardProps) {
   return (
     <div
-      className="flex min-h-dvh flex-col items-center justify-center gap-6 bg-background px-4 py-10 text-foreground"
+      className="flex min-h-[var(--mb-app-height,100dvh)] flex-col items-center justify-center gap-6 bg-background px-4 py-10 text-foreground"
       data-mockingbird-centered
     >
       <Brand product={product} />
