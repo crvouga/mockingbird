@@ -2,7 +2,6 @@
 import catalog from "virtual:mockingbird/catalog"
 import { highlightSource } from "../../integrations/catalog/markdown.ts"
 import ControlDirectory from "../components/ControlDirectory.astro"
-import ExampleView from "../components/ExampleView.astro"
 import Install from "../components/Install.astro"
 import Base from "../layouts/Base.astro"
 import { APP_EXAMPLES } from "../lib/appExamples.ts"
@@ -13,15 +12,14 @@ import {
   FEATURES,
   FLEET,
   HEADLINE,
-  IDENTITY,
   NOTIFICATIONS,
   PITCH,
   QUICK_START,
 } from "../lib/content.ts"
 import { guideSlug } from "../lib/guides.ts"
 import { inline } from "../lib/inline.ts"
+import { ExampleBody } from "../ui/examples/example-view.tsx"
 import { BeforeAfter } from "../ui/landing/before-after.tsx"
-import { BrowserStack } from "../ui/landing/browser-stack.tsx"
 import {
   AgentDocs,
   Callout,
@@ -37,6 +35,7 @@ import {
 } from "../ui/landing/landing.tsx"
 import { NotificationsDemo } from "../ui/landing/notifications-demo.tsx"
 import { QuickStartTabs } from "../ui/landing/quick-start.tsx"
+import { VendorLogo } from "../ui/landing/vendor-logo.tsx"
 import { ButtonLink, Html, Section, TextLink } from "../ui/primitives.tsx"
 import { ServiceGrid, summarize } from "../ui/service-card.tsx"
 
@@ -82,6 +81,7 @@ const ROLES: Record<string, { name?: string; role: string }> = {
   twilio: { role: "SMS" },
   resend: { role: "Email" },
   fcm: { role: "Push" },
+  slack: { role: "Staff alerts" },
   postgres: { role: "Database" },
 }
 const vendors = example.servicesUsed.map((name) => {
@@ -114,6 +114,36 @@ const categories = catalog.categories.map((category) => ({
   </Hero>
 
   <Stats services={totals.services} ops={totals.opsSupported} />
+
+  <Section
+    id="live-example"
+    title="Try the lab ordering workspace"
+    description="The app and its emulators run in this tab. Sign in with a demo account, place a test order with Stripe’s test card, then use the workspace switcher to inspect emulator state and read the receipt."
+  >
+    <Fragment slot="actions"><TextLink href={`/examples/${example.slug}`} arrow>How it’s built</TextLink></Fragment>
+    <app-example
+      data-example={example.slug}
+      data-example-inline
+      class="flex h-[max(56rem,90svh)] min-w-0 flex-col overflow-clip rounded-xl border border-border bg-background max-sm:h-[max(63rem,90svh)]"
+    >
+      <ExampleBody fit="inline" status="Loading the lab ordering workspace…" />
+    </app-example>
+    <noscript><p class="mt-3 text-sm text-muted">Enable JavaScript to run the workspace.</p></noscript>
+    <ul aria-label="Emulated services in the workspace" class="mt-4 flex list-none flex-wrap gap-2 p-0">
+      {vendors.map((vendor) => (
+        <li>
+          <a
+            href={`/services/${vendor.key}`}
+            class="flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 text-xs hover:border-accent focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            <VendorLogo logo={vendor.logo} size={16} />
+            <span class="font-medium">{vendor.name}</span>
+            <span class="text-muted">{vendor.role}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  </Section>
 
   <Section
     eyebrow="01 / Before and after"
@@ -200,7 +230,7 @@ const categories = catalog.categories.map((category) => ({
     <Callout icon="play" title="Watch a real app send them">
       The lab ordering example mounts the harness as its Notifications tab. Place an order and the receipt, the text and the push arrive, all inside this browser tab.
       <Fragment slot="actions">
-        <ButtonLink href="/examples/medical-testing">Open the example</ButtonLink>
+        <ButtonLink href="#live-example">Try the live example</ButtonLink>
         <ButtonLink href="/docs/notifications" arrow>Notifications guide</ButtonLink>
       </Fragment>
     </Callout>
@@ -213,18 +243,7 @@ const categories = catalog.categories.map((category) => ({
     <Categories categories={categories} />
   </Section>
 
-  <Section
-    eyebrow="07 / Interactive example"
-    title="A complete application, running in your browser."
-    description="The client, server, database emulator, and API emulators share one browser tab. Explore the application and its state without configuring a server."
-  >
-    <app-example data-example={example.slug} class="block min-w-0">
-      <BrowserStack title={example.title} host={new URL(IDENTITY.docs).host} slug={example.slug} vendors={vendors} />
-      <ExampleView title={example.title} fit="app" />
-    </app-example>
-  </Section>
-
-  <Section eyebrow="08 / Service interface" title="A shared control plane for every HTTP emulator." description={{ html: inline(CONTRACT.intro) }}>
+  <Section eyebrow="07 / Service interface" title="A shared control plane for every HTTP emulator." description={{ html: inline(CONTRACT.intro) }}>
     <ContractTable rows={CONTRACT.rows.map(([surface, detail]) => [inline(surface), inline(detail)] as [string, string])} />
     <Html as="p" html={inline(CONTRACT.configNote)} className="mt-3.5 text-sm text-muted [&_a]:text-link [&_code]:font-mono [&_code]:text-[0.85em]" />
   </Section>
