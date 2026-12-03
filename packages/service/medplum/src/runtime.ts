@@ -145,6 +145,12 @@ const resourcesOf = (body: unknown): Resource[] | undefined => {
 }
 
 const adminRoutes = (runtime: ServiceRuntime<MedplumAPI>): AdminRoutes => ({
+  "GET /webhooks": ({ namespace }) =>
+    json(200, { deliveries: runtime.instance(namespace).webhookDeliveries() }),
+  "POST /webhooks/flush": async ({ namespace }) => {
+    await runtime.instance(namespace).flushWebhooks(true)
+    return json(200, { status: "ok" })
+  },
   "GET /medplum": ({ namespace }) => json(200, runtime.instance(namespace).describe()),
   "PUT /medplum/clients/:id": async ({ params, body, namespace }) => {
     const input = isRecord(body) ? body : {}
@@ -247,7 +253,8 @@ export const createRuntime = (options: MedplumRuntimeOptions = {}): MedplumRunti
     checkpointMutations,
     ...apiOptions
   } = options
-  const runtime: ServiceRuntime<MedplumAPI> = createServiceRuntime<MedplumAPI>({
+  let runtime: ServiceRuntime<MedplumAPI> | undefined
+  const built = createServiceRuntime<MedplumAPI>({
     name: MEDPLUM_NAMESPACE,
     document,
     ...(sqlite ? { sqlite } : {}),
@@ -260,6 +267,14 @@ export const createRuntime = (options: MedplumRuntimeOptions = {}): MedplumRunti
     ...(journalSize !== undefined ? { journalSize } : {}),
     ...(checkpointMutations !== undefined ? { checkpointMutations } : {}),
     credential: credentialOf,
+    onClockChange: (namespace) => {
+      if (runtime?.namespaces().includes(namespace)) {
+        void runtime
+          .instance(namespace)
+          .flushWebhooks()
+          .catch(() => {})
+      }
+    },
     presets: MEDPLUM_PRESETS,
     create: ({ sqlite, namespace, publicNamespace, clock }) =>
       new MedplumAPI({
@@ -276,14 +291,15 @@ export const createRuntime = (options: MedplumRuntimeOptions = {}): MedplumRunti
       }),
     describe: (): Record<string, unknown> => ({
       medplum: MEDPLUM_VERSION,
-      baseUrl: runtime.instance().baseUrl,
+      baseUrl: built.instance().baseUrl,
     }),
     admin: adminRoutes,
   })
   // The token request carries its client id in a form body, which the synchronous credential
   // lookup cannot read: map it here so `PUT /__admin/credentials` routes sign-in too.
-  const inner = runtime.fetch
-  return Object.assign(runtime, {
+  runtime = built
+  const inner = built.fetch
+  return Object.assign(built, {
     fetch: async (request: Request): Promise<Response> => {
       if (
         request.method === "POST" &&
@@ -293,7 +309,7 @@ export const createRuntime = (options: MedplumRuntimeOptions = {}): MedplumRunti
       ) {
         const text = await request.clone().text()
         const clientId = new URLSearchParams(text).get("client_id")
-        const namespace = clientId ? runtime.credentials.get(clientId) : undefined
+        const namespace = clientId ? built.credentials.get(clientId) : undefined
         if (namespace !== undefined) {
           const headers = new Headers(request.headers)
           headers.set(NAMESPACE_HEADER, namespace)

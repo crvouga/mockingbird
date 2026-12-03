@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { type Browser, chromium } from "@playwright/test"
 import { build } from "esbuild"
-import { RoomServiceClient } from "livekit-server-sdk"
+import { AgentDispatchClient, RoomServiceClient } from "livekit-server-sdk"
 import WebSocket from "ws"
 import { jwt } from "./src/crypto.js"
 
@@ -77,6 +77,11 @@ test("Node opt-in websocket signaling connects the real browser SDK using an inj
       sub: "visitor",
       exp: Math.floor(Date.now() / 1000) + 60,
       video: { roomJoin: true, room: "node-room" },
+      roomConfig: {
+        metadata: "configured over signaling",
+        empty_timeout: 90,
+        agents: [{ agent_name: "node-fixture-agent" }],
+      },
     })
     const bundle = await build({
       stdin: {
@@ -136,6 +141,17 @@ test("Node opt-in websocket signaling connects the real browser SDK using an inj
         { cause },
       )
     }
+    expect(await sdk.listRooms(["node-room"])).toMatchObject([
+      { metadata: "configured over signaling", emptyTimeout: 90 },
+    ])
+    const dispatch = new AgentDispatchClient(
+      server.url,
+      "fixture",
+      "fixture-secret-that-is-at-least-32-chars",
+    )
+    expect(await dispatch.listDispatch("node-room")).toMatchObject([
+      { agentName: "node-fixture-agent", room: "node-room", state: { jobs: [] } },
+    ])
     expect(
       (
         await fetch(`${server.url}/__admin/rooms/node-room/participants`, {

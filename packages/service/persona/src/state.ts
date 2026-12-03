@@ -44,10 +44,13 @@ export const DEFAULT_SETTINGS: Settings = { apiKeys: [], templates: [] }
 
 export type SignatureFault = "mismatch" | "short"
 
+export type WebhookSecrets = { secrets: string[]; order: "forward" | "reverse" }
+
 export class PersonaState {
   readonly inquiries: Collection<InquiryRecord>
   readonly settings: Collection<Settings>
   readonly signatureFaults: Collection<SignatureFault[]>
+  webhookSecrets: WebhookSecrets | undefined
   readonly ids: IdSequence
 
   constructor(

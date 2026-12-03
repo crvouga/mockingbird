@@ -58,6 +58,7 @@ export type OrderRecord = {
   tags: string[]
   test: boolean
   sourceName: string | null
+  sourceIdentifier?: string | null
   currency: string
   createdAt: string
   updatedAt: string
@@ -116,6 +117,17 @@ export type MetafieldRecord = {
   updatedAt: string
 }
 
+export type MetafieldDefinitionRecord = {
+  id: string
+  namespace: string
+  key: string
+  name: string
+  description: string | null
+  ownerType: MetafieldOwnerType
+  type: "id"
+  uniqueValuesEnabled: boolean
+}
+
 export type WebhookSubscriptionRecord = {
   id: string
   topic: string
@@ -168,6 +180,7 @@ const ID_BASES = {
   draftOrder: 900_000_000,
   draftOrderNumber: 0,
   metafield: 20_000_000_000,
+  metafieldDefinition: 21_000_000_000,
   webhookSubscription: 1_100_000_000,
   event: 9_000_000_000,
 } as const
@@ -215,6 +228,7 @@ export class ShopifyState {
   readonly fulfillments: Collection<FulfillmentRecord>
   readonly draftOrders: Collection<DraftOrderRecord>
   readonly metafields: Collection<MetafieldRecord>
+  readonly metafieldDefinitions: Collection<MetafieldDefinitionRecord>
   readonly webhookSubscriptions: Collection<WebhookSubscriptionRecord>
   readonly mutationFailures: Collection<MutationFailure>
   readonly settings: Collection<Settings>
@@ -231,6 +245,7 @@ export class ShopifyState {
     this.fulfillments = new Collection(sqlite, namespace, "fulfillments")
     this.draftOrders = new Collection(sqlite, namespace, "draft_orders")
     this.metafields = new Collection(sqlite, namespace, "metafields")
+    this.metafieldDefinitions = new Collection(sqlite, namespace, "metafield_definitions")
     this.webhookSubscriptions = new Collection(sqlite, namespace, "webhook_subscriptions")
     this.mutationFailures = new Collection(sqlite, namespace, "mutation_failures")
     this.settings = new Collection(sqlite, namespace, "settings")

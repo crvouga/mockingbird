@@ -97,7 +97,19 @@ event: `inquiry.created`, `inquiry.started`, `inquiry.completed`, `inquiry.appro
 Each event is Persona's envelope, `{data: {type: "event", id: "evt_…", attributes: {name,
 payload: {data: <inquiry>, included: [], meta: {}}, created-at}}}`, posted with
 `Persona-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>`. The timestamp is
-wall clock. Non-2xx answers are retried (immediately, 5 s, 5 min, 30 min, 2 h);
+wall clock. During rotation the header contains one space-separated set per active secret, with
+the same timestamp and raw body for each HMAC. A receiver can verify the delivery with either
+secret by checking every set. Retries and replays use the secrets active when the attempt starts.
+[Persona signature rotation](https://docs.withpersona.com/webhooks-best-practices#rotating-secrets-safely)
+
+Only HTTP 200, 201, 202 and 204 count as successful. Each attempt has a five-second response
+deadline. After the immediate attempt, up to seven retries wait 3, 64, 729, 4,096, 15,625,
+46,656 and 117,649 seconds respectively. The emulator uses the documented approximate intervals
+as exact delays. Override them with `retryDelaysMs`, which includes the initial attempt delay.
+Evidence comes from Persona's published policy and local acceptance tests. Live webhook behavior
+remains unverified.
+[Persona retry policy](https://docs.withpersona.com/webhooks#retry-logic)
+
 `GET /__admin/webhooks`, `/__admin/webhooks/events`, `POST /__admin/webhooks/flush`,
 `/__admin/webhooks/:id/replay` and `PUT /__admin/webhook-endpoints` work as everywhere.
 
@@ -109,7 +121,11 @@ wall clock. Non-2xx answers are retried (immediately, 5 s, 5 min, 30 min, 2 h);
 | `POST /__admin/inquiries/:id/{start\|complete\|fail\|expire}` | The other lifecycle steps. An illegal move is 409, an unknown id 404. |
 | `GET /__admin/inquiries` | The namespace's inquiries. |
 | `GET/PUT /__admin/settings` | `{apiKeys?: string[], templates?: string[]}` for the calling namespace. |
+| `PUT /__admin/webhook-secrets` | Sets one or two distinct, nonblank signing secrets for the calling namespace. Send `{"secrets":["wbhsec_old","wbhsec_new"],"order":"reverse"}` to put the new signature first. Order defaults to `"forward"`. A 200 response contains `secrets` masked as `"(set)"` and the effective `order`. Invalid input returns 400. |
+| `DELETE /__admin/webhook-secrets` | Clears the override and returns `{"status":"ok"}`. Later attempts use the endpoint's configured secret. |
 | `POST /__admin/signature-faults` | `{mode: "mismatch" \| "short", count?}`: the next events are signed wrong. `mismatch` keeps the length (our receiver answers 401); `short` truncates the hex (our receiver's `timingSafeEqual` throws: a 500). |
+
+Secret overrides are in-memory admin controls and clear when the namespace is reset. They apply to every endpoint in the namespace. Signature faults affect every signature set on the event.
 
 Fault presets (`POST /__admin/faults {"preset": "<name>", "count"?: n}`): `list_fails` (the
 reusable lookup 500s; our client fails open and creates), `create_fails`, `not_found`,

@@ -71,6 +71,7 @@ export type AgentJob = {
   }
 }
 export type AgentDispatch = {
+  source?: "token"
   id: string
   agentName: string
   room: string

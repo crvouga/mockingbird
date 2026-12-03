@@ -60,6 +60,7 @@ import {
 import { getPatients } from "./patient.js"
 import { RewriteMode, replaceConditionalReferences, rewriteAttachments } from "./rewrite.js"
 import { type FhirStore, type ResourceRow, SYSTEM_PROJECT_ID } from "./store.js"
+import { validSubscriptionAttempts } from "./subscriptions.js"
 
 /** Resource types only a super admin may set `meta.project` on (`SuperAdminProjectIdEditableResourceTypes`). */
 const SUPER_ADMIN_PROJECT_ID_EDITABLE = ["User", "Subscription"]
@@ -262,6 +263,11 @@ export class MockRepository extends FhirRepository {
 
     // Validate after every touch-up, as the server does (strict mode).
     validateResource(result)
+    if (result.resourceType === "Subscription" && !validSubscriptionAttempts(result)) {
+      throw new OperationOutcomeError(
+        badRequest("subscription-max-attempts must be an integer between 1 and 18"),
+      )
+    }
 
     if (this.isNotModified(existing, result)) {
       this.removeHiddenFields(existing)

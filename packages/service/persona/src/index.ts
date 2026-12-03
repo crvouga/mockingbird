@@ -209,6 +209,7 @@ export class PersonaAPI implements FetchAPI {
   }
 
   async reset(): Promise<void> {
+    this.state.webhookSecrets = undefined
     await this.service.reset()
     this.state.ensureSeeded()
   }

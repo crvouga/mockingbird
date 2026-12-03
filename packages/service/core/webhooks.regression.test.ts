@@ -111,3 +111,64 @@ test("an empty retry schedule still makes one immediate attempt (#755)", async (
   expect(calls).toBe(1)
   expect(hub.deliveries().map((d) => [d.state, d.attempts.length])).toEqual([["failed", 1]])
 })
+
+test("a message endpoint survives reordering and portable replay without appearing in messages", async () => {
+  const callback = "http://receiver.example.test/callback"
+  const global = "http://receiver.example.test/global"
+  const received: [string, string | null][] = []
+  const createHub = () =>
+    createWebhookHub({
+      signer: signers.custom(({ secret }) => ({ "x-test-signature": secret ?? "" })),
+      endpoints: [{ url: global }],
+      fetch: async (request) => {
+        received.push([request.url, request.headers.get("x-test-signature")])
+        return new Response(null, { status: 204 })
+      },
+    })
+  const hub = createHub()
+  hub.fault("alpha", { mode: "reorder" })
+  const first = hub.publish({
+    namespace: "alpha",
+    type: "first",
+    body: {},
+    endpoint: { url: callback, secret: "synthetic-example-secret" },
+  })
+  hub.publish({ namespace: "alpha", type: "second", body: {} })
+  await hub.idle()
+  expect(received).toEqual([
+    [global, ""],
+    [global, ""],
+    [callback, "synthetic-example-secret"],
+  ])
+  expect(JSON.stringify(hub.messages())).not.toContain("synthetic-example-secret")
+  expect(hub.endpoints("alpha").map((endpoint) => endpoint.url)).toEqual([global])
+  const replayed = createHub()
+  replayed.restore(
+    "copy",
+    replayed.importSnapshot("copy", hub.exportSnapshot(hub.snapshot("alpha"))),
+  )
+  const delivery = replayed.deliveries("copy").find((entry) => entry.url === callback)
+  expect(delivery?.messageId).toBe(first.id)
+  expect((await replayed.replay(delivery?.id ?? ""))?.state).toBe("delivered")
+  expect(received.at(-1)).toEqual([callback, "synthetic-example-secret"])
+})
+
+test("an endpoint can opt out of automatic retries and still be replayed", async () => {
+  const hub = createWebhookHub({
+    signer: signers.none(),
+    retryDelaysMs: [0, 0],
+    fetch: async () => new Response(null, { status: 503 }),
+  })
+  hub.publish({
+    namespace: "alpha",
+    type: "synthetic",
+    body: {},
+    endpoint: { url: "https://receiver.example.test/callback", retry: false },
+  })
+  await hub.idle()
+  const [delivery] = hub.deliveries("alpha")
+  expect(delivery?.state).toBe("failed")
+  expect(delivery?.attempts).toHaveLength(1)
+  const replayed = await hub.replay(delivery?.id ?? "")
+  expect(replayed?.attempts).toHaveLength(2)
+})

@@ -20,6 +20,7 @@ import {
   requireCoupon,
   requirePrice,
 } from "./internal.js"
+import { assertMinimumCharge } from "./minimum-charge.js"
 import { confirmIntent, defaultPaymentMethodOf, resolvePaymentMethod } from "./payments.js"
 import { normalizeCurrency } from "./prices.js"
 import {
@@ -366,7 +367,7 @@ export const recomputeInvoice = (scope: RequestScope, invoice: InvoiceRecord): I
   }))
   const subtotal = lines.reduce((sum, line) => sum + line.amount, 0)
   const discounted = totals.reduce((sum, entry) => sum + entry.amount, 0)
-  const total = Math.max(0, subtotal - discounted)
+  const total = subtotal - discounted
   const credit = invoice.starting_balance ?? 0
   const due = Math.max(0, total + credit)
   return {
@@ -536,7 +537,7 @@ export const finalizeInvoice = (scope: RequestScope, draft: InvoiceRecord): Invo
   let starting = 0
   if (customer && customer.balance !== 0 && priced.total > 0) {
     const balance = customer.balance
-    const applied = balance < 0 ? Math.max(balance, -priced.total) : balance
+    const applied = balance < 0 ? Math.max(balance, -Math.max(0, priced.total)) : balance
     starting = applied
     applyBalanceTransaction(scope, {
       customer,
@@ -731,6 +732,7 @@ export const payInvoice = (
     )
   if (options.outOfBand) return markInvoicePaid(scope, invoice, undefined, true)
   if (invoice.amount_due === 0) return markInvoicePaid(scope, invoice, undefined)
+  assertMinimumCharge(invoice.amount_due, invoice.currency)
   const method = invoicePaymentMethod(scope, invoice, options.paymentMethod ?? null)
   if (method === undefined)
     throw invalidRequest(NO_PAYMENT_METHOD, undefined, "invoice_no_customer_line_items")
@@ -1307,7 +1309,10 @@ export const createSubscription = (
         })
         if (invoice.status === "paid") status = trialing ? "trialing" : "active"
       } catch (error) {
-        if (behavior === "error_if_incomplete") {
+        if (
+          behavior === "error_if_incomplete" ||
+          (error instanceof StripeError && error.init.code === "amount_too_small")
+        ) {
           rollbackSubscription(scope, id, invoice.id)
           throw error
         }

@@ -16033,6 +16033,373 @@ paths:
         parity:
           enabled: true
           safe: true
+  /v1/invoices/{invoice}/lines/{line_item_id}:
+    post:
+      operationId: PostInvoicesInvoiceLinesLineItemId
+      parameters:
+        - in: path
+          name: invoice
+          required: true
+          schema:
+            maxLength: 5000
+            type: string
+            x-mockingbird-resource-ref:
+              type: invoice
+              missing: in_mockingbird_missing
+          style: simple
+        - in: path
+          name: line_item_id
+          required: true
+          schema:
+            maxLength: 5000
+            type: string
+            x-mockingbird-resource-ref:
+              type: invoice_item
+              missing: il_mockingbird_missing
+          style: simple
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            encoding:
+              discounts:
+                explode: true
+                style: deepObject
+              expand:
+                explode: true
+                style: deepObject
+              metadata:
+                explode: true
+                style: deepObject
+              period:
+                explode: true
+                style: deepObject
+              price_data:
+                explode: true
+                style: deepObject
+              pricing:
+                explode: true
+                style: deepObject
+              tax_amounts:
+                explode: true
+                style: deepObject
+              tax_rates:
+                explode: true
+                style: deepObject
+            schema:
+              additionalProperties: false
+              properties:
+                amount:
+                  type: integer
+                description:
+                  maxLength: 5000
+                  type: string
+                discountable:
+                  type: boolean
+                discounts:
+                  anyOf:
+                    - items:
+                        properties:
+                          coupon:
+                            maxLength: 5000
+                            type: string
+                          discount:
+                            maxLength: 5000
+                            type: string
+                          promotion_code:
+                            maxLength: 5000
+                            type: string
+                        title: discounts_data_param
+                        type: object
+                      type: array
+                    - enum:
+                        - ""
+                      type: string
+                  x-mockingbird-unsupported:
+                    reason: line discounts are not modelled
+                expand:
+                  items:
+                    maxLength: 5000
+                    type: string
+                  type: array
+                  x-mockingbird-unsupported:
+                    reason: the emulator never expands this operation's response
+                metadata:
+                  anyOf:
+                    - additionalProperties:
+                        maxLength: 500
+                        type: string
+                      maxProperties: 50
+                      type: object
+                    - enum:
+                        - ""
+                      type: string
+                period:
+                  properties:
+                    end:
+                      format: unix-time
+                      type: integer
+                    start:
+                      format: unix-time
+                      type: integer
+                  required:
+                    - end
+                    - start
+                  title: period
+                  type: object
+                price_data:
+                  properties:
+                    currency:
+                      format: currency
+                      type: string
+                    product:
+                      maxLength: 5000
+                      type: string
+                    product_data:
+                      properties:
+                        description:
+                          maxLength: 40000
+                          type: string
+                        images:
+                          items:
+                            type: string
+                          type: array
+                        metadata:
+                          additionalProperties:
+                            type: string
+                          type: object
+                        name:
+                          maxLength: 5000
+                          type: string
+                        tax_code:
+                          maxLength: 5000
+                          type: string
+                        unit_label:
+                          maxLength: 12
+                          type: string
+                      required:
+                        - name
+                      title: product_data
+                      type: object
+                    tax_behavior:
+                      enum:
+                        - exclusive
+                        - inclusive
+                        - unspecified
+                      type: string
+                    unit_amount:
+                      type: integer
+                    unit_amount_decimal:
+                      format: decimal
+                      type: string
+                  required:
+                    - currency
+                  title: one_time_price_data_with_product_data
+                  type: object
+                pricing:
+                  properties:
+                    price:
+                      maxLength: 5000
+                      type: string
+                  title: pricing_param
+                  type: object
+                  x-mockingbird-unsupported:
+                    reason: changing an existing Price by ID is not modelled
+                quantity:
+                  type: integer
+                  minimum: 1
+                quantity_decimal:
+                  format: decimal
+                  type: string
+                  x-mockingbird-unsupported:
+                    reason: decimal line quantities are not modelled
+                tax_amounts:
+                  anyOf:
+                    - items:
+                        properties:
+                          amount:
+                            type: integer
+                          tax_rate_data:
+                            properties:
+                              country:
+                                maxLength: 5000
+                                type: string
+                              description:
+                                maxLength: 5000
+                                type: string
+                              display_name:
+                                maxLength: 200
+                                type: string
+                              inclusive:
+                                type: boolean
+                              jurisdiction:
+                                maxLength: 200
+                                type: string
+                              jurisdiction_level:
+                                enum:
+                                  - city
+                                  - country
+                                  - county
+                                  - district
+                                  - multiple
+                                  - state
+                                type: string
+                              percentage:
+                                type: number
+                              state:
+                                maxLength: 5000
+                                type: string
+                              tax_type:
+                                enum:
+                                  - amusement_tax
+                                  - communications_tax
+                                  - gst
+                                  - hst
+                                  - igst
+                                  - jct
+                                  - lease_tax
+                                  - mass_transit_parking_tax
+                                  - parking_tax
+                                  - pst
+                                  - qst
+                                  - retail_delivery_fee
+                                  - rst
+                                  - sales_tax
+                                  - service_tax
+                                  - vat
+                                type: string
+                            required:
+                              - display_name
+                              - inclusive
+                              - percentage
+                            title: tax_rate_data_param
+                            type: object
+                          taxability_reason:
+                            enum:
+                              - customer_exempt
+                              - not_collecting
+                              - not_subject_to_tax
+                              - not_supported
+                              - portion_product_exempt
+                              - portion_reduced_rated
+                              - portion_standard_rated
+                              - product_exempt
+                              - product_exempt_holiday
+                              - proportionally_rated
+                              - reduced_rated
+                              - reverse_charge
+                              - standard_rated
+                              - taxable_basis_reduced
+                              - zero_rated
+                            type: string
+                          taxable_amount:
+                            type: integer
+                        required:
+                          - amount
+                          - tax_rate_data
+                          - taxable_amount
+                        title: tax_amount_param
+                        type: object
+                      type: array
+                    - enum:
+                        - ""
+                      type: string
+                  x-mockingbird-unsupported:
+                    reason: line tax amounts are not modelled
+                tax_rates:
+                  anyOf:
+                    - items:
+                        maxLength: 5000
+                        type: string
+                      type: array
+                    - enum:
+                        - ""
+                      type: string
+                  x-mockingbird-unsupported:
+                    reason: line tax rates are not modelled
+              type: object
+        required: false
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/line_item"
+          headers:
+            content-type:
+              schema:
+                type: string
+                enum:
+                  - application/json
+              x-mockingbird-parity-header: true
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/error"
+          headers:
+            content-type:
+              schema:
+                type: string
+                enum:
+                  - application/json
+              x-mockingbird-parity-header: true
+        "402":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/error"
+          headers:
+            content-type:
+              schema:
+                type: string
+                enum:
+                  - application/json
+              x-mockingbird-parity-header: true
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/error"
+          headers:
+            content-type:
+              schema:
+                type: string
+                enum:
+                  - application/json
+              x-mockingbird-parity-header: true
+        "414":
+          description: Request-URI Too Large (nginx)
+          headers:
+            content-type:
+              schema:
+                type: string
+                enum:
+                  - text/html
+              x-mockingbird-parity-header: true
+          content:
+            text/html:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/error"
+          headers:
+            content-type:
+              schema:
+                type: string
+                enum:
+                  - application/json
+              x-mockingbird-parity-header: true
+      summary: Update an invoice's line item
+      x-mockingbird:
+        supported: true
+        reason: Draft invoice line edits are covered by acceptance tests and vendor documentation.
+        parity:
+          enabled: false
+          safe: false
+          reason: Draft invoice line edits are covered by acceptance tests and vendor documentation.
   /v1/invoices/{invoice}/mark_uncollectible:
     post:
       operationId: PostInvoicesInvoiceMarkUncollectible
@@ -21111,12 +21478,37 @@ paths:
                 currency:
                   type: string
                   enum:
-                    - usd
+                    - aed
+                    - ars
+                    - aud
+                    - brl
+                    - cad
+                    - chf
+                    - cop
+                    - czk
+                    - dkk
                     - eur
                     - gbp
+                    - hkd
+                    - huf
+                    - idr
+                    - ils
+                    - inr
                     - jpy
-                    - cad
-                    - aud
+                    - krw
+                    - mxn
+                    - myr
+                    - nok
+                    - nzd
+                    - php
+                    - pln
+                    - ron
+                    - rub
+                    - sek
+                    - sgd
+                    - thb
+                    - usd
+                    - zar
                 customer:
                   maxLength: 5000
                   type: string
@@ -23464,7 +23856,7 @@ paths:
                   title: payment_method_options_param
                   type: object
                   x-mockingbird-unsupported:
-                    reason: payment method options are not modelled
+                    reason: only card.request_three_d_secure is modelled
                 payment_method_types:
                   type: array
                   maxItems: 4
@@ -26429,7 +26821,7 @@ paths:
                   title: payment_method_options_param
                   type: object
                   x-mockingbird-unsupported:
-                    reason: payment method options are not modelled
+                    reason: only card.request_three_d_secure is modelled
                 payment_method_types:
                   items:
                     maxLength: 5000
@@ -29769,7 +30161,7 @@ paths:
                   title: payment_method_options_param
                   type: object
                   x-mockingbird-unsupported:
-                    reason: payment method options are not modelled
+                    reason: only card.request_three_d_secure is modelled
                 payment_method_types:
                   items:
                     maxLength: 5000
@@ -36591,7 +36983,7 @@ paths:
                   title: payment_method_options_param
                   type: object
                   x-mockingbird-unsupported:
-                    reason: payment method options are not modelled
+                    reason: only card.request_three_d_secure is modelled
                 payment_method_types:
                   items:
                     maxLength: 5000
@@ -38248,7 +38640,7 @@ paths:
                   title: payment_method_options_param
                   type: object
                   x-mockingbird-unsupported:
-                    reason: payment method options are not modelled
+                    reason: only card.request_three_d_secure is modelled
                 payment_method_types:
                   items:
                     maxLength: 5000
@@ -39856,7 +40248,7 @@ paths:
                   title: payment_method_options_param
                   type: object
                   x-mockingbird-unsupported:
-                    reason: payment method options are not modelled
+                    reason: only card.request_three_d_secure is modelled
                 return_url:
                   type: string
                   maxLength: 5000

@@ -442,6 +442,48 @@ Like Stripe's portal, it has no pause control: pausing is `pause_collection` or
   `payment_method` and the failed `payment_intent` embedded, as Stripe does.
 - Client secrets are `pi_<id>_secret_<x>` / `seti_<id>_secret_<x>`.
 
+### Draft invoice line edits
+
+`POST /v1/invoices/{invoice}/lines/{line_item_id}` updates amount, description, metadata, quantity,
+discountability, period and inline `price_data` using an existing product. A linked invoice item
+is updated too. Invoice totals are recomputed, including negative totals with zero due. Finalized
+invoices refuse edits with 400; an unknown invoice or line returns 404 `resource_missing`. Line
+discounts, decimal quantities, changing an existing Price by ID, inline product creation, and
+line-level tax options return an explicit error. Exact validation and error details are a best
+guess, not oracle-verified. [Stripe's invoice line update API](https://docs.stripe.com/api/invoice-line-item/update)
+
+### Minimum charge amounts
+
+PaymentIntent creation, amount edits and charge attempts enforce Stripe's published card minimum
+in the charge currency. The boundary is inclusive, and subminimum amounts return 400
+`invalid_request_error` with `amount_too_small` and the minimum. Zero-due invoices and trials still
+settle without a charge. Applying the table in the charge currency and the exact error message
+are a best guess, not oracle-verified. Settlement conversion and payment-method exceptions are
+outside this model. [Stripe's currency minimums](https://docs.stripe.com/currencies#minimum-and-maximum-charge-amounts)
+
+### Authentication test cards
+
+- `pm_card_authenticationRequiredOnSetup` challenges on-session. For off-session payments it
+  requires a completed off-session SetupIntent or payment with `setup_future_usage=off_session` for
+  the same customer and card.
+- `pm_card_authenticationRequiredSetupForOffSession` challenges on-session and is ready for
+  off-session payments immediately. `pm_card_authenticationRequired` and
+  `pm_card_threeDSecure2Required` require authentication even after setup.
+- `pm_card_authenticationRequiredChargeDeclinedInsufficientFunds` challenges an on-session payment
+  and declines with `decline_code=insufficient_funds` after authentication or on off-session payment.
+- `pm_card_threeDSecureRequiredChargeDeclined` declines after authentication.
+  `pm_card_threeDSecureRequiredProcessingError` declines during lookup.
+- `pm_card_threeDSecureOptional` and `pm_card_threeDSecureOptionalProcessingError` skip
+  authentication by default. `payment_method_options[card][request_three_d_secure]=any` or
+  `challenge` requests authentication. The processing-error card declines during lookup.
+  `pm_card_amex_threeDSecureNotSupported` proceeds without authentication.
+- The corresponding `tok_*` values create cards through `card[token]`. Raw card-number fixtures
+  keep their existing behavior, including the 3155 card's off-session behavior after attachment.
+
+Challenge transitions, lookup and error details are a best guess, not oracle-verified. The
+emulator uses its built-in challenge completion endpoint and existing intent webhooks.
+[Stripe's testing cards](https://docs.stripe.com/testing#authentication-and-setup)
+
 ### Idempotency
 
 POSTs with `Idempotency-Key` go through the shared `IdempotencyStore`, scoped per account: a

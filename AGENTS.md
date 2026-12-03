@@ -11,6 +11,14 @@ account, or any self-hosted service.
 - **Live parity** — `bun run parity:remote -- <service…>` runs it on GitHub with the repo's
   `<SERVICE>_*` secrets (needs only `gh auth login`); `bun run parity:service -- <service…>` runs
   it locally with keys from `.env.local`. `bun run secrets:doctor` shows which services have keys.
+- **Vendor documentation** — For emulator behavior changes, use the [Context7](https://context7.com/)
+  MCP server to find public vendor documentation for the exact API operation and the version the
+  emulator targets. Resolve the vendor or library with `resolve-library-id`, then use `query-docs`
+  with the API version and the behavior in question, such as errors, pagination, or state changes.
+  Send only public information in queries. Verify the relevant behavior against the official
+  versioned vendor docs and use live parity to check ambiguous or undocumented behavior. Go
+  directly to the vendor docs if Context7 is unavailable or lacks the right version. The project
+  configures Context7 for Claude Code, Codex, Cursor, and OpenCode without an API key.
 - **Build cache** — turbo's local cache; CI keeps it in the GitHub Actions cache
   (`.github/actions/setup`). There is no remote cache or token.
 - **Hosting** — the docs site ships as the fleet service `mockingbird-docs`: `sites/docs/Dockerfile`

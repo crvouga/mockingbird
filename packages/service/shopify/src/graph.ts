@@ -4,6 +4,7 @@ import type {
   DraftOrderRecord,
   FulfillmentRecord,
   LineItemRecord,
+  MetafieldDefinitionRecord,
   MetafieldOwnerType,
   MetafieldRecord,
   OrderRecord,
@@ -161,6 +162,7 @@ const OWNER_TYPES: Record<string, MetafieldOwnerType> = {
 
 /** Metafield types the emulator validates; any other `type` is `INVALID_TYPE`. */
 const METAFIELD_TYPES: Record<string, (value: string) => string | undefined> = {
+  id: (value) => (value.trim() ? undefined : "Value cannot be blank."),
   single_line_text_field: (value) =>
     value.includes("\n") ? "Value must be a single line text string." : undefined,
   multi_line_text_field: () => undefined,
@@ -320,11 +322,22 @@ export class ShopifyGraph {
   root(): Resolved {
     return {
       shop: () => this.shop(),
-      order: (args: Args) => {
-        const id = requireGid(args.id, "Order")
-        const order = id === undefined ? undefined : this.state.orders.get(id)
-        if (order) this.context.touched.orderId = order.id
-        return order ? this.order(order) : null
+      order: (args: Args) => this.orderById(args.id),
+      orderByIdentifier: (args: Args) => this.orderByIdentifier(args.identifier as Args),
+      metafieldDefinitions: (args: Args) => {
+        const namespace = text(args.namespace)
+        const key = text(args.key)
+        const rows = this.state.metafieldDefinitions.list({
+          where: (row) =>
+            row.ownerType === args.ownerType &&
+            (namespace === null || row.namespace === namespace) &&
+            (key === null || row.key === key),
+        })
+        return connection(
+          rows.map((row) => row.value),
+          args,
+          (row) => this.metafieldDefinition(row),
+        )
       },
       draftOrder: (args: Args) => {
         const id = requireGid(args.id, "DraftOrder")
@@ -370,9 +383,101 @@ export class ShopifyGraph {
       orderCreate: guard((args) => this.orderCreate(args)),
       draftOrderCreate: guard((args) => this.draftOrderCreate(args)),
       draftOrderComplete: guard((args) => this.draftOrderComplete(args)),
+      metafieldDefinitionCreate: guard((args) => this.metafieldDefinitionCreate(args)),
       metafieldsSet: guard((args) => this.metafieldsSet(args)),
       webhookSubscriptionCreate: guard((args) => this.webhookSubscriptionCreate(args)),
       webhookSubscriptionDelete: guard((args) => this.webhookSubscriptionDelete(args)),
+    }
+  }
+
+  private orderById(value: unknown): Resolved | null {
+    const id = requireGid(value, "Order")
+    const order = id === undefined ? undefined : this.state.orders.get(id)
+    if (!order) return null
+    this.context.touched.orderId = order.id
+    return this.order(order)
+  }
+
+  private orderByIdentifier(identifier: Args): Resolved | null {
+    const id = text(identifier.id)
+    const customId = isRecord(identifier.customId) ? identifier.customId : null
+    if (id !== null && !customId) return this.orderById(id)
+    if (!customId || id !== null) {
+      throw new GraphQLError("Provide exactly one of id or customId.")
+    }
+
+    const namespace = text(customId.namespace) ?? this.appNamespace()
+    const [match] = this.state.metafields.list({
+      order: "oldest",
+      where: (row) =>
+        row.ownerType === "ORDER" &&
+        row.type === "id" &&
+        row.namespace === namespace &&
+        row.key === customId.key &&
+        row.value === customId.value,
+    })
+    return match ? this.orderById(match.value.ownerId) : null
+  }
+
+  private metafieldDefinitionCreate(args: Args): Resolved {
+    const input = args.definition as Args
+    const namespace = text(input.namespace) ?? this.appNamespace()
+    const key = String(input.key)
+    const name = String(input.name)
+    const capabilities = isRecord(input.capabilities) ? input.capabilities : {}
+    const uniqueValues = isRecord(capabilities.uniqueValues) ? capabilities.uniqueValues : {}
+    const fail = (field: string[], message: string, code: string): Resolved => ({
+      createdDefinition: null,
+      userErrors: [{ field: ["definition", ...field], message, code }],
+    })
+    if (input.ownerType !== "ORDER" || input.type !== "id") {
+      throw new GraphQLError("Mockingbird supports creating only ORDER definitions of type id", {
+        extensions: { code: "MOCKINGBIRD_UNSUPPORTED" },
+      })
+    }
+    if (!name.trim()) return fail(["name"], "Name cannot be blank.", "BLANK")
+    if (!/^[a-zA-Z0-9_-]{3,255}$/.test(namespace)) {
+      return fail(["namespace"], "Invalid namespace.", "INVALID")
+    }
+    if (!/^[a-zA-Z0-9_-]{2,64}$/.test(key)) return fail(["key"], "Invalid key.", "INVALID")
+    if (uniqueValues.enabled === false) {
+      return fail(
+        ["capabilities", "uniqueValues", "enabled"],
+        "ID definitions require unique values.",
+        "INVALID_CAPABILITY",
+      )
+    }
+    const taken = this.state.metafieldDefinitions.list({
+      where: (row) =>
+        row.ownerType === input.ownerType && row.namespace === namespace && row.key === key,
+    })
+    if (taken.length)
+      return fail(["key"], "A definition already exists for this namespace and key.", "TAKEN")
+
+    const row: MetafieldDefinitionRecord = {
+      id: this.state.nextId("metafieldDefinition"),
+      namespace,
+      key,
+      name,
+      description: text(input.description),
+      ownerType: "ORDER",
+      type: "id",
+      uniqueValuesEnabled: true,
+    }
+    this.state.metafieldDefinitions.insert(row.id, row)
+    return { createdDefinition: this.metafieldDefinition(row), userErrors: [] }
+  }
+
+  private metafieldDefinition(row: MetafieldDefinitionRecord): Resolved {
+    return {
+      id: gid("MetafieldDefinition", row.id),
+      namespace: row.namespace,
+      key: row.key,
+      name: row.name,
+      description: row.description,
+      ownerType: row.ownerType,
+      type: { name: row.type },
+      capabilities: { uniqueValues: { enabled: row.uniqueValuesEnabled } },
     }
   }
 
@@ -480,6 +585,7 @@ export class ShopifyGraph {
   order(order: OrderRecord): Resolved {
     const total = lineTotal(order.lineItems)
     const address = order.shippingAddress
+    const requiresShipping = order.lineItems.some((item) => item.requiresShipping)
     return {
       id: gid("Order", order.id),
       legacyResourceId: order.id,
@@ -489,6 +595,8 @@ export class ShopifyGraph {
       note: order.note,
       tags: order.tags,
       test: order.test,
+      sourceIdentifier: order.sourceIdentifier ?? null,
+      requiresShipping,
       sourceName: order.sourceName,
       currencyCode: order.currency,
       createdAt: order.createdAt,
@@ -508,6 +616,17 @@ export class ShopifyGraph {
       },
       lineItems: (args: Args) =>
         connection(order.lineItems, args, (item) => this.lineItem(item, order.currency)),
+      fulfillmentOrders: (args: Args) =>
+        connection(requiresShipping ? [order] : [], args, (row) => ({
+          id: gid("FulfillmentOrder", row.id),
+          status: row.cancelledAt
+            ? "CANCELLED"
+            : row.fulfillmentStatus === "FULFILLED"
+              ? "CLOSED"
+              : "OPEN",
+          requestStatus: "UNSUBMITTED",
+          assignedLocation: { name: this.state.current().shopName },
+        })),
       fulfillments: (args: Args) => {
         const rows = this.state.fulfillmentsOf(order.id).map((row) => this.fulfillment(row))
         return typeof args.first === "number" ? rows.slice(0, args.first) : rows
@@ -820,8 +939,9 @@ export class ShopifyGraph {
     const metafields = this.validateMetafields(metafieldInputs, () => pendingOwner, "metafields")
     const allErrors = [
       ...errors,
-      ...metafields.errors.map(({ elementIndex: _index, field, ...rest }) => ({
-        ...rest,
+      ...metafields.errors.map(({ field, message }) => ({
+        message,
+        code: "INVALID",
         field: field && ["order", ...field],
       })),
     ]
@@ -833,6 +953,7 @@ export class ShopifyGraph {
       tags: Array.isArray(input.tags) ? (input.tags as string[]) : [],
       test: input.test === true,
       sourceName: text(input.sourceName),
+      sourceIdentifier: text(input.sourceIdentifier),
       currency: text(input.currency) ?? shopCurrency,
       processedAt: text(input.processedAt) ?? this.context.timestamp(),
       financialStatus: text(input.financialStatus) ?? "PAID",

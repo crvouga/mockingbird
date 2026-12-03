@@ -14,7 +14,7 @@ import {
   parseInstant,
   type SnapshotDocument,
 } from "./controls.js"
-import type { FaultPresetList } from "./faults.js"
+import type { FaultPresetList, FaultRule } from "./faults.js"
 import type { Journal } from "./journal.js"
 import type { Metrics, ResourceReport } from "./metrics.js"
 import { createNamespaceControls, type NamespaceControls } from "./namespace-controls.js"
@@ -436,6 +436,13 @@ export const createControlPlane = (context: ControlContext): ControlPlane => {
     presets: Object.entries(controls.presets).map(([name, preset]) => ({ name, ...preset })),
   })
 
+  const addedFaults = (namespace: string, input: unknown) =>
+    controls
+      .addFault(namespace, input)
+      .map((rule: FaultRule) =>
+        rule.limit ? (faults.get(rule.id, rule.namespace ?? namespace) ?? rule) : rule,
+      )
+
   const removeFault = (id: string, namespace: string, everyNamespace: boolean): Response =>
     faults.remove(id, everyNamespace ? undefined : namespace)
       ? json(200, { status: "ok" })
@@ -555,8 +562,10 @@ export const createControlPlane = (context: ControlContext): ControlPlane => {
             404,
             `no fault preset ${JSON.stringify(preset)}; GET ${adminPrefix}/faults/presets`,
           )
-        const added = controls.addFault(namespace, body)
-        return preset !== undefined ? json(201, { preset, rules: added }) : json(201, added[0])
+        const rules = addedFaults(namespace, body)
+        if (preset === undefined) return json(201, rules[0])
+        const identity = controls.presets[preset]?.webhook ? { id: preset, namespace } : {}
+        return json(201, { preset, rules, ...identity })
       }),
     "PUT /faults": ({ body, namespace }) =>
       guard(() => {
@@ -581,7 +590,7 @@ export const createControlPlane = (context: ControlContext): ControlPlane => {
           return adminError(404, `no fault preset ${name}; GET ${adminPrefix}/faults/presets`)
         return json(201, {
           preset: name,
-          rules: controls.addFault(namespace, { ...(isRecord(body) ? body : {}), preset: name }),
+          rules: addedFaults(namespace, { ...(isRecord(body) ? body : {}), preset: name }),
         })
       }),
     "GET /faults/:id": ({ params, namespace }) => {

@@ -8,7 +8,17 @@ import {
   parseDuration,
   parseInstant,
 } from "./controls.js"
+import {
+  admit,
+  describeLimit,
+  type FaultLimit,
+  type LimitBucket,
+  type LimitBuckets,
+  type LimitState,
+  normalizeLimit,
+} from "./rate-limit.js"
 import { createRng, type Rng } from "./rng.js"
+import { toHex } from "./signing.js"
 
 /**
  * A deliberate failure injected in front of an operation.
@@ -54,6 +64,9 @@ export type FaultRule = {
    * rules added through `POST /__admin/faults` default to the calling namespace.
    */
   namespace?: string
+
+  /** Admit at most this many matching requests per window. */
+  limit?: FaultLimit
 
   /** Let this many matching requests through first. */
   after?: number
@@ -227,21 +240,26 @@ export type FaultCandidate = {
    * `undefined` for a body that is missing or not JSON. It must leave the request readable.
    */
   readJson?: () => Promise<unknown>
+  /** The service-specific credential, if it has one. */
+  credential?: () => string | undefined
   /** The namespace clock, for `from` / `until`. Rules with a window are skipped without it. */
   now?: number
+  /** Read the clock again after asynchronous request matching. */
+  clockNow?: () => number
   /** How to spend a delay for this request. Default: the registry's own sleep. */
   wait?: (ms: number) => Promise<void>
 }
 
 /** A stored rule and how often it was consulted. */
-export type FaultListing = FaultRule & {
-  /** Faults left before the rule retires. `null` when it has no `count`. */
-  remaining: number | null
-  /** Times the rule faulted a request. */
-  hits: number
-  /** Requests that matched the rule, faulted or not. */
-  seen: number
-}
+export type FaultListing = FaultRule &
+  Partial<LimitState> & {
+    /** Faults left before the rule retires. `null` when it has no `count`. */
+    remaining: number | null
+    /** Times the rule faulted a request. */
+    hits: number
+    /** Requests that matched the rule, faulted or not. */
+    seen: number
+  }
 
 /** A namespace's own rules, with their counters, in the order they are tried. */
 export type FaultSnapshot = {
@@ -249,7 +267,7 @@ export type FaultSnapshot = {
    * `position` is how many `"*"` rules are tried before the rule, which is what its place
    * in the order means to a request and holds in any process.
    */
-  rules: (FaultListing & { position?: number })[]
+  rules: (FaultListing & { position?: number; limitBuckets?: [string, LimitBucket][] })[]
   /** How many `fault_<n>` ids the namespace has handed out. */
   nextId?: number
 }
@@ -296,6 +314,7 @@ const RULE_KEYS = new Set([
   "query",
   "requestBody",
   "namespace",
+  "limit",
   "after",
   "every",
   "count",
@@ -319,7 +338,7 @@ const RULE_KEYS = new Set([
   "fromPreset",
 ])
 /** Counters a listed rule carries. Accepted and ignored, so a listing can be applied again. */
-const LISTING_KEYS = new Set(["remaining", "hits", "seen"])
+const LISTING_KEYS = new Set(["remaining", "hits", "seen", "used", "windowStart", "windowResetsAt"])
 
 const stringMap = (value: unknown, label: string): Record<string, string> => {
   if (!isRecord(value) || !Object.values(value).every((each) => typeof each === "string"))
@@ -368,6 +387,7 @@ const windowEdge = (value: unknown, label: string, now: number | undefined): num
 
 /** Whether a rule does anything at all when it fires. */
 export const faultHasAction = (rule: Partial<FaultRule>): boolean =>
+  rule.limit !== undefined ||
   rule.status !== undefined ||
   (rule.delayMs ?? 0) > 0 ||
   (rule.jitterMs ?? 0) > 0 ||
@@ -473,6 +493,24 @@ export const normalizeFault = (
     if (!isRecord(input.params)) throw new ControlError("fault.params: expected an object")
     rule.params = input.params
   }
+  if (input.limit !== undefined) {
+    rule.limit = normalizeLimit(input.limit)
+    for (const field of [
+      "after",
+      "every",
+      "rate",
+      "delayMs",
+      "jitterMs",
+      "timeoutMs",
+      "drop",
+      "truncate",
+      "effect",
+      "params",
+    ] as const) {
+      if (rule[field] !== undefined)
+        throw new ControlError(`fault.${field}: cannot be combined with limit`)
+    }
+  }
   return rule
 }
 
@@ -483,6 +521,7 @@ type Entry = {
   hits: number
   seen: number
   pattern: RegExp | undefined
+  buckets: Map<string, LimitBuckets>
 }
 
 const scopeOf = (rule: FaultRule): string =>
@@ -556,11 +595,12 @@ export const faultResponse = (rule: FaultRule): Response => {
   return new Response(JSON.stringify(body), { status, headers })
 }
 
-const listing = (entry: Entry): FaultListing => ({
+const listing = (entry: Entry, limitState?: LimitState): FaultListing => ({
   ...entry.rule,
   remaining: entry.remaining,
   hits: entry.hits,
   seen: entry.seen,
+  ...limitState,
 })
 
 /**
@@ -576,6 +616,7 @@ const listing = (entry: Entry): FaultListing => ({
 export const createFaultRegistry = (
   random: Rng | ((namespace: string) => Rng) = createRng(0),
   sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  now: (namespace: string) => number = Date.now,
 ): FaultRegistry => {
   const entries: Entry[] = []
   const counters = new Map<string, number>()
@@ -600,8 +641,33 @@ export const createFaultRegistry = (
       remaining: previous?.remaining !== undefined ? previous.remaining : (rule.count ?? null),
       hits: previous?.hits ?? 0,
       seen: previous?.seen ?? 0,
+      buckets: new Map(),
       pattern: rule.pathPattern !== undefined ? new RegExp(rule.pathPattern) : undefined,
     }
+  }
+  const describe = (entry: Entry, namespace?: string): FaultListing => {
+    const limit = entry.rule.limit
+    if (!limit) return listing(entry)
+    const scope = entry.scope === GLOBAL ? namespace : entry.scope
+    if (scope !== undefined) {
+      return listing(
+        entry,
+        describeLimit(entry.buckets.get(scope)?.keys.values() ?? [], limit, now(scope)),
+      )
+    }
+    const state = describeLimit([], limit, 0)
+    for (const [name, buckets] of entry.buckets) {
+      const current = describeLimit(buckets.keys.values(), limit, now(name))
+      state.used += current.used
+      if (
+        current.windowStart !== null &&
+        (state.windowStart === null || current.windowStart < state.windowStart)
+      ) {
+        state.windowStart = current.windowStart
+        state.windowResetsAt = current.windowResetsAt
+      }
+    }
+    return listing(entry, state)
   }
   const find = (id: string, namespace?: string): number => {
     if (namespace === undefined) return entries.findIndex((e) => e.rule.id === id)
@@ -618,7 +684,14 @@ export const createFaultRegistry = (
       let globals = 0
       for (const entry of entries) {
         if (entry.scope === GLOBAL) globals++
-        else if (entry.scope === namespace) rules.push({ ...listing(entry), position: globals })
+        else if (entry.scope === namespace) {
+          const buckets = entry.buckets.get(namespace)
+          rules.push({
+            ...listing(entry),
+            position: globals,
+            ...(buckets && { limitBuckets: [...buckets.keys] }),
+          })
+        }
       }
       return { rules: structuredClone(rules), nextId: counters.get(namespace) ?? 0 }
     },
@@ -644,10 +717,10 @@ export const createFaultRegistry = (
     list: (namespace) =>
       entries
         .filter((e) => namespace === undefined || e.scope === namespace || e.scope === GLOBAL)
-        .map(listing),
+        .map((entry) => describe(entry, namespace)),
     get(id, namespace) {
       const entry = entries[find(id, namespace)]
-      return entry ? listing(entry) : undefined
+      return entry ? describe(entry, namespace) : undefined
     },
     remove(id, namespace) {
       const index = find(id, namespace)
@@ -669,8 +742,10 @@ export const createFaultRegistry = (
     },
     restore(namespace, state) {
       drop(namespace)
-      for (const { remaining, hits, seen, position, ...rule } of state.rules) {
+      for (const { remaining, hits, seen, position, limitBuckets, ...rule } of state.rules) {
         const entry = toEntry({ ...rule, namespace }, { remaining, hits, seen })
+        if (limitBuckets)
+          entry.buckets.set(namespace, { keys: new Map(structuredClone(limitBuckets)) })
         // Back where it stood among the global rules: ahead of the one that followed it.
         let globals = 0
         let index = entries.length
@@ -695,6 +770,7 @@ export const createFaultRegistry = (
       // Parsed once, and only if a rule that reaches the body gets this far.
       const body: { value: unknown } = { value: undefined }
       let read = false
+      let credentialKey: string | undefined
       // A copy: a rule added while this request waits must not join it halfway.
       for (const entry of [...entries]) {
         if (entry.remaining === 0) continue
@@ -704,6 +780,37 @@ export const createFaultRegistry = (
         }
         if (!matches(entry, candidate, body)) continue
         const { rule } = entry
+        if (rule.limit) {
+          if (rule.limit.key === "credential" && credentialKey === undefined) {
+            const credential =
+              candidate.credential?.() ?? candidate.headers?.get("x-api-key") ?? undefined
+            credentialKey =
+              credential === undefined
+                ? ""
+                : toHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(credential)))
+          }
+          const at = candidate.clockNow?.() ?? candidate.now
+          if (at === undefined || entry.remaining === 0) continue
+          let buckets = entry.buckets.get(candidate.namespace)
+          if (!buckets) {
+            buckets = { keys: new Map() }
+            entry.buckets.set(candidate.namespace, buckets)
+          }
+          entry.seen++
+          const retry = admit(
+            buckets,
+            rule.limit.key === "credential" ? (credentialKey ?? "") : "",
+            rule.limit,
+            at,
+          )
+          if (retry === undefined) continue
+          entry.hits++
+          if (entry.remaining !== null) entry.remaining--
+          const response = faultResponse({ ...rule, status: rule.status ?? 429 })
+          response.headers.set("retry-after", String(retry))
+          hits.push({ id: rule.id, response })
+          break
+        }
         entry.seen++
         const position = entry.seen - (rule.after ?? 0)
         if (position <= 0) continue
@@ -721,6 +828,7 @@ export const createFaultRegistry = (
     async fire(rules, candidate) {
       const hits: FaultHit[] = []
       for (const rule of rules) {
+        if (rule.limit) throw new ControlError("fault.limit: requires a stored rule")
         const hit = await act(rule, stream(candidate.namespace), candidate.wait ?? sleep)
         hits.push(hit)
         if (hit.drop || hit.response) break

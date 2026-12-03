@@ -113,6 +113,11 @@ export type ScriptView = Omit<ScriptRecord, "sealed">
  */
 export type CallRecord = {
   id: string
+  /** Optional on records stored before streaming support. */
+  endpoint?: "convert" | "stream"
+  enable_logging?: boolean
+  bytes_sent?: number
+  aborted?: boolean
   voice_id: string
   model_id: string
   output_format: string

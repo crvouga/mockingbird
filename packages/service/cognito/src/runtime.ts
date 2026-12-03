@@ -20,6 +20,8 @@ import { document } from "./generated/openapi.js"
 import { accessKeyCredential, COGNITO_NAMESPACE, CognitoAPI } from "./index.js"
 import type { CognitoAppClient, CognitoSeedUser } from "./state.js"
 
+import { validateTriggerRules } from "./triggers.js"
+
 export const COGNITO_PRESETS: Record<string, FaultPreset> = {
   throttled: {
     description: "The next Cognito operation returns TooManyRequestsException",
@@ -95,6 +97,29 @@ const admin = (runtime: CognitoRuntime): AdminRoutes => ({
     api.state.nextAccount.insert("next", { username })
     return json({ username })
   },
+  "GET /triggers": ({ namespace }) =>
+    json(runtime.instance(namespace).state.triggerRules.get("rules") ?? []),
+  "POST /triggers": ({ namespace, body }) => {
+    let rules: ReturnType<typeof validateTriggerRules>
+    try {
+      rules = validateTriggerRules(body)
+    } catch (error) {
+      return adminError((error as Error).message)
+    }
+    runtime.instance(namespace).state.triggerRules.insert("rules", rules)
+    return new Response(null, { status: 204 })
+  },
+  "DELETE /triggers": ({ namespace }) => {
+    runtime.instance(namespace).state.triggerRules.delete("rules")
+    return new Response(null, { status: 204 })
+  },
+  "GET /trigger-journal": ({ namespace }) =>
+    json(
+      runtime
+        .instance(namespace)
+        .state.triggerJournal.list({ order: "oldest" })
+        .map(({ value }) => value),
+    ),
   "GET /app-clients": ({ namespace }) =>
     json({ appClients: runtime.instance(namespace).appClients().map(redactedAppClient) }),
   "POST /app-clients": ({ namespace, body }) => {

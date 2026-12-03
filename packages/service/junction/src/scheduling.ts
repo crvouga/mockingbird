@@ -44,7 +44,11 @@ const requireCoveredZip = (state: JunctionState, zip: string): void => {
   })
 }
 
-const cachedResponse = (state: JunctionState, context: OperationContext) => {
+const cachedResponse = (
+  state: JunctionState,
+  context: OperationContext,
+  decorate?: (body: unknown) => void,
+) => {
   const body =
     context.request.method.toUpperCase() === "GET" ||
     context.request.method.toUpperCase() === "HEAD"
@@ -66,6 +70,7 @@ const cachedResponse = (state: JunctionState, context: OperationContext) => {
     materializeAvailabilityBookingKeys(state, context, cached.body)
     rotateAvailabilityBookingKeys(state, cached.body, context.now())
   }
+  if (cached.status === 200) decorate?.(cached.body)
   return responseFromCache(cached)
 }
 
@@ -798,6 +803,73 @@ const appointmentOfOrder = (
   return state.appointments.get(binding.appointment_id)
 }
 
+const PHLEBOTOMY_SLOT_MS = 45 * 60_000
+
+export const pinPhlebotomySlot = (
+  state: JunctionState,
+  orderId: string,
+  startMs: number,
+  nowMs: number,
+) => {
+  const appointment = appointmentOfOrder(state, orderId)
+  if (appointment?.type !== "phlebotomy" || appointment.booking_key === null) return undefined
+  const source = state.bookingKeys.get(appointment.booking_key)
+  if (source?.modality !== "phlebotomy") return undefined
+  const start = new Date(startMs).toISOString()
+  const end = new Date(startMs + PHLEBOTOMY_SLOT_MS).toISOString()
+  const key = bookingKeyRotationFor(state, `pinned:${orderId}:${start}`, nowMs, 0)
+  state.bookingKeys.insert(key, {
+    ...source,
+    key,
+    start,
+    end,
+    expires_at: null,
+    consumed_by_order_id: null,
+    pinned_for_order_id: orderId,
+    created_at: new Date(nowMs).toISOString(),
+  })
+  return { booking_key: key, start, end }
+}
+
+const includePinnedSlots = (
+  state: JunctionState,
+  context: OperationContext,
+  body: Record<string, unknown>,
+  days: Array<Record<string, unknown>>,
+) => {
+  const zip = typeof body.zip_code === "string" ? body.zip_code : ""
+  const address = addressFromAvailabilityRequest(body, zip)
+  const pinned = state.bookingKeys
+    .list()
+    .filter(
+      ({ value: slot }) =>
+        slot.pinned_for_order_id && slot.consumed_by_order_id === null && slot.zip_code === zip,
+    )
+  if (pinned.length === 0) return
+  const startDate = startDateOf(context, context.now())
+  const endDate = addDays(startDate, state.availabilityWindowDays)
+  for (const { value: slot } of pinned) {
+    if (Object.entries(address).some(([key, value]) => slot.address[key] !== value)) continue
+    if (typeof body.order_id === "string" && slot.pinned_for_order_id !== body.order_id) continue
+    const date = slot.start.slice(0, 10)
+    if (date < startDate || date >= endDate || Date.parse(slot.start) <= context.now()) continue
+    let day = days.find((entry) => entry?.date === date && Array.isArray(entry.slots))
+    if (!day) {
+      day = { date, slots: [] }
+      days.push(day)
+    }
+    ;(day.slots as unknown[]).push({
+      booking_key: slot.key,
+      start: slot.start,
+      end: slot.end,
+      expires_at: slot.expires_at,
+      price: slot.price,
+      is_priority: slot.is_priority,
+      num_appointments_available: slot.num_appointments_available,
+    })
+  }
+}
+
 const renderAppointment = (appointment: AppointmentRecord): Record<string, unknown> => ({
   id: appointment.id,
   user_id: appointment.user_id,
@@ -891,7 +963,7 @@ const generatePhlebotomySlots = (
       const start = new Date(`${date}T00:00:00Z`)
       start.setUTCHours(hour, minute, 0, 0)
       if (start.getTime() <= nowMs) continue
-      const end = new Date(start.getTime() + 45 * 60_000)
+      const end = new Date(start.getTime() + PHLEBOTOMY_SLOT_MS)
       const salt = `${provider}:${zip}:${date}:${start.toISOString()}`
       const seed: SlotSeed = {
         bookingKey: state.bookingKeyFor(salt),
@@ -1477,9 +1549,14 @@ export const schedulingHandlers = (state: JunctionState) => ({
   get_phlebotomy_appointment_availability_v3_order_phlebotomy_appointment_availability_post: async (
     context: OperationContext,
   ) => {
-    const hit = cachedResponse(state, context)
-    if (hit) return hit
     const body = jsonObject(context)
+    const hit = cachedResponse(state, context, (cached) => {
+      if (typeof cached !== "object" || cached === null) return
+      const { days, slots } = cached as Record<string, unknown>
+      const buckets = Array.isArray(days) ? days : slots
+      if (Array.isArray(buckets)) includePinnedSlots(state, context, body, buckets)
+    })
+    if (hit) return hit
     const zip = typeof body.zip_code === "string" ? body.zip_code : ""
     if (!/^\d{5}$/.test(zip)) {
       throw new HttpError(422, {
@@ -1515,13 +1592,14 @@ export const schedulingHandlers = (state: JunctionState) => ({
       "getlabs",
       context.now(),
     )
-    if (days.length === 0) notFound("No availability found")
     // Align booking-key address/location with the availability request (Vital echoes it on book).
     rotateGeneratedAvailabilityKeys(state, days, context.now(), {
       address: addressFromAvailabilityRequest(body, zip),
       location: zipLocation(zip),
       zip,
     })
+    includePinnedSlots(state, context, body, days)
+    if (days.length === 0) notFound("No availability found")
     return jsonRes(200, { timezone, slots: days })
   },
 
@@ -1613,6 +1691,7 @@ export const schedulingHandlers = (state: JunctionState) => ({
     const record = bookingKey === "" ? undefined : state.bookingKeys.get(bookingKey)
     if (
       record?.modality !== "phlebotomy" ||
+      (record.pinned_for_order_id !== undefined && record.pinned_for_order_id !== orderId) ||
       record.consumed_by_order_id !== null ||
       (record.expires_at !== null && new Date(record.expires_at).getTime() <= context.now())
     ) {
@@ -1786,6 +1865,7 @@ export const schedulingHandlers = (state: JunctionState) => ({
       if (
         record === undefined ||
         record.modality !== "phlebotomy" ||
+        (record.pinned_for_order_id !== undefined && record.pinned_for_order_id !== orderId) ||
         (record.consumed_by_order_id !== null && record.consumed_by_order_id !== order.id) ||
         (record.expires_at !== null && new Date(record.expires_at).getTime() <= context.now())
       ) {

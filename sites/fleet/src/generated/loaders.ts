@@ -103,6 +103,7 @@ export const LOADERS: Record<string, () => Promise<{ serveTarget?: unknown }>> =
   "sentry": () => import("@crvouga/mockingbird-service-sentry/server"),
   "ses": () => import("@crvouga/mockingbird-service-ses/server"),
   "shopify": () => import("@crvouga/mockingbird-service-shopify/server"),
+  "sinch": () => import("@crvouga/mockingbird-service-sinch/server"),
   "slack": () => import("@crvouga/mockingbird-service-slack/server"),
   "sns": () => import("@crvouga/mockingbird-service-sns/server"),
   "sqs": () => import("@crvouga/mockingbird-service-sqs/server"),

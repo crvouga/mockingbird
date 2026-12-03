@@ -26,9 +26,12 @@ paths:
         USER_PASSWORD_AUTH, ADMIN_USER_PASSWORD_AUTH, USER_SRP_AUTH and REFRESH_TOKEN_AUTH are
         modelled; CUSTOM_AUTH and USER_AUTH answer an explicit InvalidParameterException.
         Behaviour is a best guess from the Cognito API reference, not oracle-verified.
+        Namespace rules can reject PreSignUp with UserLambdaValidationException or auto-confirm and
+        verify a sign-up. UserMigration can provision an unknown user through USER_PASSWORD_AUTH
+        or ForgotPassword. See the TriggerRules admin path item and package README.
       x-mockingbird:
         supported: true
-        parity: { enabled: true, safe: false }
+        parity: { enabled: true, safe: false, reason: "PreSignUp and UserMigration rule outcomes are a best guess from AWS docs, not oracle-verified." }
       parameters:
         - name: X-Amz-Target
           in: header
@@ -128,7 +131,10 @@ paths:
                 username: { type: string }
                 action: { type: string, enum: [cancel] }
       responses:
-        "302": { description: Redirect to redirect_uri with code and state, or error=access_denied. }
+        "302":
+          description: >-
+            Redirect to redirect_uri with code and state, error=access_denied, or error=invalid_request
+            with a PreSignUp error description and the original state when first federated sign-in is rejected.
         "400":
           description: Unknown or expired sign-in session, or unknown account.
           content: { text/html: { schema: { type: string } } }
@@ -207,3 +213,134 @@ components:
       in: header
       name: Authorization
       description: AWS SigV4; fixture signatures are accepted and access-key ids select namespaces.
+  pathItems:
+    TriggerRules:
+      description: Mockingbird admin control at /__admin/triggers.
+      get:
+        operationId: ListTriggerRules
+        summary: Read the namespace's trigger rules in evaluation order.
+        x-mockingbird: { supported: true }
+        responses:
+          '200':
+            description: Current rules.
+            content:
+              application/json:
+                schema: { $ref: '#/components/schemas/TriggerRules' }
+      post:
+        operationId: ReplaceTriggerRules
+        summary: Atomically replace the namespace's trigger rules.
+        x-mockingbird: { supported: true }
+        requestBody:
+          required: true
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TriggerRules' }
+        responses:
+          '204':
+            description: Rules replaced.
+          '400':
+            description: Invalid rule list. The admin error message includes the offending field path.
+            content:
+              application/json:
+                schema:
+                  type: object
+                  required: [error]
+                  properties:
+                    error:
+                      type: object
+                      required: [type, message]
+                      properties:
+                        type: { const: mockingbird_admin }
+                        message: { type: string }
+      delete:
+        operationId: ClearTriggerRules
+        summary: Remove the namespace's trigger rules and retain its invocation journal.
+        x-mockingbird: { supported: true }
+        responses:
+          '204':
+            description: Rules cleared.
+    TriggerJournal:
+      description: Mockingbird admin control at /__admin/trigger-journal.
+      get:
+        operationId: ListTriggerInvocations
+        summary: Read trigger sources and rule decisions in invocation order.
+        x-mockingbird: { supported: true }
+        responses:
+          '200':
+            description: Invocation journal. Namespace reset empties it.
+            content:
+              application/json:
+                schema:
+                  type: array
+                  items:
+                    type: object
+                    required: [triggerSource, decision]
+                    properties:
+                      triggerSource:
+                        enum: [PreSignUp_SignUp, PreSignUp_AdminCreateUser, PreSignUp_ExternalProvider, UserMigration_Authentication, UserMigration_ForgotPassword]
+                      decision:
+                        enum: [allow, reject, accept, no_match]
+  schemas:
+    TriggerRules:
+      type: array
+      items:
+        oneOf:
+          - $ref: '#/components/schemas/PreSignUpAllowRule'
+          - $ref: '#/components/schemas/PreSignUpRejectRule'
+          - $ref: '#/components/schemas/AuthenticationMigrationRule'
+          - $ref: '#/components/schemas/ForgotPasswordMigrationRule'
+    PreSignUpAllowRule:
+      type: object
+      additionalProperties: false
+      required: [triggerSource, decision]
+      properties:
+        triggerSource: { enum: [PreSignUp_SignUp, PreSignUp_AdminCreateUser, PreSignUp_ExternalProvider] }
+        decision: { const: allow }
+        clientId: { type: string, minLength: 1 }
+        userAttributes: { $ref: '#/components/schemas/TriggerAttributes' }
+        nativeEmailCollision: { type: boolean }
+        autoConfirmUser: { type: boolean }
+        autoVerifyEmail: { type: boolean }
+        autoVerifyPhone: { type: boolean }
+    PreSignUpRejectRule:
+      type: object
+      additionalProperties: false
+      required: [triggerSource, decision, message]
+      properties:
+        triggerSource: { enum: [PreSignUp_SignUp, PreSignUp_AdminCreateUser, PreSignUp_ExternalProvider] }
+        decision: { const: reject }
+        clientId: { type: string, minLength: 1 }
+        userAttributes: { $ref: '#/components/schemas/TriggerAttributes' }
+        nativeEmailCollision: { type: boolean }
+        message: { type: string }
+    AuthenticationMigrationRule:
+      type: object
+      additionalProperties: false
+      required: [triggerSource, decision, password, userAttributes]
+      properties:
+        triggerSource: { const: UserMigration_Authentication }
+        decision: { const: accept }
+        clientId: { type: string, minLength: 1 }
+        username: { type: string, minLength: 1 }
+        password: { type: string, minLength: 1 }
+        userAttributes: { $ref: '#/components/schemas/MigrationAttributes' }
+    ForgotPasswordMigrationRule:
+      type: object
+      additionalProperties: false
+      required: [triggerSource, decision, userAttributes]
+      properties:
+        triggerSource: { const: UserMigration_ForgotPassword }
+        decision: { const: accept }
+        clientId: { type: string, minLength: 1 }
+        username: { type: string, minLength: 1 }
+        userAttributes: { $ref: '#/components/schemas/MigrationAttributes' }
+    TriggerAttributes:
+      type: object
+      propertyNames: { minLength: 1 }
+      additionalProperties: { type: string }
+    MigrationAttributes:
+      allOf:
+        - $ref: '#/components/schemas/TriggerAttributes'
+        - type: object
+          propertyNames:
+            not: { const: sub }

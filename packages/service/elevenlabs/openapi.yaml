@@ -2,8 +2,7 @@ openapi: 3.1.0
 info:
   title: ElevenLabs Text to Speech API (Mockingbird subset)
   description: |
-    Emulator subset of the ElevenLabs API: `POST /v1/text-to-speech/{voice_id}`, which turns
-    text into an audio file. The answer is local synthetic audio (a tone), encoded exactly as
+    Emulator subset of the ElevenLabs text-to-speech convert and stream endpoints. The answer is local synthetic audio (a tone), encoded exactly as
     the requested `output_format` says; nothing is synthesized by a model and nothing is billed.
   version: "1"
   x-mockingbird-upstream:
@@ -28,7 +27,7 @@ paths:
           enabled: true
           # The vendor bills every converted character.
           safe: false
-      parameters:
+      parameters: &SpeechParameters
         - name: voice_id
           in: path
           required: true
@@ -75,16 +74,22 @@ paths:
               - wav_44100
               - wav_48000
               - wav_8000
-      requestBody:
+        - name: enable_logging
+          in: query
+          description: Defaults to true. The emulator records the preference and never stores request text.
+          schema:
+            type: boolean
+            default: true
+      requestBody: &SpeechRequest
         required: true
         content:
           application/json:
             schema:
               $ref: "#/components/schemas/TextToSpeechBody"
-      responses:
+      responses: &SpeechResponses
         "200":
           description: >-
-            The audio file. `mp3_*` is `audio/mpeg`, `pcm_*` is `audio/pcm`, `wav_*` is
+            The audio bytes. `mp3_*` is `audio/mpeg`, `pcm_*` is `audio/pcm`, `wav_*` is
             `audio/wav`; a scripted reply may name any other type.
           headers:
             Content-Type:
@@ -139,7 +144,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "422":
-          description: The body is not JSON, or a field is missing or of the wrong type.
+          description: The body is not JSON, a field is missing or has the wrong type, or enable_logging is invalid.
           content:
             application/json:
               schema:
@@ -152,6 +157,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/text-to-speech/{voice_id}/stream:
+    post:
+      operationId: StreamTextToSpeech
+      summary: Stream the generated or scripted audio bytes.
+      description: >-
+        The emulator sends bounded audio chunks without a Content-Length header.
+        The chunk boundaries are emulator-defined.
+      x-mockingbird:
+        supported: true
+        parity:
+          enabled: false
+          reason: Best guess, not oracle-verified. Chunk sizing, transfer framing and faults are emulator controls.
+      parameters: *SpeechParameters
+      requestBody: *SpeechRequest
+      responses: *SpeechResponses
 components:
   securitySchemes:
     apiKey:

@@ -24,6 +24,13 @@ const headers = () => ({ "xi-api-key": DEFAULT_API_KEY })
 const narrowed = (bodies: JsonValue[], voices: string[], formats: string[]) => {
   const spec = structuredClone(document)
   for (const operation of listOperations(spec)) {
+    if (operation.operationId === "StreamTextToSpeech") {
+      operation.operation["x-mockingbird"] = {
+        supported: true,
+        parity: { enabled: true, safe: false },
+      }
+    }
+
     operation.operation.requestBody = {
       required: true,
       content: { "application/json": { schema: { enum: bodies } } },

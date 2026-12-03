@@ -96,10 +96,23 @@ Every route answers with and without its trailing slash. Errors use PostHog's
   (case-insensitive), then the default.
 - **Variants:** a string value is a variant (`enabled: true, variant: "<key>"`).
 - **Payloads:** any JSON; stored and sent as the JSON string PostHog uses.
-- **Management `filters` → model:** `distinct_id` / `email` property groups become overrides;
-  a property-less group at 100 % is the default (its `variant`, else the largest multivariate
-  variant, else `true`); at 0 % or a partial rollout it is `false`; cohort and other property
-  groups are ignored (deterministic, no hashing).
+- **Release conditions.** Admin and management writes accept PostHog's `filters` shape.
+  Explicit overrides take precedence. Properties in a condition are ANDed and conditions are tried
+  in order until both the properties and rollout match. The resulting flag is disabled when no
+  condition wins. `flag_keys_to_evaluate` limits the flags returned.
+- **Person properties.** Send properties in `person_properties`. The emulator supports
+  `exact`, `is_not`, `icontains`, `not_icontains`, `regex`, `not_regex`, `gt`, `gte`, `lt`,
+  `lte`, `is_set`, and `is_not_set`. Exact and substring comparisons ignore case. Ordered comparisons
+  use numbers when both values are numeric and compare strings otherwise. Missing properties match
+  `is_not_set`. Conditions with unsupported operators or property types do not match.
+- **Rollout and variants.** PostHog's SDK uses the first 15 hexadecimal digits of
+  SHA-1 of `<flag key>.<distinct id>`, divided by `0xfffffffffffffff`. Variant bucketing appends
+  the `variant` salt and walks the configured weights in order. A condition's variant pins the
+  assignment. Per-value `filters.payloads` entries take precedence over the flag's payload, and
+  detailed responses include the payload only when enabled. The acceptance tests allow ±4
+  percentage points for the sample of 1,000 IDs.
+- **Evidence.** Bucketing is tested against the public [PostHog SDK implementation](https://github.com/PostHog/posthog-js/blob/main/packages/core/src/featureFlagLocalEvaluation.ts).
+  Release-condition behavior is a **best guess, not oracle-verified**.
   Create/patch reject array/scalar `filters.payloads` with 400 before changing flag or linked
   experiment state. The dictionary requirement is verified against
   [PostHog's serializer regression](https://github.com/PostHog/posthog/blob/282f536aa98f6de6f03d92ec719ba2e25cab0239/products/feature_flags/backend/api/test/test_filters_schema.py#L219)
@@ -109,16 +122,35 @@ Every route answers with and without its trailing slash. Errors use PostHog's
 
 | Route | Effect |
 | --- | --- |
-| `PUT /__admin/flags/:key` | `{default?: bool \| "variant" \| null, payload?: any, overrides?: [{distinct_id? \| email?, value?, payload?}], active?, name?}`. Omitting `default` makes the flag absent for everyone no override names. Bumps `metadata.version`. |
+| `PUT /__admin/flags/:key` | `{default?: bool \| "variant" \| null, payload?: any, overrides?: [{distinct_id? \| email?, value?, payload?}], active?, name?, filters?}`. Omitting both `default` and `filters` makes the flag absent for everyone no override names. Bumps `metadata.version`. |
 | `DELETE /__admin/flags/:key` | Remove the flag (absent). |
 | `PUT /__admin/flags` | Bulk: `{flags: {<key>: spec}, replace?: true}` or `[{key, …spec}]`. |
 | `GET /__admin/flags`, `GET /__admin/flags/:key` | The namespace's flags. |
-| `GET /__admin/flags/evaluate?distinct_id=&email=` | What `/flags` answers for that subject, as `{flags: {key: value}}`. |
-| `POST /__admin/flags/import` | `{from: "state.json", env: "dev" \| "prod", project?: "member-app" \| "emr", replace?}` seeds from the bundled synthetic flag state (or pass `state: {flags: […]}` inline). `live` → `true` (or the largest variant), `rollout 0` / `targeted` / `ramping` → `false`, `inactive` / `missing` → absent. |
+| `GET /__admin/flags/evaluate?distinct_id=&email=` | What `/flags` answers for that subject, as `{flags: {key: value}}`. Pass `person_properties` as JSON or add one `prop.<key>=<value>` parameter per property. Add `v=2` for detailed flag entries. |
+| `POST /__admin/flags/import` | Import `{state: {flags: {<key>: {enabled, rolloutPercentage?, payload?, filters?}}}, replace?}`. Also accepts a direct flag map or a management API page as `state`. |
+| `GET /__admin/flags/export` | Export a flag map that can be posted back as `state`. |
 | `POST /__admin/flags/bump` | Changes nothing server-side; returns a `generation` counter. Clients can use it to invalidate cached evaluations. |
 | `GET /__admin/events?distinct_id=&event=&since=` | Captured events, oldest first (`since`: epoch ms or ISO, emulator clock). `$exception` keeps only `$lib`, `$lib_version`, `$exception_level`, `$session_id`; properties named like message/body/text/content/prompt/stack/trace/html/comment/note are dropped from every event (and from `$set`). |
 | `GET /__admin/recordings` | `{count}` of `/s/` posts. |
-| `GET/PUT /__admin/settings` | `{sessionRecording?: bool, queryResults?: [{match?, columns?, results}]}`. |
+| `GET/PUT /__admin/settings` | `{sessionRecording?: bool, flagEvaluationReasons?: bool, queryResults?: [{match?, columns?, results}]}`. |
+
+Set `flagEvaluationReasons: true` to include release-condition diagnostics in detailed flag
+responses. The `reason` includes a zero-based condition index for `condition_match` or a null
+index for `out_of_rollout_bound` and `no_condition_match`.
+
+Snapshot imports validate the entire input before applying it. Inactive entries are retained for
+management reads and omitted from evaluation. A top-level percentage supplies a release condition
+when no groups are supplied. The report counts `imported` flags and `replaced` existing flags
+(overwritten or removed with `replace: true`). Its `unmodelled` array lists each unsupported filter
+reason by flag key. The original filters are preserved for readback.
+
+The legacy `{from: "state.json", env: "dev" | "prod", project?, replace?}` import and inline
+`state: {flags: […]}` still accept the bundled lifecycle format. `live` imports as true or the
+largest variant, `rollout 0` / `targeted` / `ramping` as false, and `inactive` / `missing` are
+omitted. Use `--import-flags dev|prod` for the bundled state or `--import-flags-file <path>` to
+seed from a JSON file before serving. The configured file can be imported again with
+`{from: "<path>"}`. Programmatic runtimes can supply a `readFlagSnapshot` resolver for named
+snapshots.
 
 Fault presets (`POST /__admin/faults {"preset": "<name>", "count"?: n}`; `GET /__admin/faults/presets`),
 each on `/flags` and `/decide`: `flags_5xx`, `flags_429` (`retry-after: 1`), `flags_hang`
@@ -144,9 +176,7 @@ Send the personal key in the Authorization header on each page request.
 
 ### Deliberately not modelled
 
-- Percentage rollouts, cohorts, group (organisation) targeting and local evaluation
-  (`/api/feature_flag/local_evaluation`): flags evaluate deterministically from explicit
-  overrides and a default.
+- Cohorts, group targeting and local evaluation (`/api/feature_flag/local_evaluation`).
 - Experiment statistics, exposure cohorts, metric execution, special launch/archive/ship endpoints, approval policies, advanced experiment filters, and `feature_flag` configuration writes through experiments. Management flags use the existing namespace-wide project alias model; experiment records additionally filter by project id.
 - Session-recording content, heatmaps, surveys and web experiments (the endpoints answer empty).
 - HogQL execution: queries answer canned results.
@@ -171,6 +201,6 @@ Send the personal key in the Authorization header on each page request.
 | `decodePostHogBody`, `tokenFromBody` | functions | Undo PostHog body envelopes (gzip, gzip-js, base64 `data=`); find the project token in a body. |
 | `scrubProperties` | function | The event-property scrubbing applied before storage. |
 | `document`, `operationIds`, `supportedOperationIds` | values | The vendored OpenAPI contract and its operation ids. |
-| `createServer`, `serveTarget`, `DEFAULT_PORT` (`./server`) | Node | Serve over `node:http`; the `serve` CLI target (`--import-flags dev\|prod`, `--session-recording`); port 8795. |
+| `createServer`, `serveTarget`, `DEFAULT_PORT` (`./server`) | Node | Serve over `node:http`; the `serve` CLI target (`--import-flags dev\|prod`, `--import-flags-file <path>`, `--session-recording`); port 8795. |
 
 Part of [mockingbird](https://github.com/crvouga/mockingbird).

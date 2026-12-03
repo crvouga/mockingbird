@@ -57,7 +57,7 @@ Generated from `openapi.yaml`; do not edit by hand.
 | `BotExecute` | `POST /fhir/R4/Bot/{id}/$execute` | ✅ supported | ❌ disabled | Runs the suite's bots handler in place of deployed code; covered by the bot acceptance tests. |
 | `FhirSearch` | `GET /fhir/R4/{resourceType}` | ✅ supported | ❌ disabled | Every resource type; covered by the search scenarios and random walks. |
 | `FhirConditionalUpdate` | `PUT /fhir/R4/{resourceType}` | ✅ supported | ❌ disabled | Covered by the conditional scenario. |
-| `FhirCreate` | `POST /fhir/R4/{resourceType}` | ✅ supported | ❌ disabled | Every resource type, including rest-hook Subscriptions; covered by scenarios, random walks and subscription regressions. |
+| `FhirCreate` | `POST /fhir/R4/{resourceType}` | ✅ supported | ❌ disabled | Every resource type, including rest-hook Subscriptions. Rest-hook retries retain the original version and are exposed through Mockingbird webhook admin controls. Retry extension range validation is a best guess, not oracle-verified. |
 | `FhirConditionalDelete` | `DELETE /fhir/R4/{resourceType}` | ✅ supported | ❌ disabled | Covered by the conditional scenario. |
 | `FhirConditionalPatch` | `PATCH /fhir/R4/{resourceType}` | ✅ supported | ❌ disabled | Covered by the conditional scenario. |
 | `FhirSearchPost` | `POST /fhir/R4/{resourceType}/_search` | ✅ supported | ❌ disabled | Covered by the search scenarios. |

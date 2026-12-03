@@ -3,6 +3,7 @@ import { existsSync } from "node:fs"
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { pathToFileURL } from "node:url"
 
 const run = async (args: string[], cwd: string) => {
   const proc = Bun.spawn(args, { cwd, stdout: "pipe", stderr: "pipe" })
@@ -27,6 +28,7 @@ test("packed fleet composes an external TypeScript service with Postgres, Redis 
       "postgres",
       "redis",
       "cognito",
+      "elevenlabs",
       "notifications",
       "fleet",
     ]) {
@@ -73,6 +75,7 @@ test("packed fleet composes an external TypeScript service with Postgres, Redis 
       ["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund", ...tarballs.values()],
       app,
     )
+    await checkPackedParity(app)
     await cp(resolve(import.meta.dir, "../../runtime/examples/jobs.ts"), join(app, "jobs.ts"))
     await writeFile(
       join(app, "local.ts"),
@@ -213,3 +216,150 @@ test("packed fleet composes an external TypeScript service with Postgres, Redis 
     await rm(work, { recursive: true, force: true })
   }
 }, 120000)
+
+async function checkPackedParity(app: string) {
+  const bin = join(app, "node_modules/.bin/mockingbird-fleet")
+  const installed = join(app, "node_modules/@crvouga/mockingbird-service-elevenlabs")
+  const { DEFAULT_API_KEY, ElevenLabsAPI } = (await import(
+    pathToFileURL(join(installed, "dist/index.js")).href
+  )) as typeof import("@crvouga/mockingbird-service-elevenlabs")
+  const oracle = new ElevenLabsAPI()
+  const key = "fixture-sandbox-secret"
+  const seen: { path: string; body: string }[] = []
+  let diverge = false
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(request) {
+      const url = new URL(request.url)
+      seen.push({ path: url.pathname, body: await request.clone().text() })
+      if (request.headers.get("xi-api-key") !== key) return new Response(null, { status: 401 })
+      if (diverge)
+        return Response.json(
+          {
+            detail: `synthetic failure for fake@example.test and ${key}`,
+            access_token: "fixture-response-token",
+            input: { text: "Mockingbird parity." },
+          },
+          { status: 403 },
+        )
+      const headers = new Headers(request.headers)
+      headers.set("xi-api-key", DEFAULT_API_KEY)
+      return oracle.fetch(new Request(request, { headers }))
+    },
+  })
+  try {
+    await writeFile(
+      join(app, "parity.json"),
+      JSON.stringify({
+        services: { speech: { target: "elevenlabs" }, cold: { target: "cognito" }, redis: {} },
+      }),
+    )
+    const execParity = async (service: string, apiKey: string, ...flags: string[]) => {
+      const proc = Bun.spawn(
+        [
+          bin,
+          "parity",
+          "--config",
+          "parity.json",
+          "--service",
+          service,
+          "--seed",
+          "42",
+          "--out",
+          "drift.json",
+          ...flags,
+        ],
+        {
+          cwd: app,
+          stdout: "pipe",
+          stderr: "pipe",
+          env: {
+            ...process.env,
+            ELEVENLABS_API_KEY: apiKey,
+            ELEVENLABS_API_URL: server.url.origin,
+            ELEVENLABS_VOICE_ID: "configured-voice",
+            FC_NUM_RUNS: "1",
+            FC_SEED: "11",
+            MOCKINGBIRD_MAX_COMMANDS: "3",
+          },
+        },
+      )
+      const [code, stdout, stderr] = await Promise.all([
+        proc.exited,
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+      ])
+      return { code, stdout, stderr }
+    }
+
+    const missing = await execParity("speech", "")
+    expect(missing.code).toBe(2)
+    expect(missing.stderr).toContain("ELEVENLABS_API_KEY")
+    const cold = await execParity("cold", key)
+    expect(cold.code).toBe(3)
+    expect(cold.stderr).toContain("cold-tier")
+    expect((await execParity("redis", key)).code).toBe(3)
+    expect(seen).toEqual([])
+    expect(existsSync(join(app, "drift.json"))).toBe(false)
+
+    const since = Date.now()
+    const passed = await execParity("speech", key)
+    const report = JSON.parse(await readFile(join(app, "drift.json"), "utf8"))
+    expect(passed).toMatchObject({ code: 0, stderr: "" })
+    expect(report).toMatchObject({
+      service: "elevenlabs",
+      provider: "elevenlabs",
+      version: "0.0.0-smoke",
+      seed: 42,
+      walks: 1,
+      exercised: { ConvertTextToSpeech: expect.any(Number) },
+      divergences: [],
+    })
+    expect(Date.parse(report.timestamp)).toBeGreaterThanOrEqual(since)
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.every(({ path }) => path.endsWith("/mockingbird-parity-missing-voice"))).toBe(true)
+
+    const firstWalk = seen.splice(0)
+    expect((await execParity("speech", key, "--safe-only")).code).toBe(0)
+    expect(seen.splice(0)).toEqual(firstWalk)
+    await execParity("speech", key, "--include-unsafe", "--seed", "1")
+    expect(seen.some(({ path }) => path.endsWith("/configured-voice"))).toBe(true)
+
+    diverge = true
+    const failed = await execParity("speech", key)
+    const raw = await readFile(join(app, "drift.json"), "utf8")
+    expect(failed.code).toBe(1)
+    expect(JSON.parse(raw).divergences).toEqual([
+      expect.objectContaining({
+        operationId: "ConvertTextToSpeech",
+        requests: [
+          {
+            operationId: "ConvertTextToSpeech",
+            method: "POST",
+            path: "/v1/text-to-speech/{voice_id}",
+          },
+        ],
+        oracle: expect.objectContaining({ status: 403 }),
+        emulator: expect.objectContaining({ status: expect.any(Number) }),
+        issue: expect.objectContaining({
+          title: expect.stringContaining("parity:"),
+          body: expect.stringContaining("## Oracle response"),
+        }),
+      }),
+    ])
+    expect(JSON.parse(raw).divergences[0].issue.body).toContain("## Emulator response")
+    expect(raw).toContain("<redacted>")
+    for (const forbidden of [
+      key,
+      "fixture-response-token",
+      "fake@example.test",
+      "Mockingbird parity.",
+    ]) {
+      expect(raw).not.toContain(forbidden)
+      expect(failed.stderr + failed.stdout).not.toContain(forbidden)
+    }
+  } finally {
+    await server.stop(true)
+  }
+}

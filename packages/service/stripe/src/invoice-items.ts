@@ -19,7 +19,12 @@ import {
 import { matchesCreated, paginate } from "./list.js"
 import { bodyParams, queryParams } from "./params.js"
 import { normalizeCurrency } from "./prices.js"
-import { priceOrId, renderDeletedInvoiceItem, renderInvoiceItem } from "./render.js"
+import {
+  priceOrId,
+  renderDeletedInvoiceItem,
+  renderInvoiceItem,
+  renderInvoiceLine,
+} from "./render.js"
 import {
   type InvoiceItemRecord,
   type InvoiceLineRecord,
@@ -36,6 +41,7 @@ const lineOf = (scope: RequestScope, item: InvoiceItemRecord): InvoiceLineRecord
   currency: item.currency,
   description: item.description,
   discount_amounts: [],
+  discountable: item.discountable,
   invoice_item: item.id,
   metadata: item.metadata,
   period: item.period,
@@ -230,6 +236,105 @@ export const invoiceItemHandlers = (services: Services): Record<string, Operatio
     scope.account.invoiceItems.update(next.id, next)
     syncDraftInvoice(scope, next)
     return jsonResponse(200, renderItem(scope, next))
+  },
+
+  PostInvoicesInvoiceLinesLineItemId: async (context) => {
+    const scope = requestScope(services, context)
+    const params = bodyParams(context)
+    const invoice = requireInvoice(scope, context.params.invoice ?? "")
+    const id = context.params.line_item_id ?? ""
+    const index = invoice.lines.findIndex((line) => line.id === id)
+    const current = invoice.lines[index]
+    if (current === undefined) throw resourceMissing("line item", id, "line_item_id")
+    if (invoice.status !== "draft")
+      throw invalidRequest("You can only update line items on a draft invoice.", "invoice")
+    for (const key of ["discounts", "pricing", "quantity_decimal", "tax_amounts", "tax_rates"])
+      if (params[key] !== undefined)
+        throw invalidRequest(`Updating ${key} on an invoice line is unsupported.`, key)
+
+    const item =
+      current.invoice_item === null
+        ? undefined
+        : scope.account.invoiceItems.get(current.invoice_item)
+    const quantity = intOf(params.quantity) ?? current.quantity
+    const enteredAmount = intOf(params.amount)
+    const data = recordOf(params.price_data)
+    if (data !== undefined && enteredAmount !== undefined)
+      throw invalidRequest("You cannot specify both amount and price_data.", "amount")
+    if (data?.product_data !== undefined)
+      throw invalidRequest("Inline product creation is unsupported.", "price_data[product_data]")
+    if (
+      data !== undefined &&
+      data.unit_amount === undefined &&
+      data.unit_amount_decimal === undefined
+    )
+      throw parameterMissing("price_data[unit_amount]")
+    const inline = data === undefined ? undefined : inlinePrice(scope, data)
+    if (inline !== undefined && inline.currency !== invoice.currency)
+      throw invalidRequest("The price must use the invoice currency.", "price_data[currency]")
+    const existingPrice =
+      current.price === null ? undefined : scope.account.prices.get(current.price)
+    const existingUnit =
+      item?.unit_amount ?? (existingPrice && Number(existingPrice.unit_amount_decimal))
+    const amount =
+      enteredAmount ??
+      (inline !== undefined
+        ? priceAmount(inline, quantity ?? 1)
+        : params.quantity === undefined
+          ? current.amount
+          : Math.round(
+              (existingUnit ?? current.amount / (current.quantity || 1)) * (quantity ?? 1),
+            ))
+    if (current.proration && params.discountable === true)
+      throw invalidRequest("Proration line items cannot be discountable.", "discountable")
+    const discountable =
+      typeof params.discountable === "boolean"
+        ? params.discountable
+        : current.proration || (current.amount >= 0 && amount < 0)
+          ? false
+          : (current.discountable ?? true)
+    const dataPeriod = recordOf(params.period)
+    const start = intOf(dataPeriod?.start) ?? current.period.start
+    const end = intOf(dataPeriod?.end) ?? current.period.end
+    if (end < start)
+      throw invalidRequest("The period end must be at or after its start.", "period[end]")
+    const line: InvoiceLineRecord = {
+      ...current,
+      amount,
+      subtotal: amount,
+      description: optionalString(params, "description", current.description),
+      metadata: mergeRecordMetadata(
+        current.type === "subscription" && params.metadata !== undefined ? {} : current.metadata,
+        params.metadata,
+      ),
+      discountable,
+      period: { start, end },
+      price: inline?.id ?? current.price,
+      quantity,
+    }
+    const lines = [...invoice.lines]
+    lines[index] = line
+    if (inline !== undefined) scope.account.prices.insert(inline.id, inline)
+    const next = recomputeInvoice(scope, { ...invoice, lines })
+    if (item !== undefined)
+      scope.account.invoiceItems.update(item.id, {
+        ...item,
+        amount,
+        description: line.description,
+        metadata: line.metadata,
+        discountable,
+        period: line.period,
+        price: line.price,
+        quantity: quantity ?? item.quantity,
+        unit_amount:
+          inline !== undefined
+            ? Number(inline.unit_amount_decimal)
+            : enteredAmount !== undefined
+              ? enteredAmount / (quantity || 1)
+              : (existingUnit ?? null),
+      })
+    scope.account.invoices.update(invoice.id, next)
+    return jsonResponse(200, renderInvoiceLine(next, next.lines[index] ?? line, scope.account))
   },
 
   DeleteInvoiceitemsInvoiceitem: async (context) => {

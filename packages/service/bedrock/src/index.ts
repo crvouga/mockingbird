@@ -109,6 +109,16 @@ const FAULT_ERRORS: Record<string, [number, string, string]> = {
     "ModelTimeoutException",
     "Model has timed out in processing the request. Try your request again.",
   ],
+  model_error: [
+    424,
+    "ModelErrorException",
+    "The request failed due to an error while processing the model.",
+  ],
+  model_not_ready: [
+    429,
+    "ModelNotReadyException",
+    "The model specified in the request is not ready to serve inference requests.",
+  ],
   service_unavailable: [
     503,
     "ServiceUnavailableException",
@@ -126,24 +136,32 @@ const FAULT_ERRORS: Record<string, [number, string, string]> = {
   ],
 }
 
-/** A Bedrock error response: status, `x-amzn-ErrorType`, `{message}`. */
+/** A Bedrock error response with an optional model failure status and resource. */
 export const bedrockError = (
   status: number,
   type: string,
   message: string,
   requestId?: string,
-): Response =>
-  new Response(JSON.stringify({ message }), {
+  details?: { originalStatusCode: number; resourceName: string },
+): Response => {
+  const errorType =
+    type === "ModelErrorException" || type === "ModelNotReadyException"
+      ? type
+      : `${type}${ERROR_TYPE_SUFFIX}`
+  return new Response(JSON.stringify({ message, ...details }), {
     status,
     headers: {
       "content-type": "application/json",
-      "x-amzn-errortype": `${type}${ERROR_TYPE_SUFFIX}`,
+      "x-amzn-errortype": errorType,
       ...(requestId ? { "x-amzn-requestid": requestId } : {}),
     },
   })
+}
 
 /** The fault a runtime preset switched on for this request (`effect: "bedrock_fault"`). */
 const presetFault = (request: Request): TurnFault | undefined => {
+  const modelError = faultEffect(request, "bedrock_model_error")
+  if (modelError) return { ...modelError, type: "model_error" }
   const params = faultEffect(request, "bedrock_fault")
   return params && typeof params.type === "string" ? (params as TurnFault) : undefined
 }
@@ -427,6 +445,7 @@ export class BedrockAPI implements FetchAPI {
     requestId: string,
     signal: AbortSignal,
     streaming: boolean,
+    resourceName: string,
   ): Promise<Response | undefined> {
     if (!fault) return undefined
     if (fault.type === "latency") {
@@ -434,7 +453,21 @@ export class BedrockAPI implements FetchAPI {
       return undefined
     }
     const known = FAULT_ERRORS[fault.type]
-    if (known) return bedrockError(known[0], known[1], fault.message ?? known[2], requestId)
+    if (known) {
+      const details =
+        fault.type === "model_error"
+          ? {
+              originalStatusCode:
+                typeof fault.originalStatusCode === "number" &&
+                Number.isInteger(fault.originalStatusCode)
+                  ? fault.originalStatusCode
+                  : 500,
+              resourceName:
+                typeof fault.resourceName === "string" ? fault.resourceName : resourceName,
+            }
+          : undefined
+      return bedrockError(known[0], known[1], fault.message ?? known[2], requestId, details)
+    }
     if (!streaming && (fault.type === "mid_stream_exception" || fault.type === "truncated_frame")) {
       const [status, type, message] = FAULT_ERRORS.internal_server as [number, string, string]
       return bedrockError(status, type, fault.message ?? message, requestId)
@@ -494,7 +527,13 @@ export class BedrockAPI implements FetchAPI {
     let plan = await this.resolve(call, this.planContext(body, maxTokens))
     const fault = presetFault(context.request) ?? plan.fault
     if (fault?.type === "max_tokens") plan = truncatePlan(plan)
-    const failed = await this.preStream(fault, requestId, context.request.signal, streaming)
+    const failed = await this.preStream(
+      fault,
+      requestId,
+      context.request.signal,
+      streaming,
+      modelId,
+    )
     if (failed) return this.notes(failed, call, plan)
     if (!streaming) {
       return this.notes(
@@ -546,7 +585,7 @@ export class BedrockAPI implements FetchAPI {
     let plan = await this.resolve(call, this.planContext(body, maxTokens))
     const fault = presetFault(context.request) ?? plan.fault
     if (fault?.type === "max_tokens") plan = truncatePlan(plan)
-    const failed = await this.preStream(fault, requestId, context.request.signal, false)
+    const failed = await this.preStream(fault, requestId, context.request.signal, false, modelId)
     if (failed) return this.notes(failed, call, plan)
     return this.notes(
       jsonRes(200, anthropicBody(plan, modelId, `msg_bdrk_${this.state.ids.next("", 24)}`), {
@@ -588,7 +627,7 @@ export class BedrockAPI implements FetchAPI {
     this.state.nextCallIndex()
     this.state.record("InvokeModel", undefined, "titan")
     const fault = presetFault(context.request)
-    const failed = await this.preStream(fault, requestId, context.request.signal, false)
+    const failed = await this.preStream(fault, requestId, context.request.signal, false, modelId)
     const inputTextTokenCount = Math.max(1, Math.ceil(inputText.length / 4))
     const notes = (response: Response) =>
       annotateResponse(response, {
@@ -640,7 +679,7 @@ export class BedrockAPI implements FetchAPI {
     )
     const fault = presetFault(context.request) ?? plan.fault
     if (fault?.type === "max_tokens") plan = truncatePlan(plan)
-    const failed = await this.preStream(fault, requestId, context.request.signal, true)
+    const failed = await this.preStream(fault, requestId, context.request.signal, true, harnessArn)
     if (failed) return this.notes(failed, call, plan)
     const stream = paced(harnessSteps(plan, 0), {
       sleep: this.sleep,
@@ -694,7 +733,7 @@ export class BedrockAPI implements FetchAPI {
     }
     const fault = presetFault(request)
     if (fault && FAULT_ERRORS[fault.type]) {
-      const failed = await this.preStream(fault, requestId, request.signal, true)
+      const failed = await this.preStream(fault, requestId, request.signal, true, modelId)
       if (failed) return annotateResponse(failed, { ids: { modelId } })
     }
     const settings = this.state.current()

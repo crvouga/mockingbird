@@ -2,8 +2,8 @@
 
 Generated from `openapi.yaml`; do not edit by hand.
 
-- operations in spec: **140**
-- supported by the emulator: **130**
+- operations in spec: **141**
+- supported by the emulator: **131**
 - parity enabled: **120**
 
 | operationId | route | emulator | parity | notes |
@@ -75,6 +75,7 @@ Generated from `openapi.yaml`; do not edit by hand.
 | `DeleteInvoicesInvoice` | `DELETE /v1/invoices/{invoice}` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `PostInvoicesInvoiceFinalize` | `POST /v1/invoices/{invoice}/finalize` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `GetInvoicesInvoiceLines` | `GET /v1/invoices/{invoice}/lines` | ✅ supported | ✅ |  |
+| `PostInvoicesInvoiceLinesLineItemId` | `POST /v1/invoices/{invoice}/lines/{line_item_id}` | ✅ supported | ❌ disabled | Draft invoice line edits are covered by acceptance tests and vendor documentation. |
 | `PostInvoicesInvoiceMarkUncollectible` | `POST /v1/invoices/{invoice}/mark_uncollectible` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `PostInvoicesInvoicePay` | `POST /v1/invoices/{invoice}/pay` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `PostInvoicesInvoiceVoid` | `POST /v1/invoices/{invoice}/void` | ✅ supported | ⚠️ unsafe (opt-in) |  |

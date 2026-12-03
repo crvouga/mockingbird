@@ -242,6 +242,7 @@ paths:
       operationId: GetCheckoutSession
       x-mockingbird:
         supported: true
+        reason: Expanded PaymentIntent decline details are a best guess, not oracle-verified (see README).
         parity:
           enabled: true
           safe: true
@@ -457,6 +458,7 @@ paths:
       security: []
       x-mockingbird:
         supported: true
+        reason: Payment declines emit a signed PaymentIntent failure event. Best guess, not oracle-verified (see README).
         parity:
           enabled: false
           safe: false
@@ -539,6 +541,34 @@ paths:
             text/html:
               schema:
                 type: string
+webhooks:
+  payment_intent.payment_failed:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event]
+              properties:
+                event:
+                  type: object
+                  required: [event_id, event_type, object]
+                  properties:
+                    event_id:
+                      type: string
+                    event_type:
+                      const: payment_intent.payment_failed
+                    object:
+                      type: object
+                      required: [payment_intent]
+                      properties:
+                        payment_intent:
+                          $ref: "#/components/schemas/PaymentIntent"
+      responses:
+        "200":
+          description: Webhook accepted
 components:
   securitySchemes:
     bearerAuth:
@@ -880,6 +910,21 @@ components:
           type: ["string", "null"]
           x-mockingbird-volatile:
             kind: id
+        metadata:
+          type: ["object", "null"]
+          additionalProperties:
+            type: string
+        payment_card_type:
+          type: ["string", "null"]
+          enum: [primary, secondary, null]
+        invoice:
+          type: ["string", "null"]
+        latest_charge:
+          type: ["string", "null"]
+        last_payment_error:
+          anyOf:
+            - $ref: "#/components/schemas/LastPaymentError"
+            - type: "null"
         status:
           type: string
           enum:
@@ -892,6 +937,23 @@ components:
           type: string
           x-mockingbird-volatile:
             kind: timestamp
+    LastPaymentError:
+      type: object
+      required: [type, code, decline_code, message, payment_method]
+      properties:
+        type:
+          type: string
+          const: card_error
+        code:
+          type: string
+        decline_code:
+          type: string
+        message:
+          type: string
+        payment_method:
+          type: string
+          x-mockingbird-volatile:
+            kind: id
     SetupIntent:
       type: object
       required: [setup_intent_id, status]

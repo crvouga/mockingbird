@@ -324,6 +324,11 @@ export const parity = async (options: ParityOptions): Promise<ParityReport> => {
 
     walks++
     operations += context.history.length
+    if (walkError instanceof ParityError) {
+      const { operationId } = walkError.details
+      operations++
+      exercised[operationId] = (exercised[operationId] ?? 0) + 1
+    }
     for (const entry of context.history) {
       const operationId = entry.split(" ")[0] ?? entry
       exercised[operationId] = (exercised[operationId] ?? 0) + 1
@@ -408,6 +413,15 @@ export const parity = async (options: ParityOptions): Promise<ParityReport> => {
     }
   })
 
+  const snapshot = (): ParityReport => ({
+    provider: options.provider,
+    seed,
+    walks,
+    operations,
+    exercised,
+    planned: plans.map((plan) => plan.operation.operationId),
+  })
+
   try {
     await fc.assert(property, {
       seed,
@@ -423,6 +437,7 @@ export const parity = async (options: ParityOptions): Promise<ParityReport> => {
     const cause =
       error instanceof Error && error.cause instanceof ParityError ? error.cause : lastWalkFailure
     if (cause) {
+      cause.report = snapshot()
       // Surface the minimal reproduction: fast-check's shrunk counterexample plus the divergence.
       cause.message = `${header}\n${minimalCounterexample(error instanceof Error ? error.message : String(error))}\n\n${cause.message}`
       throw cause
@@ -439,14 +454,7 @@ export const parity = async (options: ParityOptions): Promise<ParityReport> => {
     throw error
   }
 
-  const report: ParityReport = {
-    provider: options.provider,
-    seed,
-    walks,
-    operations,
-    exercised,
-    planned: plans.map((plan) => plan.operation.operationId),
-  }
+  const report = snapshot()
   log("")
   log(formatReport(report))
   return report
