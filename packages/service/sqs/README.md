@@ -46,6 +46,18 @@ await server.close()
 
 Supported operations are CreateQueue, ListQueues, GetQueueUrl, DeleteQueue, SetQueueAttributes, GetQueueAttributes, TagQueue, UntagQueue, ListQueueTags, ListDeadLetterSourceQueues, SendMessage, SendMessageBatch, ReceiveMessage, DeleteMessage, DeleteMessageBatch, ChangeMessageVisibility, ChangeMessageVisibilityBatch, and PurgeQueue. Receive honors maximum messages, visibility timeout, wait time, system attribute selection, and message attribute selection. The injected shared clock controls visibility expiry and redrive without sleeps.
 
+`SendMessageBatch` rejects a request above 1 MiB (1,048,576 bytes) with HTTP 400
+and `AWS.SimpleQueueService.BatchRequestTooLong` in JSON and query XML, before
+enqueueing any entries. The total adds each message body's UTF-8 byte length
+and the bytes of its message attribute names, data types and values. Binary
+values count after base64 decoding. The queue's `MaximumMessageSize` still
+applies to each entry. A lower value leaves the batch cap at 1 MiB. This is a
+**best guess, not oracle-verified**, based on the AWS API reference, message
+attribute documentation and the AWS SDK's exception model.
+[SendMessageBatch](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_SendMessageBatch.html)
+[Message metadata](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-message-metadata.html)
+
+
 Batches answer per entry: `DeleteMessageBatch` and `ChangeMessageVisibilityBatch` list each entry in `Successful` or `Failed` (a handle the queue never issued fails as `ReceiptHandleIsInvalid` and the rest still succeed). Deleting with a superseded handle, one from an earlier receive of a message received again since, succeeds without deleting the message, as AWS documents. `ListQueues` filters by `QueueNamePrefix` and pages with `MaxResults` and `NextToken`. `DeleteQueue` drops the queue and its messages. `SetQueueAttributes` validates and replaces the given attributes, and later receives use them.
 
 ### Long polling

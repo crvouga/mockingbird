@@ -50,6 +50,81 @@ servers:
   - url: https://api.sandbox.us.junction.com
 security:
   - apiKeyAuth: []
+# Runtime admin controls are separate from the vendor-facing paths below.
+x-mockingbird-admin:
+  /__admin/faults:
+    post:
+      description: Arm a namespace-local delivery fault. The shared preset response lists HTTP rules, so webhook-only presets return an empty rules array.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [preset]
+              properties:
+                preset:
+                  enum: [webhook_duplicate, webhook_reorder, webhook_drop]
+                count:
+                  type: integer
+                  minimum: 1
+                  default: 1
+      responses:
+        "201":
+          description: Armed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, namespace, preset, rules]
+                properties:
+                  id:
+                    type: string
+                    description: The delivery preset name.
+                  namespace:
+                    type: string
+                  preset:
+                    type: string
+                  rules:
+                    type: array
+                    maxItems: 0
+  /__admin/phlebotomy-slots/pin:
+    post:
+      description: Add a 45-minute booking slot to the namespace using the specified order's current phlebotomy booking context.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [order_id, start]
+              properties:
+                order_id:
+                  type: string
+                start:
+                  type: string
+                  format: date-time
+      responses:
+        "201":
+          description: Pinned and ready to book or reschedule
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [booking_key, start, end]
+                properties:
+                  booking_key:
+                    type: string
+                  start:
+                    type: string
+                    format: date-time
+                  end:
+                    type: string
+                    format: date-time
+        "400":
+          description: Invalid order_id or start
+        "404":
+          description: No phlebotomy booking context for the order in this namespace
 paths:
   /v2/user:
     post:
@@ -915,7 +990,8 @@ paths:
           safe: true
           reason: >-
             availability slots are provider-side data whose values shift between sandbox calls;
-            covered by the emulator-internal scheduling property suite instead
+            covered by the emulator-internal scheduling property suite instead. For #935,
+            the emulator also lists unused pinned slots for matching addresses inside the requested window.
       parameters:
         - name: start_date
           in: query

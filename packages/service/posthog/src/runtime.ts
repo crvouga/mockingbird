@@ -13,9 +13,9 @@ import {
 import type { SqliteClient } from "@crvouga/mockingbird-sqlite"
 import { requestToken } from "./body.js"
 import { ACME_FLAG_STATE } from "./flag-state-fixture.js"
-import { adminView, type FlagSpec, parseFlagSpec } from "./flags.js"
+import { adminView, type FlagSpec, flagDetail, parseFlagSpec } from "./flags.js"
 import { document } from "./generated/openapi.js"
-import { type FlagStateFile, specsFromState } from "./import.js"
+import { exportFlags, parseFlagImport } from "./import.js"
 import { POSTHOG_NAMESPACE, PostHogAPI } from "./index.js"
 import type { QueryResult, Settings } from "./state.js"
 
@@ -90,6 +90,8 @@ export type PostHogRuntimeOptions = {
   /** Flags every namespace starts with (and returns to on reset). */
   flags?: Record<string, FlagSpec>
   settings?: Partial<Settings>
+  /** Resolve named snapshots for the admin import route on a trusted host. */
+  readFlagSnapshot?: (name: string) => unknown
 }
 
 export type PostHogRuntime = ServiceRuntime<PostHogAPI>
@@ -103,14 +105,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 /** `{flags: {key: spec}}`, `{key: spec}`, or `[{key, …spec}]`; a string is the error. */
 const parseBulk = (body: unknown): Record<string, FlagSpec> | string => {
-  const source = isRecord(body) && isRecord(body.flags) ? body.flags : body
+  const wrapped = isRecord(body) && isRecord(body.flags)
+  const source = wrapped ? body.flags : body
   const entries: [string, unknown][] = Array.isArray(source)
     ? source.map((each) => [isRecord(each) ? String(each.key ?? "") : "", each])
     : isRecord(source)
-      ? Object.entries(source).filter(([key]) => key !== "replace")
+      ? Object.entries(source).filter(([key]) => wrapped || key !== "replace")
       : []
   if (!Array.isArray(source) && !isRecord(source)) return "expected {flags: {<key>: spec}}"
-  const specs: Record<string, FlagSpec> = {}
+  const specs: Record<string, FlagSpec> = Object.create(null)
   for (const [key, value] of entries) {
     if (!key) return "every flag needs a key"
     const spec = parseFlagSpec(value)
@@ -136,22 +139,47 @@ const parseQueryResults = (value: unknown): QueryResult[] | string => {
   return out
 }
 
-const adminRoutes = (runtime: ServiceRuntime<PostHogAPI>): AdminRoutes => {
+const adminRoutes = (
+  runtime: ServiceRuntime<PostHogAPI>,
+  readFlagSnapshot?: PostHogRuntimeOptions["readFlagSnapshot"],
+): AdminRoutes => {
   const api = (namespace: string) => runtime.instance(namespace)
   return {
     "GET /flags": ({ namespace }) => json(200, { flags: api(namespace).flagList() }),
     "GET /flags/evaluate": ({ url, namespace }) => {
       const distinctId = url.searchParams.get("distinct_id")
       if (!distinctId) return adminError(400, "distinct_id is required")
+      const properties = Object.create(null) as Record<string, unknown>
+      const rawProperties = url.searchParams.get("person_properties")
+      if (rawProperties !== null) {
+        try {
+          const parsed: unknown = JSON.parse(rawProperties)
+          if (!isRecord(parsed)) return adminError(400, "person_properties must be a JSON object")
+          Object.assign(properties, parsed)
+        } catch {
+          return adminError(400, "person_properties must be a JSON object")
+        }
+      }
+      for (const [key, value] of url.searchParams) {
+        if (key.startsWith("prop.")) properties[key.slice(5)] = value
+      }
       const email = url.searchParams.get("email")
-      const evaluations = api(namespace).evaluate({
+      if (email !== null) properties.email = email
+      const instance = api(namespace)
+      const evaluations = instance.evaluate({
         distinct_id: distinctId,
-        ...(email ? { person_properties: { email } } : {}),
+        person_properties: properties,
       })
+      const includeReason = instance.state.current().flagEvaluationReasons
+      const detailed = url.searchParams.get("v") === "2"
       return json(200, {
-        flags: Object.fromEntries(evaluations.map((e) => [e.key, e.value])),
+        flags: Object.fromEntries(
+          evaluations.map((e) => [e.key, detailed ? flagDetail(e, includeReason) : e.value]),
+        ),
       })
     },
+    "GET /flags/export": ({ namespace }) =>
+      json(200, exportFlags(api(namespace).state.listFlags())),
     "GET /flags/:key": ({ params, namespace }) => {
       const flag = api(namespace).state.flags.get(params.key as string)
       return flag ? json(200, adminView(flag)) : adminError(404, `no flag ${params.key}`)
@@ -176,29 +204,41 @@ const adminRoutes = (runtime: ServiceRuntime<PostHogAPI>): AdminRoutes => {
       return json(200, { flags: api(namespace).flagList() })
     },
     "POST /flags/import": ({ body, namespace }) => {
-      const input = isRecord(body) ? body : {}
-      const env = input.env ?? "dev"
-      if (env !== "dev" && env !== "prod") return adminError(400, 'env must be "dev" or "prod"')
-      const from = input.from ?? "state.json"
-      let file: FlagStateFile
-      if (isRecord(input.state) && Array.isArray(input.state.flags)) {
-        file = input.state as unknown as FlagStateFile
-      } else if (from === "state.json") {
-        file = ACME_FLAG_STATE
-      } else {
-        return adminError(400, 'from must be "state.json" (the bundled copy) or pass "state"')
+      const invalid = (detail: string, attr: string) =>
+        json(400, { type: "validation_error", code: "invalid_input", detail, attr })
+      if (!isRecord(body)) return invalid("expected a JSON object", "body")
+      const env = body.env ?? "dev"
+      if (env !== "dev" && env !== "prod") return invalid('env must be "dev" or "prod"', "env")
+      if (body.project !== undefined && typeof body.project !== "string")
+        return invalid("project must be a string", "project")
+      if (body.replace !== undefined && typeof body.replace !== "boolean")
+        return invalid("replace must be boolean", "replace")
+      let snapshot: unknown = body.state
+      if (!Object.hasOwn(body, "state")) {
+        const from = body.from ?? "state.json"
+        if (typeof from !== "string") return invalid("from must be a string", "from")
+        if (from === "state.json") snapshot = ACME_FLAG_STATE
+        else if (readFlagSnapshot) {
+          try {
+            snapshot = readFlagSnapshot(from)
+          } catch {
+            return invalid("could not read flag snapshot", "from")
+          }
+        } else {
+          return invalid('pass an inline state or use the bundled "state.json"', "from")
+        }
       }
-      const project = typeof input.project === "string" ? input.project : undefined
-      const specs = specsFromState(file, { env, ...(project ? { project } : {}) })
-      const state = api(namespace).state
-      if (input.replace === true) {
-        for (const flag of state.listFlags()) state.flags.delete(flag.key)
-      }
-      for (const [key, spec] of Object.entries(specs)) state.putFlag(key, spec)
-      return json(200, {
-        imported: Object.keys(specs).length,
+      const report = parseFlagImport(snapshot, {
         env,
-        project: project ?? "member-app",
+        ...(typeof body.project === "string" ? { project: body.project } : {}),
+      })
+      if ("detail" in report) return invalid(report.detail, report.attr)
+      const replaced = api(namespace).state.importFlags(report.specs, body.replace === true)
+      return json(200, {
+        imported: Object.keys(report.specs).length,
+        replaced,
+        unmodelled: report.unmodelled,
+        ...(report.legacy ? { env, project: report.legacy.project ?? "member-app" } : {}),
       })
     },
     "POST /flags/bump": ({ namespace }) => {
@@ -232,6 +272,11 @@ const adminRoutes = (runtime: ServiceRuntime<PostHogAPI>): AdminRoutes => {
         if (typeof body.sessionRecording !== "boolean")
           return adminError(400, "sessionRecording: boolean")
         patch.sessionRecording = body.sessionRecording
+      }
+      if (body.flagEvaluationReasons !== undefined) {
+        if (typeof body.flagEvaluationReasons !== "boolean")
+          return adminError(400, "flagEvaluationReasons: boolean")
+        patch.flagEvaluationReasons = body.flagEvaluationReasons
       }
       if (body.queryResults !== undefined) {
         const parsed = parseQueryResults(body.queryResults)
@@ -275,7 +320,7 @@ export const createRuntime = (options: PostHogRuntimeOptions = {}): PostHogRunti
         ...(options.settings ? { settings: options.settings } : {}),
       }),
     describe: () => ({ flagsImportedFrom: ACME_FLAG_STATE.generatedAt ?? null }),
-    admin: adminRoutes,
+    admin: (runtime) => adminRoutes(runtime, options.readFlagSnapshot),
   })
   const inner = runtime.fetch
   // The credential hook is synchronous and PostHog carries its token in the body, so peek at

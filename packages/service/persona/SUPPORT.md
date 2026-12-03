@@ -9,7 +9,7 @@ Generated from `openapi.yaml`; do not edit by hand.
 | operationId | route | emulator | parity | notes |
 | --- | --- | --- | --- | --- |
 | `ListInquiries` | `GET /inquiries` | ✅ supported | ✅ |  |
-| `CreateInquiry` | `POST /inquiries` | ✅ supported | ⚠️ unsafe (opt-in) |  |
+| `CreateInquiry` | `POST /inquiries` | ✅ supported | ⚠️ unsafe (opt-in) | Emits inquiry.created with documented webhook signing, secret rotation and retry behavior. See README.md for controls and evidence. |
 | `GetInquiry` | `GET /inquiries/{inquiryId}` | ✅ supported | ✅ |  |
 | `HostedFlow` | `GET /verify` | ✅ supported | ❌ disabled | A browser page that mutates state; exercised by the acceptance tests. |
 | `HostedFlowComplete` | `GET /verify/complete` | ✅ supported | ❌ disabled | A browser redirect that mutates state; exercised by the acceptance tests. |

@@ -920,6 +920,15 @@ export const CATALOG: readonly CatalogEntry[] = [
     "docs": "https://shopify.dev/docs/api/admin-graphql"
   },
   {
+    "target": "sinch",
+    "package": "@crvouga/mockingbird-service-sinch",
+    "displayName": "Sinch",
+    "category": "communication",
+    "description": "Stateful Sinch emulator for signed SMS Verification, OAuth client credentials and Number Lookup v2.",
+    "website": "https://sinch.com",
+    "docs": "https://developers.sinch.com/docs/verification/"
+  },
+  {
     "target": "slack",
     "package": "@crvouga/mockingbird-service-slack",
     "displayName": "Slack",

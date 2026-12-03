@@ -12,6 +12,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, resolve } from "node:path"
 import { stringify } from "yaml"
+import { currenciesWithMinimumCharge } from "../src/minimum-charge.js"
 
 const UPSTREAM = {
   repository: "stripe/openapi",
@@ -649,7 +650,7 @@ const BODY_SHAPES: Record<string, Shape> = {
   PostPaymentMethodsPaymentMethodDetach: {},
   PostPaymentIntents: {
     amount: { type: "integer", minimum: 1 },
-    currency: CURRENCY,
+    currency: { type: "string", enum: currenciesWithMinimumCharge },
     customer: ref("customer", MISSING.customer),
     payment_method: { type: "string" },
     description: { type: "string", maxLength: 1000 },
@@ -672,7 +673,7 @@ const BODY_SHAPES: Record<string, Shape> = {
     on_behalf_of: unsupported("Connect is not modelled"),
     payment_details: unsupported("payment details are not modelled"),
     payment_method_data: unsupported("raw payment method data is not modelled"),
-    payment_method_options: unsupported("payment method options are not modelled"),
+    payment_method_options: unsupported("only card.request_three_d_secure is modelled"),
     radar_options: unsupported("Radar is not modelled"),
     receipt_email: { type: "string", maxLength: 5000 },
     shipping: unsupported("shipping details are not modelled"),
@@ -691,7 +692,7 @@ const BODY_SHAPES: Record<string, Shape> = {
     receipt_email: { type: "string", maxLength: 5000 },
     setup_future_usage: { type: "string", enum: ["on_session", "off_session"] },
     payment_method_data: unsupported("raw payment method data is not modelled"),
-    payment_method_options: unsupported("payment method options are not modelled"),
+    payment_method_options: unsupported("only card.request_three_d_secure is modelled"),
     statement_descriptor: unsupported("statement descriptors are not modelled"),
     statement_descriptor_suffix: unsupported("statement descriptors are not modelled"),
     transfer_data: unsupported("Connect is not modelled"),
@@ -706,7 +707,7 @@ const BODY_SHAPES: Record<string, Shape> = {
     mandate: unsupported("mandates are not modelled"),
     mandate_data: unsupported("mandates are not modelled"),
     payment_method_data: unsupported("raw payment method data is not modelled"),
-    payment_method_options: unsupported("payment method options are not modelled"),
+    payment_method_options: unsupported("only card.request_three_d_secure is modelled"),
     payment_method_types: unsupported("the payment method type list is fixed at creation"),
     radar_options: unsupported("Radar is not modelled"),
     shipping: unsupported("shipping details are not modelled"),
@@ -737,7 +738,7 @@ const BODY_SHAPES: Record<string, Shape> = {
     mandate_data: unsupported("mandates are not modelled"),
     on_behalf_of: unsupported("Connect is not modelled"),
     payment_method_data: unsupported("raw payment method data is not modelled"),
-    payment_method_options: unsupported("payment method options are not modelled"),
+    payment_method_options: unsupported("only card.request_three_d_secure is modelled"),
     payment_method_types: unsupported("the payment method type list is explicit"),
   },
   PostSetupIntentsIntent: {
@@ -748,7 +749,7 @@ const BODY_SHAPES: Record<string, Shape> = {
     attach_to_self: unsupported("Connect is not modelled"),
     flow_directions: unsupported("Connect is not modelled"),
     payment_method_data: unsupported("raw payment method data is not modelled"),
-    payment_method_options: unsupported("payment method options are not modelled"),
+    payment_method_options: unsupported("only card.request_three_d_secure is modelled"),
   },
   PostSetupIntentsIntentConfirm: {
     payment_method: { type: "string" },
@@ -756,7 +757,7 @@ const BODY_SHAPES: Record<string, Shape> = {
     client_secret: unsupported("the emulator does not verify client secrets"),
     mandate_data: unsupported("mandates are not modelled"),
     payment_method_data: unsupported("raw payment method data is not modelled"),
-    payment_method_options: unsupported("payment method options are not modelled"),
+    payment_method_options: unsupported("only card.request_three_d_secure is modelled"),
     use_stripe_sdk: unsupported("Stripe.js handshakes are not modelled"),
   },
   PostSetupIntentsIntentCancel: {
@@ -873,6 +874,14 @@ const BODY_SHAPES: Record<string, Shape> = {
     transfer_data: unsupported("Connect is not modelled"),
   },
   DeleteInvoicesInvoice: {},
+  PostInvoicesInvoiceLinesLineItemId: {
+    quantity: { type: "integer", minimum: 1 },
+    discounts: unsupported("line discounts are not modelled"),
+    pricing: unsupported("changing an existing Price by ID is not modelled"),
+    quantity_decimal: unsupported("decimal line quantities are not modelled"),
+    tax_amounts: unsupported("line tax amounts are not modelled"),
+    tax_rates: unsupported("line tax rates are not modelled"),
+  },
   PostInvoicesInvoiceFinalize: {
     auto_advance: { type: "boolean" },
     expand: unsupported("the emulator never expands this operation's response"),
@@ -1372,6 +1381,7 @@ const PATH_REFS: Record<string, Json> = {
   dispute: ref("dispute", MISSING.dispute),
   invoice: ref("invoice", MISSING.invoice),
   invoiceitem: ref("invoiceitem", MISSING.invoiceitem),
+  line_item_id: ref("invoice_item", "il_mockingbird_missing"),
   invoice_payment: ref("invoice_payment", MISSING.invoice_payment),
   subscription_exposed_id: ref("subscription", MISSING.subscription),
   schedule: ref("schedule", MISSING.schedule),
@@ -1528,6 +1538,11 @@ const OPERATIONS: Record<string, OperationConfig> = {
   GetInvoicesInvoice: { safe: true },
   PostInvoicesInvoice: { safe: false },
   DeleteInvoicesInvoice: { safe: false },
+  PostInvoicesInvoiceLinesLineItemId: {
+    safe: false,
+    parity: false,
+    reason: "Draft invoice line edits are covered by acceptance tests and vendor documentation.",
+  },
   PostInvoicesInvoiceFinalize: { safe: false },
   PostInvoicesInvoicePay: { safe: false },
   PostInvoicesInvoiceVoid: { safe: false },

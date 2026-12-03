@@ -139,7 +139,7 @@ The emulator signs inbound webhooks with `X-Twilio-Signature`. The signature is 
 HMAC-SHA1(auth token, public URL + sorted `key+value` params), the same computation as
 `twilio.validateRequest`. It signs against the **public base URL the app is configured with**
 (`--public-base-url`, i.e. `TWILIO_VOICE_WEBHOOK_BASE_URL`), not the localhost address it posts
-to. Twilio does not retry these webhooks, so the emulator sends each one once.
+to. The emulator attempts these webhooks once by default.
 
 | Trigger | Posts to | Payload |
 | --- | --- | --- |
@@ -151,7 +151,7 @@ to. Twilio does not retry these webhooks, so the emulator sends each one once.
 
 Every body field overrides a default. The admin answer lists each delivery with the app's status
 and response body (e.g. `<Response/>`). Event types for `PUT /__admin/webhook-endpoints`
-filters are `sms.inbound` and `voice.{twiml,disclosure,status,recording}`.
+filters are `sms.inbound`, `sms.status` and `voice.{twiml,disclosure,status,recording}`.
 
 ### Admin (beyond the standard contract)
 
@@ -163,8 +163,50 @@ filters are `sms.inbound` and `voice.{twiml,disclosure,status,recording}`.
 | `PUT /__admin/recordings/:RE` | Uploads a recording: a raw WAV body (`content-type: audio/wav`), `{"wavBase64": …}`, or `{channels?, seconds?}` for a synthesised 8 kHz 16-bit tone. |
 | `GET /__admin/outbox?to=&since=&kind=sms\|verify` | Everything "sent": SMS (`{to, from, messagingServiceSid, body, sid}`) and every Verify code delivery (`{code, body: "Your verification code is: …"}`). |
 | `GET /__admin/messages` | Message resources in the namespace. |
+| `GET /__admin/recipients` | Lists the configured recipient rules with their `phoneNumber`. |
+| `GET /__admin/recipients/:e164` | Reads one rule. |
+| `PUT /__admin/recipients/:e164` | Replaces the rule with `{refuse?: {code, status?}, deliver?: {status, errorCode?, afterMs?}}`. |
+| `DELETE /__admin/recipients/:e164` | Removes a rule and clears inbound opt-outs for that recipient in this namespace. |
+| `POST /__admin/messages/:sid/status` | Applies `{status, errorCode?}` and returns the updated Message. |
 
 Fault presets (`POST /__admin/faults {"preset": "<name>", "count"?: n, "latencyMs"?: n}`; list them with `GET /__admin/faults/presets`, and read `hits` / `remaining` from `GET /__admin/faults`). A preset applies to the calling namespace. `verify_5xx` (start and check answer 500 `20500`), `sms_drop_before_accept` (Messages.json drops the socket before a Message exists; still registered as `sms_socket_drop`), `sms_accepted_then_socket_drop` (the Message and outbox entry are stored, then the socket closes before any response bytes), `sms_4xx` (400 `21211`), `sms_429` (429 `20429` with `Retry-After: 1`), `sms_5xx` (500 `20500`, no `Retry-After`), `sms_missing_sid` (201 whose body omits `sid`; the outbox still has the message), `lookup_5xx` (503 `20503`; the EMR fails open), `webhook_duplicate`, `webhook_drop`. A 503 on Messages.json is the same envelope with code `20503` and `Retry-After` (a standard fault, not a separate preset). None of the status faults store a message.
+
+### Scripted outbound SMS
+
+Recipient refusals and delivery transitions are **best guesses, not oracle-verified**. They
+follow the vendor's error dictionary, opt-out guide and callback documentation. See
+[API evidence](API_EVIDENCE.md#recipient-refusals-and-scripted-delivery-949-950).
+
+- Use `{"refuse":{"code":21610}}` for an opted-out recipient. Codes `21211`, `21614` and
+  `21408` are also supported. Refusals are HTTP 400 by default. An explicit `status` may be
+  any 4xx. A refused send creates neither a Message nor an outbox item, and leaves counted
+  faults available for the next matching request. The request journal records the status and
+  `ids.errorCode`.
+- Inbound SMS updates the opt-out for the account, recipient, and inbound `To` or
+  `MessagingServiceSid`. Supply the same `accountSid` and either `to` or
+  `params.MessagingServiceSid` if they differ from the inbound defaults. The Messaging Service
+  takes precedence when both are given. The six whole-message stop keywords are `STOP`,
+  `STOPALL`, `UNSUBSCRIBE`, `CANCEL`, `END`, and `QUIT`. `START`, `UNSTOP` and `YES`
+  lift the block. Keywords are case-insensitive, and inbound webhooks still run.
+- Send normally, then set `sent`, `delivered`, `undelivered` or `failed` with the status
+  control. A pending message can skip directly to a final state. `sent` can move to a
+  final state. A duplicate, backward or post-terminal transition returns 409. The resource
+  exposes the updated status and timestamps and, for `failed` or `undelivered`, an
+  optional error from `30003` through `30008`.
+- A recipient rule such as
+  `{"deliver":{"status":"undelivered","errorCode":30005,"afterMs":2500}}` captures a single
+  transition when `POST /api/2010-04-01/Accounts/{AC}/Messages.json` accepts a message. The delay
+  is measured on the namespace clock. A zero delay (the default) takes effect on the next tick
+  after the create response. Advance a frozen clock with `POST /__admin/clock {"advance":2500}`.
+  Recipient rules, opt-outs and pending transitions participate in namespace resets and snapshots.
+- Each transition publishes an `sms.status` event and sends a form POST to the message's
+  `StatusCallback`, falling back to the Messaging Service's callback when configured. The form
+  includes `MessageSid`, `SmsSid`, `MessageStatus`, `SmsStatus`, `AccountSid`, `From`, `To`,
+  `ApiVersion`, and `ErrorCode` when set. The HMAC signature uses the callback URL and
+  account auth token. With permissive auth the emulator can use the AccountSid's Basic password
+  from the create request in that process. Configure `accounts` for signed callbacks after
+  importing snapshots into a fresh process. Callbacks make one automatic attempt and support
+  the existing webhook journal and explicit replay.
 
 ### Namespaces
 
@@ -175,9 +217,8 @@ can also come from the `x-mockingbird-namespace` header or a `/__admin/ns/<name>
 
 ### Deliberately not modelled
 
-- Delivery: messages stay `queued`/`accepted`, no status callbacks are sent (our consumer sets no
-  `statusCallback`), and no voice calls, conferences or media streams happen.
-- Message collection `DateSent` filters (messages are never sent by the emulator).
+- Live carrier delivery, sender selection, voice calls, conferences and media streams.
+- Message collection `DateSent` filters.
 - WhatsApp beyond the Messages API address form: no sender registration, message
   template or 24-hour session window is enforced, and a `whatsapp:` `From` is stored as sent.
 - Paid Lookup data packages (`Fields=line_type_intelligence`, `caller_name`, …) are always

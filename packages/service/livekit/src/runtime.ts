@@ -107,16 +107,28 @@ const admin = (runtime: ServiceRuntime<LiveKitAPI>): AdminRoutes => ({
         .state.rooms.list({ order: "oldest" })
         .map(({ value }) => value),
     }),
-  "POST /rooms/:room/participants": ({ namespace, params, body }) => {
+  "POST /rooms/:room/participants": async ({ namespace, params, body, url }) => {
     const input = body as {
+      token?: unknown
       identity?: unknown
       name?: unknown
       metadata?: unknown
       attributes?: unknown
       permission?: unknown
     } | null
+    const api = runtime.instance(namespace)
+    const room = params.room as string
+    if (input?.token !== undefined) {
+      const grant =
+        typeof input.token === "string" ? await api.authorizeJoin(input.token, room) : undefined
+      if (!grant) return error(401, "invalid join token")
+      const participant = api.join(room, { ...grant, tokenJoinPath: url.pathname })
+      return participant
+        ? Response.json(participant, { status: 201 })
+        : error(409, "participant already exists or room is full")
+    }
     if (!input || typeof input.identity !== "string") return error(400, "identity is required")
-    const participant = runtime.instance(namespace).join(params.room as string, {
+    const participant = api.join(room, {
       identity: input.identity,
       ...(typeof input.name === "string" ? { name: input.name } : {}),
       ...(typeof input.metadata === "string" ? { metadata: input.metadata } : {}),
@@ -129,7 +141,12 @@ const admin = (runtime: ServiceRuntime<LiveKitAPI>): AdminRoutes => ({
     })
     return participant
       ? Response.json(participant, { status: 201 })
-      : error(409, "participant identity already exists")
+      : error(
+          409,
+          api.getParticipant(room, input.identity)
+            ? "participant identity already exists"
+            : "room is full",
+        )
   },
   "DELETE /rooms/:room/participants/:identity": ({ namespace, params }) =>
     runtime.instance(namespace).remove(params.room as string, params.identity as string)
@@ -211,7 +228,7 @@ export const createRuntime = (options: LiveKitRuntimeOptions = {}): LiveKitRunti
     ...(options.webhooks?.retryDelaysMs ? { retryDelaysMs: options.webhooks.retryDelaysMs } : {}),
     ...(options.webhooks?.fetch ? { fetch: options.webhooks.fetch } : {}),
   })
-  const runtime = serviceRuntime({
+  const runtime: ServiceRuntime<LiveKitAPI> = serviceRuntime({
     name: LIVEKIT_NAMESPACE,
     document,
     presets: LIVEKIT_PRESETS,
@@ -222,12 +239,27 @@ export const createRuntime = (options: LiveKitRuntimeOptions = {}): LiveKitRunti
     ...(options.adminKey !== undefined ? { adminKey: options.adminKey } : {}),
     ...(options.adminControls !== undefined ? { adminControls: options.adminControls } : {}),
     ...(options.onLog ? { onLog: options.onLog } : {}),
-    create: ({ sqlite, namespace, clock }) =>
+    create: ({ sqlite, namespace, publicNamespace, clock }) =>
       new LiveKitAPI({
         sqlite,
         namespace,
         now: clock.now,
         keys,
+        onTokenDispatch: (dispatch, path) => {
+          const entry: RequestLog = {
+            service: LIVEKIT_NAMESPACE,
+            namespace: publicNamespace,
+            method: path === "/rtc" ? "GET" : "POST",
+            path,
+            operationId: "TokenAgentDispatch",
+            status: path === "/rtc" ? 101 : 201,
+            durationMs: 0,
+            unmatched: false,
+            ids: { dispatch: dispatch.id, room: dispatch.room, source: "token" },
+          }
+          runtime.journal.record({ ...entry, at: new Date(clock.now()).toISOString() })
+          options.onLog?.(entry)
+        },
         onEvent: (event) => hub.publish({ namespace, type: event.event, body: event }),
       }),
     admin,

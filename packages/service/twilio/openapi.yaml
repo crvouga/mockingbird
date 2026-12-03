@@ -641,6 +641,7 @@
       "post": {
         "operationId": "CreateMessage",
         "x-mockingbird": {
+          "notes": "Scripted recipient refusals and delivery callbacks are best guesses, not oracle-verified. See API_EVIDENCE.md (#949, #950).",
           "supported": true,
           "parity": {
             "enabled": true,
@@ -686,7 +687,8 @@
                   },
                   "StatusCallback": {
                     "type": "string",
-                    "format": "uri"
+                    "format": "uri",
+                    "description": "HTTP(S) URL for signed callbacks when a scripted Message status transition occurs. Overrides the Messaging Service callback."
                   }
                 }
               }
@@ -705,7 +707,7 @@
             }
           },
           "400": {
-            "description": "Invalid request (21211 bad To, 21602 no Body, 21603 no From, 21604 no To, 21617 too long)",
+            "description": "Invalid request or scripted refusal (21211 bad To, 21408 region permissions, 21602 no Body, 21603 no From, 21604 no To, 21610 opted out, 21614 non-mobile recipient, 21617 too long)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2478,6 +2480,236 @@
         }
       }
     },
+    "/__admin/recipients": {
+      "get": {
+        "operationId": "ListRecipientRules",
+        "summary": "List recipient rules in the current namespace",
+        "security": [],
+        "x-mockingbird": {
+          "supported": true,
+          "parity": {
+            "enabled": false,
+            "safe": false,
+            "reason": "Mockingbird admin control."
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Recipient rules",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "recipients"
+                  ],
+                  "properties": {
+                    "recipients": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RecipientRuleResource"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/__admin/recipients/{e164}": {
+      "parameters": [
+        {
+          "name": "e164",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^\\+[1-9][0-9]{1,14}$"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "GetRecipientRule",
+        "summary": "Read a recipient rule",
+        "security": [],
+        "x-mockingbird": {
+          "supported": true,
+          "parity": {
+            "enabled": false,
+            "safe": false,
+            "reason": "Mockingbird admin control."
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Recipient rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipientRuleResource"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No configured rule"
+          }
+        }
+      },
+      "put": {
+        "operationId": "PutRecipientRule",
+        "summary": "Replace a recipient rule",
+        "security": [],
+        "x-mockingbird": {
+          "supported": true,
+          "parity": {
+            "enabled": false,
+            "safe": false,
+            "reason": "Mockingbird control for scripted refusals and delivery. Best guess from Twilio documentation, not oracle-verified (#949, #950)."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipientRule"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipientRuleResource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid phone number or rule"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "DeleteRecipientRule",
+        "summary": "Remove a recipient rule and clear its opt-outs",
+        "security": [],
+        "x-mockingbird": {
+          "supported": true,
+          "parity": {
+            "enabled": false,
+            "safe": false,
+            "reason": "Mockingbird admin control."
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Whether a rule or opt-out was removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "deleted"
+                  ],
+                  "properties": {
+                    "deleted": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid phone number"
+          }
+        }
+      }
+    },
+    "/__admin/messages/{sid}/status": {
+      "parameters": [
+        {
+          "name": "sid",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "SetMessageStatus",
+        "summary": "Apply a scripted Message transition and publish sms.status",
+        "security": [],
+        "x-mockingbird": {
+          "supported": true,
+          "parity": {
+            "enabled": false,
+            "safe": false,
+            "reason": "Mockingbird control for scripted transitions and callbacks. Best guess from Twilio documentation, not oracle-verified (#950)."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageStatusChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated Message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid status or error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown Message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Invalid transition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/_twilio/simulate/message-status": {
       "post": {
         "operationId": "POST /_twilio/simulate/message-status",
@@ -3052,6 +3284,171 @@
       }
     },
     "schemas": {
+      "MessageStatusChange": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "sent",
+              "delivered",
+              "undelivered",
+              "failed"
+            ]
+          },
+          "errorCode": {
+            "type": "integer",
+            "enum": [
+              30003,
+              30004,
+              30005,
+              30006,
+              30007,
+              30008
+            ],
+            "description": "Optional carrier error for failed or undelivered."
+          }
+        }
+      },
+      "RecipientRule": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "refuse": {
+            "type": "object",
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "integer",
+                "enum": [
+                  21211,
+                  21408,
+                  21610,
+                  21614
+                ]
+              },
+              "status": {
+                "type": "integer",
+                "minimum": 400,
+                "maximum": 499,
+                "default": 400
+              }
+            }
+          },
+          "deliver": {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "sent",
+                  "delivered",
+                  "undelivered",
+                  "failed"
+                ]
+              },
+              "errorCode": {
+                "type": "integer",
+                "enum": [
+                  30003,
+                  30004,
+                  30005,
+                  30006,
+                  30007,
+                  30008
+                ],
+                "description": "Optional carrier error for failed or undelivered."
+              },
+              "afterMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8000000000000000,
+                "default": 0,
+                "description": "Delay on the namespace clock."
+              }
+            }
+          }
+        }
+      },
+      "RecipientRuleResource": {
+        "type": "object",
+        "required": [
+          "phoneNumber"
+        ],
+        "properties": {
+          "phoneNumber": {
+            "type": "string",
+            "pattern": "^\\+[1-9][0-9]{1,14}$"
+          },
+          "refuse": {
+            "type": "object",
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "integer",
+                "enum": [
+                  21211,
+                  21408,
+                  21610,
+                  21614
+                ]
+              },
+              "status": {
+                "type": "integer",
+                "minimum": 400,
+                "maximum": 499,
+                "default": 400
+              }
+            }
+          },
+          "deliver": {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "sent",
+                  "delivered",
+                  "undelivered",
+                  "failed"
+                ]
+              },
+              "errorCode": {
+                "type": "integer",
+                "enum": [
+                  30003,
+                  30004,
+                  30005,
+                  30006,
+                  30007,
+                  30008
+                ],
+                "description": "Optional carrier error for failed or undelivered."
+              },
+              "afterMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8000000000000000,
+                "default": 0,
+                "description": "Delay on the namespace clock."
+              }
+            }
+          }
+        }
+      },
       "Error": {
         "type": "object",
         "required": [

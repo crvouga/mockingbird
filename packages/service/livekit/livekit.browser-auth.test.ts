@@ -26,6 +26,10 @@ test("browser signaling refuses invalid signatures, expiry, room scope and missi
     await jwt(secret, { ...claims, exp: now / 1000 }),
     await jwt(secret, { ...claims, video: { room: "allowed" } }),
     `${valid}.suffix`,
+    await jwt(secret, { ...claims, roomConfig: "malformed" }),
+    await jwt(secret, { ...claims, roomConfig: { agents: null } }),
+    await jwt(secret, { ...claims, roomConfig: { agents: {} } }),
+    await jwt(secret, { ...claims, roomConfig: { agents: [{ agentName: 123 }] } }),
   ]
   for (const token of tokens) {
     let refused = false

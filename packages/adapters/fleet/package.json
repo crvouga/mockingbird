@@ -73,6 +73,8 @@
     "@crvouga/mockingbird-service-sqlite": "workspace:*",
     "@crvouga/mockingbird-service": "workspace:*",
     "@crvouga/mockingbird-core": "workspace:*",
-    "@crvouga/mockingbird-service-oauth": "workspace:*"
+    "@crvouga/mockingbird-service-oauth": "workspace:*",
+    "@crvouga/mockingbird-parity": "workspace:*",
+    "@crvouga/mockingbird-service-elevenlabs": "workspace:*"
   }
 }

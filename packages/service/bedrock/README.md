@@ -163,7 +163,7 @@ how many calls it answers.
 ### Faults
 
 A turn's `fault` (or a preset, `POST /__admin/faults {"preset": "<name>", "count"?: n}`, which
-applies to every model and harness call in the calling namespace):
+applies to matching calls in the calling namespace):
 
 | Preset / fault | Effect |
 | --- | --- |
@@ -176,6 +176,21 @@ applies to every model and harness call in the calling namespace):
 | `truncated_frame` | the stream stops half-way through a frame (both decoders throw) |
 | `model_timeout`, `service_unavailable`, `access_denied`, `internal_server` | 408 / 503 / 403 / 500 with the matching `x-amzn-ErrorType` |
 | `resource_not_found` | 404 `ResourceNotFoundException` ("The specified resource ARN was not found. Check the ARN and try again.", per the Converse API reference), before any frame, on Converse, ConverseStream and InvokeModel |
+| `model_error` | 424 `ModelErrorException` with `message`, `originalStatusCode` (default 500) and `resourceName` (default model ID) |
+| `model_not_ready` | 429 `ModelNotReadyException` with `message` |
+
+These two presets apply to Converse, ConverseStream and InvokeModel. They
+return JSON before any stream frame. `count` limits the number of matching
+requests that fail. Override the model error details with
+`{"preset":"model_error","params":{"originalStatusCode":502,"resourceName":"my-model"}}`
+in the fault request, or put the fields on a script turn's
+`{"type":"model_error", ...}` fault object. The statuses and field names follow
+the AWS API reference and SDK. Default messages use the reference's error
+descriptions, and the default detail values are emulator fixtures. This is a
+**best guess, not oracle-verified**.
+[Converse](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html)
+[ConverseStream](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ConverseStream.html)
+[InvokeModel](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModel.html)
 
 Chunk pacing and latency wait on the **emulator clock**: freeze it (`POST /__admin/clock
 {"freeze": true}`) and advance it to release each chunk, so time-to-first-token tests are exact.

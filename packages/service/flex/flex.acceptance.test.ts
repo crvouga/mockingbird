@@ -307,6 +307,15 @@ describe("S4.10 acceptance: our consumer's logic against the mock", () => {
       (a) => a.businessReference === "renewal-2026-11",
     )
     expect(failed?.status).toBe("failed")
+    await h.settle()
+    const failure = h.deliveries
+      .map(({ body }) => JSON.parse(body).event)
+      .find((event) => event.event_type === "payment_intent.payment_failed")
+    expect(failure?.object.payment_intent.last_payment_error).toMatchObject({
+      code: "card_declined",
+      decline_code: "generic_decline",
+      payment_method: mandate.providerPaymentMethodId,
+    })
   })
 
   test("setup mode: customer create (idempotent) → setup session → card saved → succeeded with a mandate", async () => {
@@ -737,6 +746,7 @@ describe("S4.6 hosted page", () => {
     )
     await h.settle()
     expect(h.receiver.received.map((r) => r.eventType)).toEqual([
+      "payment_intent.payment_failed",
       "checkout.session.async_payment_failed",
     ])
     expect(h.attempt(attempt.id).status).toBe("failed")
@@ -1084,6 +1094,117 @@ describe("hosted checkout: subscription and one-time modes (Flex API reference)"
     return { runtime, seen, call }
   }
 
+  test("declines deliver signed PaymentIntent details and respect subscriptions", async () => {
+    const { runtime, seen, call } = docsHarness()
+    runtime.webhooks.setEndpoints("default", [
+      {
+        url: "http://backend.local/payment-failed",
+        secret: SECRET,
+        events: ["payment_intent.payment_failed"],
+      },
+      {
+        url: "http://backend.local/checkout-failed",
+        secret: SECRET,
+        events: ["checkout.session.async_payment_failed"],
+      },
+    ])
+    const metadata = { order: "test-order" }
+    const makeSession = async () => {
+      const created = await call("POST", "/v1/checkout/sessions", {
+        checkout_session: {
+          mode: "payment",
+          success_url: SUCCESS,
+          cancel_url: CANCEL,
+          metadata,
+          line_items: [
+            { price_data: { product: MEMBERSHIP_FLEX_PRODUCT, unit_amount: 4500 }, quantity: 1 },
+          ],
+        },
+      })
+      expect(created.status).toBe(200)
+      return (created.body.checkout_session as Json).checkout_session_id as string
+    }
+    const id = await makeSession()
+    expect(
+      (await payOnHostedPage((r) => runtime.fetch(r), `${API}/pay/${id}`, DECLINE)).response.status,
+    ).toBe(402)
+    await runtime.webhooks.idle()
+    const current = await call("GET", `/v1/checkout/sessions/${id}?expand_payment_intent=true`)
+    const intent = (current.body.checkout_session as Json).payment_intent
+    const failure = {
+      amount: 4500,
+      metadata,
+      payment_card_type: "primary",
+      invoice: null,
+      latest_charge: null,
+      status: "requires_payment_method",
+      last_payment_error: {
+        type: "card_error",
+        code: "card_declined",
+        decline_code: "generic_decline",
+        message: expect.any(String),
+        payment_method: expect.stringMatching(/^fpm_/),
+      },
+    }
+    expect(intent).toMatchObject(failure)
+    const delivered = seen.filter((event) => event.type === "payment_intent.payment_failed")
+    expect(delivered).toHaveLength(2)
+    const svix = new Webhook(SECRET.replace(/^fwhsec_/, ""))
+    for (const event of delivered) {
+      const verified = svix.verify(event.body, Object.fromEntries(event.headers)) as {
+        event: { event_id: string; object: { payment_intent: unknown } }
+      }
+      expect(verified.event.event_id).toBeTruthy()
+      expect(verified.event.object.payment_intent).toEqual(intent)
+    }
+    expect(
+      runtime.webhooks
+        .deliveries()
+        .filter((d) => d.url.endsWith("/checkout-failed"))
+        .map((d) => d.type),
+    ).toEqual(["checkout.session.async_payment_failed"])
+
+    const latestFailure = () => {
+      const event = seen.filter((entry) => entry.type === "payment_intent.payment_failed").at(-1)
+      if (!event) throw new Error("Expected a payment_intent.payment_failed delivery")
+      return JSON.parse(event.body).event.object.payment_intent
+    }
+    const adminId = await makeSession()
+    expect(
+      (
+        await call("POST", `/__admin/sessions/${adminId}/decline`, {
+          decline_code: "insufficient_funds",
+          code: "custom_code",
+        })
+      ).status,
+    ).toBe(200)
+    await runtime.webhooks.idle()
+    expect(latestFailure().last_payment_error).toMatchObject({
+      decline_code: "insufficient_funds",
+      code: "custom_code",
+    })
+    const manualId = await makeSession()
+    expect(
+      (
+        await call("POST", "/__admin/events", {
+          type: "payment_intent.payment_failed",
+          session: manualId,
+        })
+      ).status,
+    ).toBe(201)
+    await runtime.webhooks.idle()
+    expect(latestFailure()).toMatchObject(failure)
+
+    expect(
+      (await payOnHostedPage((r) => runtime.fetch(r), `${API}/pay/${id}`, HSA)).response.status,
+    ).toBe(302)
+    const recovered = await call("GET", `/v1/checkout/sessions/${id}?expand_payment_intent=true`)
+    expect((recovered.body.checkout_session as Json).payment_intent).toMatchObject({
+      status: "succeeded",
+      last_payment_error: null,
+    })
+  })
+
   /** An independent period-end oracle: calendar arithmetic on the ISO date's own fields. */
   const expectedPeriodEnd = (startIso: string, interval: string, count: number): string => {
     const start = new Date(startIso)
@@ -1386,7 +1507,10 @@ describe("hosted checkout: subscription and one-time modes (Flex API reference)"
     expect(declined.body).toContain('role="alert"')
     expect(declined.body).toContain("Your card was declined.")
     await h.runtime.webhooks.idle()
-    expect(h.seen.map((s) => s.type)).toEqual(["checkout.session.async_payment_failed"])
+    expect(h.seen.map((s) => s.type)).toEqual([
+      "payment_intent.payment_failed",
+      "checkout.session.async_payment_failed",
+    ])
     const open = (await h.call("GET", `/v1/checkout/sessions/${id}`)).body.checkout_session as Json
     expect(open.subscription).toBeNull()
 

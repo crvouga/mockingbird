@@ -150,6 +150,7 @@ const CHOOSES_REQUESTS = [
   "query",
   "requestBody",
   "namespace",
+  "limit",
   "after",
   "every",
   "count",
@@ -195,7 +196,11 @@ export const createNamespaceControls = (options: NamespaceControlsOptions): Name
     }
     return found
   }
-  const faults = createFaultRegistry((namespace) => streamsOf(namespace).faults, options.sleep)
+  const faults = createFaultRegistry(
+    (namespace) => streamsOf(namespace).faults,
+    options.sleep,
+    (namespace) => options.clock(namespace).now(),
+  )
   const latency = createLatencyRegistry((namespace) => streamsOf(namespace).latency)
 
   const reseed = (namespace: string, seed: number | string): void => {
@@ -238,7 +243,7 @@ export const createNamespaceControls = (options: NamespaceControlsOptions): Name
       })
       if (!faultHasAction(rule))
         throw new ControlError(
-          "a fault needs a status, a delay, a timeout, drop: true, truncate, an effect, or a preset",
+          "a fault needs a limit, a status, a delay, a timeout, drop: true, truncate, an effect, or a preset",
         )
       return { rules: [{ rule, assign: typeof input.id !== "string" }] }
     }
@@ -260,13 +265,13 @@ export const createNamespaceControls = (options: NamespaceControlsOptions): Name
         const { id: _id, ...base } = normalizeFault({ ...each, id: name }, { now })
         return {
           assign: false,
-          rule: {
+          rule: normalizeFault({
             namespace,
             ...base,
             ...overrides,
             fromPreset: name,
             id: `${id}${rules.length > 1 ? `_${index + 1}` : ""}`,
-          },
+          }),
         }
       }),
     }
@@ -327,7 +332,14 @@ export const createNamespaceControls = (options: NamespaceControlsOptions): Name
     // The snapshot first, so a control named beside it wins over the one it carries.
     if (snapshot) options.restoreDocument?.(namespace, snapshot, scope)
     commit(namespace, plan, true)
-    for (const { remaining: _r, hits: _h, seen: _s, position: _p, ...rule } of early)
+    for (const {
+      remaining: _r,
+      hits: _h,
+      seen: _s,
+      position: _p,
+      limitBuckets: _b,
+      ...rule
+    } of early)
       faults.add(rule)
   }
 
@@ -406,6 +418,7 @@ export const createNamespaceControls = (options: NamespaceControlsOptions): Name
         }
         // A preset's rules say which requests to fault. This request has already been chosen.
         for (const { rule } of resolve(namespace, request.fault, 0).rules) {
+          if (rule.limit) throw new ControlError("fault.limit: requires a stored rule")
           const action: FaultRule = { id: "request" }
           for (const key of ACTION)
             if (rule[key] !== undefined) Object.assign(action, { [key]: rule[key] })

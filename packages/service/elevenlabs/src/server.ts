@@ -46,6 +46,11 @@ export const serveTarget: ServeTarget = {
       description:
         "The xi-api-key to accept (the app's ELEVENLABS_API_KEY). Default: fixture-elevenlabs-key",
     },
+    "stream-chunk-size": {
+      type: "string",
+      value: "<bytes>",
+      description: "Maximum bytes per speech stream chunk. Default: 4096",
+    },
     voices: {
       type: "string",
       value: "<id,id,…>",
@@ -63,6 +68,9 @@ export const serveTarget: ServeTarget = {
     const models = list(values.models)
     return createRuntime({
       ...(key ? { keys: [key] } : {}),
+      ...(typeof values["stream-chunk-size"] === "string"
+        ? { streamChunkSize: Number(values["stream-chunk-size"]) }
+        : {}),
       ...(voices ? { voices: voices.map((voice_id) => ({ voice_id })) } : {}),
       ...(models ? { models: models.map((model_id) => ({ model_id })) } : {}),
       ...(common.adminPrefix !== undefined ? { adminPrefix: common.adminPrefix } : {}),

@@ -114,6 +114,31 @@ The package exports typed lifecycle, client, archives, repositories, discovery, 
 participants, connection rendering and extension contracts. Public discovery omits credentials;
 write connection files to private paths. Public ingress support is provider-specific.
 
+## Live parity
+
+With the fleet CLI and your pinned emulator installed in the consumer project, run:
+
+```sh
+npx mockingbird-fleet parity --config mockingbird.json --service elevenlabs --seed 42 --out report.json
+```
+
+`--service` selects a key in the fleet configuration. The command runs the installed emulator's
+parity walks in-process with fresh state, using the vendor sandbox credentials from the
+environment. ElevenLabs is the first supported service and reads `ELEVENLABS_API_KEY`.
+`--safe-only` is the default. Pass `--include-unsafe` to enable operations that the service
+allows with explicit opt-in. For ElevenLabs this can bill characters.
+
+A completed run writes the installed version, real-clock timestamp, seed, walk and operation
+counts, and divergence details to `--out` (default `report.json`). A divergence includes the
+shrunk operation sequence, redacted responses and a GitHub issue title and body. The report
+omits request bodies, concrete request parameters and raw binary or free-text response bodies.
+Replay with the same seed, safety flags and environment run settings.
+
+- **0** — parity passed.
+- **1** — a divergence or a run error. Check the command output to distinguish them.
+- **2** — credentials missing. The command names the environment variables it needs.
+- **3** — the service is cold tier or its installed version has no parity entry.
+
 ## One file: `mockingbird.yaml`
 
 `serve --config` takes a fleet configuration in JSON or YAML, or a `mockingbird.yaml`

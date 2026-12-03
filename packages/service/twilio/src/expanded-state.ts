@@ -24,7 +24,8 @@ export function syncToExpanded(state: TwilioState, expansion: ProviderExpansion)
       price: message.price,
       price_unit: message.price_unit,
       api_version: message.api_version,
-      status_callback: null,
+      status_callback:
+        state.deliveries.get(message.sid)?.callback ?? existing?.status_callback ?? null,
       date_sent: message.date_sent,
     }
     if (existing) {
@@ -42,8 +43,10 @@ export function syncFromExpanded(state: TwilioState, expansion: ProviderExpansio
     if (
       expansion.store.meta.has(`native-twilio-message:${row.id}`) &&
       !messages.findOneBy("sid", row.id)
-    )
+    ) {
       state.messages.delete(row.id)
+      state.deliveries.delete(row.id)
+    }
   for (const message of getTwilioStore(expansion.store).messages.all()) {
     const existing = state.messages.get(message.sid)
     const created = new Date(message.created_at).toUTCString()
@@ -64,7 +67,14 @@ export function syncFromExpanded(state: TwilioState, expansion: ProviderExpansio
       error_code: message.error_code,
       error_message: message.error_message,
       date_created: existing?.date_created ?? created,
-      date_updated: new Date(message.updated_at).toUTCString(),
+      date_updated:
+        existing &&
+        existing.status === message.status &&
+        existing.body === (message.body ?? "") &&
+        existing.error_code === message.error_code &&
+        existing.error_message === message.error_message
+          ? existing.date_updated
+          : new Date(message.updated_at).toUTCString().replace("GMT", "+0000"),
       date_sent: message.date_sent,
       uri: `/2010-04-01/Accounts/${message.account_sid}/Messages/${message.sid}.json`,
       subresource_uris: {

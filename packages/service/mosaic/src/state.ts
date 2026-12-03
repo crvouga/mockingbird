@@ -67,8 +67,12 @@ export type OrderInput = {
 
 export type PatientRecord = ReturnType<typeof patientRecord>
 export type OrderRecord = ReturnType<typeof orderRecord>
+type LineDateField = "shippedDate" | "receivedDate" | "estimatedCompletion" | "completedDate"
+
 export type LineRecord = {
   orderId: number
+  canCancel?: boolean
+  dateOverrides?: Partial<Record<LineDateField, string>>
   portalTestTypeId: number
   testTypeName: string
   statusId: number
@@ -91,18 +95,15 @@ export const resultTestTypeId = (line: LineRecord, result?: Result) =>
 export type Transition = Partial<
   Pick<
     LineRecord,
+    | "canCancel"
     | "trackingNumber"
     | "courier"
-    | "shippedDate"
-    | "receivedDate"
     | "requisitionNumber"
-    | "estimatedCompletion"
-    | "completedDate"
     | "resultFileName"
     | "fileName"
     | "cancelReasonId"
   >
-> & { statusId: number }
+> & { statusId: number; dateOverrides?: LineRecord["dateOverrides"] }
 
 const patientRecord = (
   body: PatientInput,
@@ -247,7 +248,11 @@ export const orderWire = ({ patientAccountId, ...order }: OrderRecord, lines: Li
   delayShipping: null,
 })
 
-export const lineWire = (line: LineRecord, order: OrderRecord, patient?: PatientRecord) => {
+export const lineWire = (
+  { dateOverrides, ...line }: LineRecord,
+  order: OrderRecord,
+  patient?: PatientRecord,
+) => {
   const language =
     line.requisitionNumber !== null && patient
       ? LANGUAGES.find(({ id }) => id === patient.languageId)
@@ -259,13 +264,14 @@ export const lineWire = (line: LineRecord, order: OrderRecord, patient?: Patient
     practitionerId: order.practitionerId,
     practitionerName: "Example Practitioner",
     status: LINE_STATUSES.find(({ id }) => id === line.statusId)?.name ?? "",
-    canCancel: line.statusId === STATUS.placed,
+    canCancel: line.canCancel ?? line.statusId === STATUS.placed,
     canEdit: line.statusId === STATUS.placed,
     salesOrderDateCreated: wireDate(parseStoredDate(order.dateCreated)),
-    shippedDate: lineDateWire(line.shippedDate),
-    receivedDate: lineDateWire(line.receivedDate),
-    estimatedCompletion: lineDateWire(line.estimatedCompletion),
-    completedDate: lineDateWire(line.completedDate),
+    shippedDate: dateOverrides?.shippedDate ?? lineDateWire(line.shippedDate),
+    receivedDate: dateOverrides?.receivedDate ?? lineDateWire(line.receivedDate),
+    estimatedCompletion:
+      dateOverrides?.estimatedCompletion ?? lineDateWire(line.estimatedCompletion),
+    completedDate: dateOverrides?.completedDate ?? lineDateWire(line.completedDate),
     languageId: language?.id ?? 0,
     language: language?.name ?? null,
     languageIds: language ? [language.id] : [],
@@ -416,7 +422,15 @@ export class MosaicState {
   private applyTransition(id: string, line: LineRecord, change: Transition, now: number) {
     const second = Math.floor(now / 1000) * 1000
     const stamp = new Date(second).toISOString()
-    const next = { ...line, ...change }
+    const { dateOverrides, ...updates } = change
+    const next = { ...line, ...updates }
+    if (dateOverrides) {
+      next.dateOverrides = { ...line.dateOverrides, ...dateOverrides }
+      for (const key of Object.keys(dateOverrides) as LineDateField[]) {
+        const value = dateOverrides[key]
+        if (value !== undefined) next[key] = new Date(parseWireDate(value)).toISOString()
+      }
+    }
     if (change.statusId === STATUS.processing || change.statusId === STATUS.completed) {
       next.requisitionNumber ??= this.nextRequisitionNumber()
       next.estimatedCompletion ??= new Date(second + 7 * 86_400_000).toISOString()

@@ -6,7 +6,9 @@ import {
   bootSqlite,
   codePointLength,
   createService,
+  DroppedConnectionError,
   defineOperations,
+  faultEffects,
   jsonRes,
   type OperationContext,
   type Service,
@@ -89,6 +91,8 @@ export type ElevenLabsAPIOptions = APIOptions & {
   scripts?: readonly SpeechScript[]
   /** Seals scripted audio at rest. Pass the same key to reopen a persisted database. */
   vaultKey?: Uint8Array
+  /** Maximum bytes in each stream chunk. Default: 4096. */
+  streamChunkSize?: number
   /** The namespace a request names, when the storage namespace differs from it. */
   publicNamespace?: string
 }
@@ -161,7 +165,72 @@ const journalIssues = (issues: ValidationIssue[]): BodyIssue[] =>
       issue.type === "json_invalid" ? "syntax" : issue.type === "missing" ? "required" : "schema",
   }))
 
-const ROUTE = /^\/v1\/text-to-speech\/[^/]+$/
+const ROUTE = /^\/v1\/text-to-speech\/[^/]+(?:\/stream)?$/
+
+function streamAudio(
+  audio: Uint8Array,
+  chunkSize: number,
+  request: Request,
+  progress: (bytes: number, aborted: boolean) => void,
+): ReadableStream<Uint8Array> {
+  const faults = faultEffects(request)
+    .filter(({ name }) => name === "cut_after_bytes" || name === "stall_after_bytes")
+    .flatMap(({ name, params }) => {
+      const bytes = params.bytes
+      return typeof bytes === "number" && Number.isSafeInteger(bytes) && bytes >= 0
+        ? [{ name, bytes }]
+        : []
+    })
+    .sort((first, second) => first.bytes - second.bytes)
+  const fault = faults[0]
+  let sent = 0
+  let finished = false
+  let abort: () => void
+  const finish = (aborted: boolean) => {
+    if (finished) return
+    finished = true
+    request.signal.removeEventListener("abort", abort)
+    if (aborted) progress(sent, true)
+  }
+  return new ReadableStream<Uint8Array>(
+    {
+      start(controller) {
+        abort = () => {
+          finish(true)
+          controller.error(request.signal.reason)
+        }
+        request.signal.addEventListener("abort", abort, { once: true })
+        if (request.signal.aborted) abort()
+      },
+      async pull(controller) {
+        // Give served clients a chance to read each chunk before delivering the next.
+        if (sent > 0) await new Promise<void>((resolve) => setTimeout(resolve, 0))
+        if (finished) return
+        if (fault && sent === fault.bytes) {
+          if (fault.name === "cut_after_bytes") {
+            finish(false)
+            controller.error(new DroppedConnectionError("truncate"))
+          }
+          return
+        }
+        if (sent === audio.length) {
+          finish(false)
+          controller.close()
+          return
+        }
+        const end = Math.min(sent + chunkSize, audio.length, fault?.bytes ?? Infinity)
+        const chunk = audio.slice(sent, end)
+        sent = end
+        progress(sent, false)
+        controller.enqueue(chunk)
+      },
+      cancel() {
+        finish(true)
+      },
+    },
+    { highWaterMark: 0 },
+  )
+}
 
 /**
  * Mock of ElevenLabs text to speech.
@@ -176,8 +245,12 @@ export class ElevenLabsAPI implements FetchAPI {
   readonly state: ElevenLabsState
   private readonly service: Service
   private readonly now: () => number
+  private readonly streamChunkSize: number
 
   constructor(options: ElevenLabsAPIOptions = {}) {
+    this.streamChunkSize = options.streamChunkSize ?? 4096
+    if (!Number.isSafeInteger(this.streamChunkSize) || this.streamChunkSize < 1)
+      throw new Error("streamChunkSize must be a positive integer")
     const sqlite = bootSqlite(options.sqlite)
     const namespace = options.namespace ?? ELEVENLABS_NAMESPACE
     this.now = options.now ?? (() => Date.now())
@@ -196,7 +269,8 @@ export class ElevenLabsAPI implements FetchAPI {
     this.service = createService({
       document,
       handlers: defineOperations<SupportedOperationId>({
-        ConvertTextToSpeech: (context) => this.convert(context),
+        ConvertTextToSpeech: (context) => this.convert(context, "convert"),
+        StreamTextToSpeech: (context) => this.convert(context, "stream"),
       }),
       sqlite,
       namespace,
@@ -253,10 +327,21 @@ export class ElevenLabsAPI implements FetchAPI {
     return { request, trace: sha256Hex(`trace:${request}`).slice(0, 32) }
   }
 
-  private convert(context: OperationContext): Response {
+  private convert(context: OperationContext, endpoint: "convert" | "stream"): Response {
     context.request.signal.throwIfAborted()
     const ids = this.nextIds()
     const problems = bodyProblems(context)
+    const logging = context.url.searchParams.get("enable_logging")?.toLowerCase()
+    const enableLogging =
+      logging === undefined || ["true", "1", "on", "yes", "t", "y"].includes(logging)
+    if (!enableLogging && !["false", "0", "off", "no", "f", "n"].includes(logging ?? "")) {
+      problems.push({
+        type: "bool_parsing",
+        loc: ["query", "enable_logging"],
+        msg: "Input should be a valid boolean, unable to interpret input",
+        input: context.url.searchParams.get("enable_logging"),
+      })
+    }
     if (problems.length > 0) {
       return annotateResponse(jsonRes(422, { detail: problems }, { "x-trace-id": ids.trace }), {
         issues: journalIssues(problems),
@@ -275,6 +360,10 @@ export class ElevenLabsAPI implements FetchAPI {
     })
     const call: CallRecord = {
       id: ids.request,
+      endpoint,
+      enable_logging: enableLogging,
+      bytes_sent: 0,
+      aborted: false,
       voice_id: voiceId,
       model_id: modelId,
       output_format: format,
@@ -387,20 +476,28 @@ export class ElevenLabsAPI implements FetchAPI {
       )
     }
     const contentType = script?.content_type ?? info.contentType
-    this.state.calls.insert(call.id, {
+    const completed: CallRecord = {
       ...call,
       status: 200,
+      bytes_sent: endpoint === "convert" ? audio.length : 0,
       script_id: script?.id ?? null,
       audio_bytes: audio.length,
       audio_sha256: sha256Hex(audio),
       content_type: contentType,
-    })
+    }
+    this.state.calls.insert(call.id, completed)
+    const bodyStream =
+      endpoint === "stream"
+        ? streamAudio(audio, this.streamChunkSize, context.request, (bytes_sent, aborted) => {
+            this.state.calls.update(call.id, { ...completed, bytes_sent, aborted })
+          })
+        : (audio as BodyInit)
     return annotateResponse(
-      new Response(audio as BodyInit, {
+      new Response(bodyStream, {
         status: 200,
         headers: {
           "content-type": contentType,
-          "content-length": String(audio.length),
+          ...(endpoint === "convert" ? { "content-length": String(audio.length) } : {}),
           "character-cost": String(call.text_characters),
           "request-id": ids.request,
           "x-trace-id": ids.trace,

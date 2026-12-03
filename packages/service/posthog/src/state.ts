@@ -31,6 +31,8 @@ export type QueryResult = {
 export type Settings = {
   /** Remote config `sessionRecording`: `false` (default) or `{endpoint: "/s/"}`. */
   sessionRecording: boolean
+  /** Include release-condition evaluation reasons in detailed responses. */
+  flagEvaluationReasons: boolean
   /** Canned `POST /api/projects/{id}/query/` answers. */
   queryResults: QueryResult[]
   /** Times `POST /__admin/flags/bump` was called (a marker; nothing else changes). */
@@ -41,6 +43,7 @@ export type Settings = {
 
 export const DEFAULT_SETTINGS: Settings = {
   sessionRecording: false,
+  flagEvaluationReasons: false,
   queryResults: [],
   generation: 0,
   recordings: 0,
@@ -68,7 +71,7 @@ export class PostHogState {
   readonly ids: IdSequence
 
   constructor(
-    sqlite: SqliteClient,
+    private readonly sqlite: SqliteClient,
     namespace: string,
     private readonly seed: { flags: Record<string, FlagSpec>; settings: Partial<Settings> },
     private readonly now: () => number,
@@ -90,7 +93,7 @@ export class PostHogState {
   }
 
   current(): Settings {
-    return this.settings.get("settings") ?? DEFAULT_SETTINGS
+    return { ...DEFAULT_SETTINGS, ...this.settings.get("settings") }
   }
 
   update(patch: Partial<Settings>): Settings {
@@ -132,12 +135,27 @@ export class PostHogState {
       payload: spec.payload,
       overrides: spec.overrides,
       ...(spec.filters ? { filters: spec.filters } : {}),
+      ...(spec.rolloutPercentage != null ? { rolloutPercentage: spec.rolloutPercentage } : {}),
       version: (existing?.version ?? 0) + 1,
       created_at: existing?.created_at ?? iso,
       updated_at: iso,
     }
     this.flags.insert(key, record)
     return record
+  }
+
+  importFlags(specs: Record<string, FlagSpec>, replace: boolean): number {
+    return this.sqlite.transaction(() => {
+      const existing = this.listFlags()
+      const replaced = existing.filter((flag) => replace || Object.hasOwn(specs, flag.key)).length
+      if (replace) {
+        for (const flag of existing) {
+          if (!Object.hasOwn(specs, flag.key)) this.flags.delete(flag.key)
+        }
+      }
+      for (const [key, spec] of Object.entries(specs)) this.putFlag(key, spec)
+      return replaced
+    })
   }
 
   patchFlag(key: string, patch: Partial<FlagRecord>): FlagRecord | undefined {

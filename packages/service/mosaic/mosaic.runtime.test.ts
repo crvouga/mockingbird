@@ -125,7 +125,7 @@ test.each([
   },
 )
 
-test("transition date overrides and filters agree across daylight-saving changes", async () => {
+test("transition dates retain their text while filters interpret instants across daylight-saving changes", async () => {
   const { admin, client, order } = harness()
   const { orderId, lineId } = await order()
   const path = `/lines/${lineId}/transition`
@@ -138,10 +138,10 @@ test("transition date overrides and filters agree across daylight-saving changes
   })
   expect(response.status).toBe(200)
   expect(await response.json()).toMatchObject({
-    shippedDate: "2025-03-09T00:00:00",
-    receivedDate: "2025-03-09T03:30:00",
+    shippedDate: "2025-03-09",
+    receivedDate: "2025-03-09T02:30:00",
     estimatedCompletion: "2025-11-02T01:30:00",
-    completedDate: "2025-11-02T01:30:00",
+    completedDate: "2025-11-02T01:30:00-06:00",
   })
   expect((await (await client.getOrder(orderId)).json()).data.sampleReceivedDate).toBe(
     "2025-03-09T03:30:00",

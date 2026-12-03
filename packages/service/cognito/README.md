@@ -122,9 +122,31 @@ In-process callers can set `baseUrl`, and the CLI accepts `--base-url`. Fixed co
 
 Current and retained synthetic signing keys live in namespace storage, so namespace snapshots, whole-fleet archives and restored time-travel checkpoints preserve key IDs and pre-snapshot signatures. Subsequent rotation reads the restored ring. Archives created before signing-state persistence contain no recoverable private key; they load with a fresh ring and require reauthentication. Protect portable archives as private synthetic credentials; diagnostic and user-control responses never include key material.
 
+### Scriptable user-pool triggers
+
+Use `POST /__admin/triggers` with a JSON array to replace the namespace's rules atomically. Rules run in array order and the first matching rule wins. `GET /__admin/triggers` returns the array, `DELETE /__admin/triggers` clears it, and namespace reset clears the rules and journal. Invalid rules return HTTP 400 with a field path such as `rules[0].message`. Use synthetic passwords, since the admin GET returns authentication migration rules as supplied.
+
+```json
+[
+  {"triggerSource":"PreSignUp_SignUp","nativeEmailCollision":true,"decision":"reject","message":"Account already exists."},
+  {"triggerSource":"PreSignUp_SignUp","decision":"allow","autoConfirmUser":true,"autoVerifyEmail":true},
+  {"triggerSource":"PreSignUp_ExternalProvider","userAttributes":{"email":"blocked@example.test"},"decision":"reject","message":"Use Google to sign in."},
+  {"triggerSource":"UserMigration_Authentication","decision":"accept","username":"legacy","password":"Password1","userAttributes":{"email":"legacy@example.test","email_verified":"true"}},
+  {"triggerSource":"UserMigration_ForgotPassword","decision":"accept","username":"legacy-reset","userAttributes":{"email":"reset@example.test","email_verified":"true"}}
+]
+```
+
+- All rules can match an exact `clientId`. PreSignUp applies to `PreSignUp_SignUp`, `PreSignUp_AdminCreateUser` and `PreSignUp_ExternalProvider`. It can match exact incoming `userAttributes` and use `nativeEmailCollision` to test whether a non-federated pool user holds the incoming email under the pool's case rules.
+- A PreSignUp `reject` returns HTTP 400 and `UserLambdaValidationException` from SDK operations. First federated sign-in redirects to the registered callback with `error=invalid_request` and the original OAuth state. Both use `PreSignUp failed with error <message>.` and leave the pool without the rejected account.
+- PreSignUp `allow` can auto-confirm a sign-up and mark its supplied email or phone verified. `AdminCreateUser` ignores the auto-confirm and auto-verify flags and retains its temporary password flow. Federated allow rules can verify supplied attributes and the account retains `EXTERNAL_PROVIDER` status. Existing alias collision rules still apply to sign-up, with no alias transfer.
+- Migration rules run for unknown users on `InitiateAuth` with `USER_PASSWORD_AUTH` and on `ForgotPassword`. An optional `username` matches under the pool's case rules. Authentication also requires an exact password match and creates a `CONFIRMED` user, using the submitted password. ForgotPassword creates a `RESET_REQUIRED` user and uses the emulator's existing recovery-code delivery. The supplied `userAttributes` are stored as literal values, subject to pool validation. A nonmatching rule preserves the operation's default response.
+- `GET /__admin/trigger-journal` returns ordered entries with `triggerSource` and `decision`. Entries are recorded when the source has rules, including `no_match` when none match. Rules and invocation history are scoped to each namespace.
+
+Trigger outcomes and error text are a **best guess, not oracle-verified**. The local parity runner requires an owned AWS user pool. The behavior follows the AWS [pre sign-up trigger](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-lambda-pre-sign-up.html), [user migration trigger](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-lambda-migrate-user.html), and [trigger error](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-working-with-lambda-triggers.html) documentation, with declarative rules and no Lambda execution.
+
 ### Deliberately not modelled
 
-Operations outside the documented subset, custom and choice-based auth flows (`CUSTOM_AUTH`, `USER_AUTH`), refresh-token rotation, custom attributes in ListUsers filters, production quotas, real email/SMS delivery (messages are recorded in `/__admin/outbox` instead), custom message templates, MFA, Lambda triggers, device tracking, Cognito Identity Pools, AWS billing, dashboards, and outbound vendor calls are not implemented. The hosted UI renders an emulator account picker instead of Cognito's managed login pages or the real Google/Apple pages (see Hosted UI above for the unmodelled parameters and grants).
+Operations outside the documented subset, custom and choice-based auth flows (`CUSTOM_AUTH`, `USER_AUTH`), refresh-token rotation, custom attributes in ListUsers filters, production quotas, real email/SMS delivery (messages are recorded in `/__admin/outbox` instead), custom message templates, MFA, Lambda execution and triggers beyond the scripting controls above, device tracking, Cognito Identity Pools, AWS billing, dashboards, and outbound vendor calls are not implemented. The hosted UI renders an emulator account picker instead of Cognito's managed login pages or the real Google/Apple pages (see Hosted UI above for the unmodelled parameters and grants).
 
 ## API
 

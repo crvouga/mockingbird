@@ -78,11 +78,11 @@ export const FIRSTPROMOTER_PRESETS: Record<string, FaultPreset> = {
     rules: [{ drop: true }],
   },
   webhook_duplicate: {
-    description: "The next lead_becomes_referral webhook is delivered twice",
+    description: "The next webhook is delivered twice",
     webhook: { mode: "duplicate" },
   },
   webhook_drop: {
-    description: "The next lead_becomes_referral webhook is never delivered",
+    description: "The next webhook is never delivered",
     webhook: { mode: "drop" },
   },
 }
@@ -184,6 +184,14 @@ const adminRoutes = (runtime: ServiceRuntime<FirstPromoterAPI>): AdminRoutes => 
       ? json(201, api.commissions.render(row))
       : adminError(400, "unknown or mismatched promoter campaign/referral")
   },
+  "PUT /commissions/:id": ({ body, namespace, params }) => {
+    const status = isRecord(body) ? body.status : undefined
+    if (status !== "pending" && status !== "approved" && status !== "denied")
+      return adminError(400, "status: pending | approved | denied")
+    const { commissions } = runtime.instance(namespace)
+    const row = commissions.changeStatus(Number(params.id), status)
+    return row ? json(200, commissions.render(row)) : adminError(404, "unknown commission")
+  },
   "GET /promoters": ({ namespace }) =>
     json(200, {
       promoters: runtime
@@ -284,6 +292,14 @@ export const createRuntime = (options: FirstPromoterRuntimeOptions = {}): FirstP
         namespace,
         now: clock.now,
         ...(options.settings ? { settings: options.settings } : {}),
+        onCommissionWebhook: (event) =>
+          hub.publish({
+            namespace: publicNamespace,
+            type: event.event_type,
+            body: event,
+            id: event.event_id,
+            headers: { "x-event-id": event.event_id, "x-event-type": event.event_type },
+          }),
         onWebhook: (event) =>
           hub.publish({
             namespace: publicNamespace,

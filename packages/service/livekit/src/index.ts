@@ -1,6 +1,6 @@
 import { type APIOptions, bootSqlite } from "@crvouga/mockingbird-service"
 import { clearNamespace } from "@crvouga/mockingbird-sqlite"
-import { DataPacket } from "@livekit/protocol"
+import { DataPacket, RoomConfiguration } from "@livekit/protocol"
 import { verifyJwt } from "./crypto.js"
 import { document, operationIds, supportedOperationIds } from "./generated/openapi.js"
 import type { AudioInput } from "./signal-audio.js"
@@ -46,9 +46,43 @@ export type LiveKitEvent = {
 export type LiveKitAPIOptions = APIOptions & {
   keys?: Readonly<Record<string, string>>
   onEvent?: (event: LiveKitEvent) => void
+  onTokenDispatch?: (dispatch: AgentDispatch, path: string) => void
 }
 const record = (value: unknown): Input =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Input) : {}
+
+type TokenRoomConfig = Partial<
+  Pick<LiveKitRoom, "metadata" | "emptyTimeout" | "departureTimeout" | "maxParticipants">
+> & { agents: Pick<AgentDispatch, "agentName" | "metadata">[] }
+
+function parseRoomConfig(value: unknown): TokenRoomConfig | undefined {
+  const fields = record(value)
+  if (fields !== value || ("agents" in fields && !Array.isArray(fields.agents))) return undefined
+  try {
+    const parsed = RoomConfiguration.fromJson(
+      fields as Parameters<typeof RoomConfiguration.fromJson>[0],
+      {
+        ignoreUnknownFields: true,
+      },
+    )
+    if (parsed.agents.some((agent) => !agent.agentName)) return undefined
+    return {
+      agents: parsed.agents.map(({ agentName, metadata }) => ({ agentName, metadata })),
+      ...(fields.metadata != null ? { metadata: parsed.metadata } : {}),
+      ...(fields.emptyTimeout != null || fields.empty_timeout != null
+        ? { emptyTimeout: parsed.emptyTimeout }
+        : {}),
+      ...(fields.departureTimeout != null || fields.departure_timeout != null
+        ? { departureTimeout: parsed.departureTimeout }
+        : {}),
+      ...(fields.maxParticipants != null || fields.max_participants != null
+        ? { maxParticipants: parsed.maxParticipants }
+        : {}),
+    }
+  } catch {
+    return undefined
+  }
+}
 
 export class LiveKitAPI {
   readonly state: LiveKitState
@@ -141,8 +175,11 @@ export class LiveKitAPI {
       (room && room !== video.room)
     )
       return undefined
+    const roomConfig = parseRoomConfig(claims.roomConfig)
+    if (claims.roomConfig !== undefined && !roomConfig) return undefined
     return {
       room: video.room,
+      ...(roomConfig ? { roomConfig } : {}),
       identity: claims.sub,
       name: typeof claims.name === "string" ? claims.name : claims.sub,
       metadata: typeof claims.metadata === "string" ? claims.metadata : "",
@@ -363,7 +400,7 @@ export class LiveKitAPI {
       numPublishers: participants.filter((p) => p.tracks.length).length,
     })
   }
-  createRoom(input: Input) {
+  createRoom(input: Input, tokenConfig?: TokenRoomConfig, tokenJoinPath = "/rtc") {
     const name = typeof input.name === "string" ? input.name : ""
     if (!name) return undefined
     const prior = this.state.rooms.get(name)
@@ -380,7 +417,15 @@ export class LiveKitAPI {
       numPublishers: 0,
       activeRecording: false,
     }
-    this.state.rooms.insert(name, room)
+    const dispatches = this.sqlite.transaction(() => {
+      this.state.rooms.insert(name, room)
+      return (
+        tokenConfig?.agents.map((agent) =>
+          this.insertDispatch(name, agent.agentName, agent.metadata, "token"),
+        ) ?? []
+      )
+    })
+    for (const dispatch of dispatches) this.options.onTokenDispatch?.(dispatch, tokenJoinPath)
     this.emit({ event: "room_started", room: this.publicRoom(room) })
     return room
   }
@@ -392,10 +437,20 @@ export class LiveKitAPI {
       metadata?: string
       attributes?: Record<string, string>
       permission?: Record<string, boolean>
+      roomConfig?: TokenRoomConfig
+      tokenJoinPath?: string
     },
   ) {
-    const room = this.state.rooms.get(roomName) ?? this.createRoom({ name: roomName })
+    const room =
+      this.state.rooms.get(roomName) ??
+      this.createRoom(
+        { ...input.roomConfig, name: roomName },
+        input.roomConfig,
+        input.tokenJoinPath,
+      )
     if (!room || this.participant(roomName, input.identity)) return undefined
+    if (room.maxParticipants > 0 && this.listParticipants(roomName).length >= room.maxParticipants)
+      return undefined
     const participant: LiveKitParticipant & { room: string } = {
       room: roomName,
       sid: this.state.ids.next("PA_", 24),
@@ -570,6 +625,19 @@ export class LiveKitAPI {
     }
   }
 
+  private insertDispatch(room: string, agentName: string, metadata: string, source?: "token") {
+    const dispatch: AgentDispatch = {
+      id: this.state.ids.next("AD_", 24),
+      agentName,
+      room,
+      metadata,
+      ...(source ? { source } : {}),
+      state: { jobs: [], createdAt: String(Math.floor(this.now() / 1000)), deletedAt: "0" },
+    }
+    this.state.dispatches.insert(dispatch.id, dispatch)
+    return dispatch
+  }
+
   private dispatchService(method: string, input: Input): Response {
     if (typeof input.room !== "string" || !input.room)
       return this.error("invalid_argument", "room is required")
@@ -584,15 +652,15 @@ export class LiveKitAPI {
       if (input.metadata !== undefined && typeof input.metadata !== "string")
         return this.error("invalid_argument", "metadata must be a string")
       this.createRoom({ name: roomName })
-      const dispatch: AgentDispatch = {
-        id: this.state.ids.next("AD_", 24),
-        agentName,
-        room: roomName,
-        metadata: typeof input.metadata === "string" ? input.metadata : "",
-        state: { jobs: [], createdAt: String(Math.floor(this.now() / 1000)), deletedAt: "0" },
-      }
-      this.state.dispatches.insert(dispatch.id, dispatch)
-      return this.json(this.dispatchView(dispatch))
+      return this.json(
+        this.dispatchView(
+          this.insertDispatch(
+            roomName,
+            agentName,
+            typeof input.metadata === "string" ? input.metadata : "",
+          ),
+        ),
+      )
     }
     if (method === "ListDispatch")
       return this.json({

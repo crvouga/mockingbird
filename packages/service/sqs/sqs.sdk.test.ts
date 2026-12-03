@@ -94,7 +94,10 @@ describe("AWS SDK v3 against SQS mock", () => {
     const client = clientFor(server.url)
     try {
       const { QueueUrl } = await client.send(
-        new CreateQueueCommand({ QueueName: "events.fifo", Attributes: { FifoQueue: "true" } }),
+        new CreateQueueCommand({
+          QueueName: "events.fifo",
+          Attributes: { FifoQueue: "true", MaximumMessageSize: "1024" },
+        }),
       )
       const batch = await client.send(
         new SendMessageBatchCommand({
@@ -103,7 +106,7 @@ describe("AWS SDK v3 against SQS mock", () => {
             { Id: "good", MessageBody: "one", MessageGroupId: "g", MessageDeduplicationId: "d1" },
             {
               Id: "bad",
-              MessageBody: "x".repeat(1_048_577),
+              MessageBody: "x".repeat(1025),
               MessageGroupId: "g",
               MessageDeduplicationId: "d2",
             },

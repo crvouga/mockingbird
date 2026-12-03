@@ -216,9 +216,23 @@ const adminRoutes = (runtime: ServiceRuntime<FlexAPI>): AdminRoutes => {
         `session ${params.id}`,
       )
     },
-    "POST /sessions/:id/decline": ({ namespace, params }) =>
-      notOpen(namespace, params.id as string) ??
-      found(runtime.instance(namespace).decline(params.id as string), `session ${params.id}`),
+    "POST /sessions/:id/decline": ({ namespace, params, body }) => {
+      const closed = notOpen(namespace, params.id as string)
+      if (closed) return closed
+      const { code, decline_code } = isRecord(body) ? body : {}
+      if (
+        (code !== undefined && (typeof code !== "string" || !code.trim())) ||
+        (decline_code !== undefined && (typeof decline_code !== "string" || !decline_code.trim()))
+      )
+        return adminError(400, "code and decline_code must be non-empty strings")
+      return found(
+        runtime.instance(namespace).decline(params.id as string, {
+          ...(code !== undefined ? { code } : {}),
+          ...(decline_code !== undefined ? { decline_code } : {}),
+        }),
+        `session ${params.id}`,
+      )
+    },
     "POST /sessions/:id/expire": ({ namespace, params }) =>
       notOpen(namespace, params.id as string) ??
       found(runtime.instance(namespace).expire(params.id as string), `session ${params.id}`),

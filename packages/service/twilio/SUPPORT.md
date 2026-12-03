@@ -2,8 +2,8 @@
 
 Generated from `openapi.yaml`; do not edit by hand.
 
-- operations in spec: **80**
-- supported by the emulator: **80**
+- operations in spec: **85**
+- supported by the emulator: **85**
 - parity enabled: **11**
 
 | operationId | route | emulator | parity | notes |
@@ -71,6 +71,11 @@ Generated from `openapi.yaml`; do not edit by hand.
 | `POST /_twilio/simulate/call-status` | `POST /_twilio/simulate/call-status` | ✅ supported | ❌ disabled | Verified against a pinned package oracle; independent live vendor evidence is not available. |
 | `POST /_twilio/simulate/inbound-call` | `POST /_twilio/simulate/inbound-call` | ✅ supported | ❌ disabled | Verified against a pinned package oracle; independent live vendor evidence is not available. |
 | `POST /_twilio/simulate/inbound-message` | `POST /_twilio/simulate/inbound-message` | ✅ supported | ❌ disabled | Verified against a pinned package oracle; independent live vendor evidence is not available. |
+| `ListRecipientRules` | `GET /__admin/recipients` | ✅ supported | ❌ disabled | Mockingbird admin control. |
+| `GetRecipientRule` | `GET /__admin/recipients/{e164}` | ✅ supported | ❌ disabled | Mockingbird admin control. |
+| `PutRecipientRule` | `PUT /__admin/recipients/{e164}` | ✅ supported | ❌ disabled | Mockingbird control for scripted refusals and delivery. Best guess from Twilio documentation, not oracle-verified (#949, #950). |
+| `DeleteRecipientRule` | `DELETE /__admin/recipients/{e164}` | ✅ supported | ❌ disabled | Mockingbird admin control. |
+| `SetMessageStatus` | `POST /__admin/messages/{sid}/status` | ✅ supported | ❌ disabled | Mockingbird control for scripted transitions and callbacks. Best guess from Twilio documentation, not oracle-verified (#950). |
 | `POST /_twilio/simulate/message-status` | `POST /_twilio/simulate/message-status` | ✅ supported | ❌ disabled | Verified against a pinned package oracle; independent live vendor evidence is not available. |
 | `POST /_twilio/simulate/verification-status` | `POST /_twilio/simulate/verification-status` | ✅ supported | ❌ disabled | Verified against a pinned package oracle; independent live vendor evidence is not available. |
 | `GET /api/2010-04-01/Accounts/{accountSid}/Calls/{callSid}.json` | `GET /api/2010-04-01/Accounts/{accountSid}/Calls/{callSid}.json` | ✅ supported | ❌ disabled | Verified against a pinned package oracle; independent live vendor evidence is not available. |

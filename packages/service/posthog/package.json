@@ -101,6 +101,7 @@
   "dependencies": {
     "@crvouga/mockingbird-runtime": "workspace:*",
     "@crvouga/mockingbird-service-sqlite": "workspace:*",
+    "@noble/hashes": "2.4.0",
     "hono": "4.13.11"
   },
   "devDependencies": {

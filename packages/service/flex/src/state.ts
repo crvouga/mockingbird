@@ -63,7 +63,17 @@ export type PaymentMethodRecord = {
   customer: string | null
 }
 
+export type LastPaymentError = {
+  type: "card_error"
+  code: string
+  decline_code: string
+  message: string
+  payment_method: string
+}
+
 export type PaymentIntentRecord = {
+  last_payment_error?: LastPaymentError | null
+  payment_card_type?: "primary"
   payment_intent_id: string
   amount: number
   amount_received: number | null

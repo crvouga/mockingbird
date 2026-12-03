@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { createHmac } from "node:crypto"
 import { fcParameters } from "@crvouga/mockingbird-testing"
 import fc from "fast-check"
+import { Webhook } from "svix"
 import { defaultCorpus } from "./src/corpus.js"
 import { diffCorpus, fingerprintCorpus } from "./src/corpus-tools.js"
 import {
@@ -776,4 +777,227 @@ describe("A11 verify", () => {
       ["user.get unknown (documented 404 body)", "body", "$.detail"],
     ])
   })
+})
+
+test.each(["duplicate", "reorder", "drop"] as const)(
+  "webhook %s preset affects only its namespace and preserves Svix identity and payload",
+  async (mode) => {
+    const secret = "whsec_dGVzdC1zZWNyZXQ="
+    const verifier = new Webhook(secret)
+    const received: { id: string | null; body: string }[] = []
+    const runtime = createRuntime({
+      webhooks: {
+        url: "https://receiver.test/hooks",
+        secret,
+        retryDelaysMs: [0],
+        fetch: async (request) => {
+          received.push({ id: request.headers.get("svix-id"), body: await request.text() })
+          signatures.push(Object.fromEntries(request.headers))
+          return new Response(null, { status: 204 })
+        },
+      },
+    })
+    const signatures: Record<string, string>[] = []
+    const { orderId } = await createOrder(runtime)
+    const other = { "x-mockingbird-namespace": "other" }
+    const otherUser = await createUser(runtime, "other")
+    const otherOrder = await call(runtime, "POST", "/v3/order", {
+      body: orderBody(otherUser, "CA"),
+      headers: other,
+    })
+    const otherId = (otherOrder.body.order as Json).id
+    await runtime.webhooks?.idle()
+    received.length = 0
+    signatures.length = 0
+    const transition = async (to: string, id = orderId, headers?: Record<string, string>) => {
+      const response = await call(runtime, "POST", `/__admin/orders/${id}/transition`, {
+        body: { to },
+        ...(headers ? { headers } : {}),
+      })
+      expect(response.status).toBe(200)
+      await runtime.webhooks?.idle()
+    }
+    const presets = (await admin(runtime, "GET", "/faults/presets")).body.presets
+    expect(presets).toContainEqual(
+      expect.objectContaining({
+        name: `webhook_${mode}`,
+        description: expect.any(String),
+      }),
+    )
+    const preset = `webhook_${mode}`
+    const armed = await admin(runtime, "POST", "/faults", { preset, count: 1 })
+    expect(armed.status).toBe(201)
+    expect(armed.body).toEqual({ id: preset, preset, namespace: "default", rules: [] })
+    const first = "received.at_home_phlebotomy.requisition_created"
+    const second = "collecting_sample.at_home_phlebotomy.appointment_scheduled"
+    await transition(first)
+    expect(received).toHaveLength(mode === "duplicate" ? 2 : 0)
+    await transition(first, otherId as string, other)
+    expect(received).toHaveLength(mode === "duplicate" ? 3 : 1)
+    await admin(runtime, "POST", "/clock", { advance: "1m" })
+    await transition(second)
+    await transition("collecting_sample.at_home_phlebotomy.draw_completed")
+    const listed = await admin(runtime, "GET", "/webhooks")
+    const deliveries = listed.body.deliveries as {
+      messageId: string
+      event: { event_type: string }
+      attempts: unknown[]
+    }[]
+    const [earlier, later, last] = deliveries.filter(
+      (d) => d.event.event_type === "labtest.order.updated",
+    )
+    expect(earlier?.attempts).toHaveLength(mode === "duplicate" ? 2 : mode === "drop" ? 0 : 1)
+    expect(later?.attempts).toHaveLength(1)
+    expect(last?.attempts).toHaveLength(1)
+    const namespaceIds = received
+      .map((d) => d.id)
+      .filter((id) => deliveries.some((d) => d.messageId === id))
+    expect(namespaceIds).toEqual(
+      mode === "duplicate"
+        ? [
+            earlier?.messageId ?? null,
+            earlier?.messageId ?? null,
+            later?.messageId ?? null,
+            last?.messageId ?? null,
+          ]
+        : mode === "reorder"
+          ? [later?.messageId ?? null, earlier?.messageId ?? null, last?.messageId ?? null]
+          : [later?.messageId ?? null, last?.messageId ?? null],
+    )
+    if (mode === "drop") {
+      const events = (await admin(runtime, "GET", "/webhooks/events")).body.events as unknown[]
+      expect(events).toContainEqual(earlier?.event)
+      expect(
+        (
+          await call(runtime, "POST", `/__admin/webhooks/${earlier?.messageId}/replay`, {
+            headers: other,
+          })
+        ).status,
+      ).toBe(404)
+      expect((await admin(runtime, "POST", `/webhooks/${earlier?.messageId}/replay`)).status).toBe(
+        200,
+      )
+    }
+    for (const [index, delivery] of received.entries()) {
+      expect(verifier.verify(delivery.body, signatures[index] ?? {})).toEqual(
+        JSON.parse(delivery.body),
+      )
+      const recorded = deliveries.find((d) => d.messageId === delivery.id)
+      if (recorded) expect(JSON.parse(delivery.body)).toEqual(recorded.event)
+    }
+    if (mode === "duplicate") expect(received[0]).toEqual(received[1])
+  },
+)
+
+test("a pinned phlebotomy slot uses the real booking flow and is scoped to its order and window", async () => {
+  const runtime = createRuntime()
+  const { orderId } = await createOrder(runtime)
+  const pin = (start: string, id = orderId, namespace = "default") =>
+    admin(runtime, "POST", `/phlebotomy-slots/pin?namespace=${namespace}`, { order_id: id, start })
+  const start = "2030-01-01T15:10:00Z"
+  const missing = await pin(start)
+  expect(missing.status).toBe(404)
+  expect(missing.body.error).toMatchObject({ type: "mockingbird_admin" })
+  for (const invalid of ["2030-01-01T15:10:00", "2030-02-30T15:10:00Z"]) {
+    const response = await pin(invalid)
+    expect(response.status).toBe(400)
+    expect(response.body.error).toMatchObject({ message: expect.stringContaining("start") })
+  }
+  expect(
+    (await admin(runtime, "POST", `/orders/${orderId}/transition`, { to: "requisition_created" }))
+      .status,
+  ).toBe(200)
+  const availability = async (date: string) => {
+    const res = await call(
+      runtime,
+      "POST",
+      `/v3/order/phlebotomy/appointment/availability?start_date=${date}`,
+      {
+        body: { first_line: "1 Main St", city: "San Diego", state: "CA", zip_code: "92101" },
+      },
+    )
+    expect(res.status).toBe(200)
+    return (res.body.slots as { slots: { booking_key: string }[] }[]).flatMap((day) => day.slots)
+  }
+  const path = `/v3/order/${orderId}/phlebotomy/appointment`
+  const originalKey = (await availability("2030-01-01"))[0]?.booking_key
+  const booked = await call(runtime, "POST", `${path}/book`, { body: { booking_key: originalKey } })
+  expect(booked.status).toBe(200)
+  expect((await pin(start, orderId, "other")).status).toBe(404)
+  const pinned = await pin(start)
+  expect(pinned.status).toBe(201)
+  expect(pinned.body).toEqual({
+    booking_key: expect.any(String),
+    start: "2030-01-01T15:10:00.000Z",
+    end: "2030-01-01T15:55:00.000Z",
+  })
+  const key = pinned.body.booking_key
+  expect((await availability("2030-01-01")).some((slot) => slot.booking_key === key)).toBe(true)
+  expect((await availability("2030-02-01")).some((slot) => slot.booking_key === key)).toBe(false)
+  const rescheduled = await call(runtime, "PATCH", `${path}/reschedule`, {
+    body: { booking_key: key },
+  })
+  expect(rescheduled.status).toBe(200)
+  expect(rescheduled.body).toMatchObject({
+    id: booked.body.id,
+    address: booked.body.address,
+    location: booked.body.location,
+    start_at: pinned.body.start,
+    end_at: pinned.body.end,
+  })
+  const events = (await admin(runtime, "GET", "/webhooks/events")).body.events as {
+    event_type: string
+  }[]
+  expect(
+    events.filter((event) => event.event_type === "labtest.appointment.updated").at(-1),
+  ).toMatchObject({
+    data: { event_data: { is_reschedule: true } },
+  })
+  expect((await availability("2030-01-01")).some((slot) => slot.booking_key === key)).toBe(false)
+  const another = await createOrder(runtime)
+  await admin(runtime, "POST", `/orders/${another.orderId}/transition`, {
+    to: "requisition_created",
+  })
+  const reused = await call(
+    runtime,
+    "POST",
+    `/v3/order/${another.orderId}/phlebotomy/appointment/book`,
+    {
+      body: { booking_key: key },
+    },
+  )
+  const invalid = await call(
+    runtime,
+    "POST",
+    `/v3/order/${another.orderId}/phlebotomy/appointment/book`,
+    {
+      body: { booking_key: "unknown" },
+    },
+  )
+  expect(reused.status).toBe(400)
+  expect(reused.body).toEqual(invalid.body)
+  const rebookSlot = await pin("2030-01-02T15:10:00+00:00")
+  expect(rebookSlot.status).toBe(201)
+  const cancel = () =>
+    call(runtime, "PATCH", `${path}/cancel`, {
+      body: { cancellation_reason_id: "796da8c8-e654-4347-8ded-1026410c1976" },
+    })
+  expect((await cancel()).status).toBe(200)
+  const bookPinned = () =>
+    call(runtime, "POST", `${path}/book`, { body: { booking_key: rebookSlot.body.booking_key } })
+  const rebooked = await bookPinned()
+  expect(rebooked.status).toBe(200)
+  expect(rebooked.body.start_at).toBe(rebookSlot.body.start)
+  expect((await cancel()).status).toBe(200)
+  const used = await bookPinned()
+  expect(used.status).toBe(400)
+  expect(used.body).toEqual(invalid.body)
+  const unconsumed = await pin("2030-01-03T15:10:00+00:00")
+  expect(unconsumed.status).toBe(201)
+  await admin(runtime, "POST", "/reset")
+  expect(
+    (await availability("2030-01-01")).some(
+      (slot) => slot.booking_key === unconsumed.body.booking_key,
+    ),
+  ).toBe(false)
 })

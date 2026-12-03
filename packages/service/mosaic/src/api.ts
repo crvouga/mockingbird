@@ -293,6 +293,7 @@ export class MosaicAPI implements FetchAPI {
           return []
         return [lineWire(line, order, this.state.patients.get(String(order.patientAccountId)))]
       })
+      rows.sort((a, b) => b.orderId - a.orderId)
       const offset = Math.max(0, pageIndex - 1) * perPage
       return jsonRes(200, {
         totalRecords: rows.length,

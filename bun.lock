@@ -122,8 +122,10 @@
       "devDependencies": {
         "@crvouga/mockingbird-adapter-node": "workspace:*",
         "@crvouga/mockingbird-core": "workspace:*",
+        "@crvouga/mockingbird-parity": "workspace:*",
         "@crvouga/mockingbird-service": "workspace:*",
         "@crvouga/mockingbird-service-cognito": "workspace:*",
+        "@crvouga/mockingbird-service-elevenlabs": "workspace:*",
         "@crvouga/mockingbird-service-oauth": "workspace:*",
         "@crvouga/mockingbird-service-postgres": "workspace:*",
         "@crvouga/mockingbird-service-redis": "workspace:*",
@@ -1145,6 +1147,7 @@
         "@crvouga/mockingbird-service-sentry": "workspace:*",
         "@crvouga/mockingbird-service-ses": "workspace:*",
         "@crvouga/mockingbird-service-shopify": "workspace:*",
+        "@crvouga/mockingbird-service-sinch": "workspace:*",
         "@crvouga/mockingbird-service-slack": "workspace:*",
         "@crvouga/mockingbird-service-sns": "workspace:*",
         "@crvouga/mockingbird-service-sqs": "workspace:*",
@@ -1463,6 +1466,7 @@
         "@crvouga/mockingbird-service-sqlite": "workspace:*",
         "@noble/ciphers": "2.4.0",
         "@noble/hashes": "2.4.0",
+        "fast-check": "4.9.0",
         "hono": "4.13.11",
       },
       "devDependencies": {
@@ -1478,7 +1482,6 @@
         "@crvouga/mockingbird-service-sqlite": "workspace:*",
         "@crvouga/mockingbird-sqlite": "workspace:*",
         "@crvouga/mockingbird-testing": "workspace:*",
-        "fast-check": "4.9.0",
       },
     },
     "packages/service/emqx": {
@@ -2089,6 +2092,7 @@
         "@crvouga/mockingbird-testing": "workspace:*",
         "@tryvital/vital-node": "3.1.551",
         "fast-check": "4.9.0",
+        "svix": "1.41.0",
         "wrangler": "^4.151.3",
       },
     },
@@ -3011,6 +3015,7 @@
       "dependencies": {
         "@crvouga/mockingbird-runtime": "workspace:*",
         "@crvouga/mockingbird-service-sqlite": "workspace:*",
+        "@noble/hashes": "2.4.0",
         "hono": "4.13.11",
       },
       "devDependencies": {
@@ -3435,6 +3440,33 @@
         "@crvouga/mockingbird-sqlite": "workspace:*",
         "@crvouga/mockingbird-testing": "workspace:*",
         "@shopify/admin-api-client": "2.0.1",
+        "fast-check": "4.9.0",
+      },
+    },
+    "packages/service/sinch": {
+      "name": "@crvouga/mockingbird-service-sinch",
+      "version": "0.0.0-development",
+      "bin": {
+        "mockingbird-sinch": "./dist/cli.js",
+      },
+      "dependencies": {
+        "@crvouga/mockingbird-runtime": "workspace:*",
+        "@crvouga/mockingbird-service-sqlite": "workspace:*",
+        "@noble/hashes": "2.4.0",
+        "hono": "4.13.11",
+      },
+      "devDependencies": {
+        "@crvouga/mockingbird-adapter-node": "workspace:*",
+        "@crvouga/mockingbird-core": "workspace:*",
+        "@crvouga/mockingbird-credentials": "workspace:*",
+        "@crvouga/mockingbird-http-codec": "workspace:*",
+        "@crvouga/mockingbird-openapi": "workspace:*",
+        "@crvouga/mockingbird-openapi-codegen": "workspace:*",
+        "@crvouga/mockingbird-openapi-metadata": "workspace:*",
+        "@crvouga/mockingbird-parity": "workspace:*",
+        "@crvouga/mockingbird-service": "workspace:*",
+        "@crvouga/mockingbird-sqlite": "workspace:*",
+        "@crvouga/mockingbird-testing": "workspace:*",
         "fast-check": "4.9.0",
       },
     },
@@ -4318,6 +4350,7 @@
         "@crvouga/mockingbird-service-sentry": "workspace:*",
         "@crvouga/mockingbird-service-ses": "workspace:*",
         "@crvouga/mockingbird-service-shopify": "workspace:*",
+        "@crvouga/mockingbird-service-sinch": "workspace:*",
         "@crvouga/mockingbird-service-slack": "workspace:*",
         "@crvouga/mockingbird-service-sns": "workspace:*",
         "@crvouga/mockingbird-service-sqlite": "workspace:*",
@@ -4456,6 +4489,7 @@
         "@crvouga/mockingbird-service-sentry": "workspace:*",
         "@crvouga/mockingbird-service-ses": "workspace:*",
         "@crvouga/mockingbird-service-shopify": "workspace:*",
+        "@crvouga/mockingbird-service-sinch": "workspace:*",
         "@crvouga/mockingbird-service-slack": "workspace:*",
         "@crvouga/mockingbird-service-sns": "workspace:*",
         "@crvouga/mockingbird-service-sqs": "workspace:*",
@@ -5237,6 +5271,8 @@
     "@crvouga/mockingbird-service-ses": ["@crvouga/mockingbird-service-ses@workspace:packages/service/ses"],
 
     "@crvouga/mockingbird-service-shopify": ["@crvouga/mockingbird-service-shopify@workspace:packages/service/shopify"],
+
+    "@crvouga/mockingbird-service-sinch": ["@crvouga/mockingbird-service-sinch@workspace:packages/service/sinch"],
 
     "@crvouga/mockingbird-service-slack": ["@crvouga/mockingbird-service-slack@workspace:packages/service/slack"],
 

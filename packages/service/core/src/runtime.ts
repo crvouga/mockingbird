@@ -53,7 +53,12 @@ import {
   SNAPSHOT_FORMAT,
   type SnapshotDocument,
 } from "./controls.js"
-import { type CredentialRegistry, createCredentialRegistry, maskCredential } from "./credentials.js"
+import {
+  anyCredential,
+  type CredentialRegistry,
+  createCredentialRegistry,
+  maskCredential,
+} from "./credentials.js"
 import {
   type FaultHit,
   type FaultPreset,
@@ -143,6 +148,11 @@ export type RuntimeOptions<T extends ServiceInstance> = {
   /** Reject unsupported forwarding surfaces before any network request. */
   canForward?: (request: Request) => boolean
   upstreamRequest?: (request: Request, baseUrl: string) => Request
+  /** Return an emulated refusal before request fault rules are consumed. Read from a request clone. */
+  beforeFaults?: (
+    instance: T,
+    request: Request,
+  ) => Response | undefined | Promise<Response | undefined>
   /** Service name, e.g. `"junction"`. Also the default namespace's storage key. */
   name: string
   /** Build the instance backing one namespace. Called once per namespace, on first use. */
@@ -1635,6 +1645,7 @@ export const createRuntime = <T extends ServiceInstance>(
           namespace,
           headers: request.headers,
           query: url.searchParams,
+          credential: () => options.credential?.(request) ?? anyCredential(request),
           // Read from a copy, so the service still gets the body. Not JSON: nothing to match.
           readJson: async (): Promise<unknown> => {
             try {
@@ -1645,18 +1656,8 @@ export const createRuntime = <T extends ServiceInstance>(
           },
           wait,
         }
-        let hits: FaultHit[]
-        try {
-          await wait(latency.take(namespace, operationId) + (requested?.delay ?? 0))
-          hits = scripted.length > 0 ? await faults.fire(scripted, candidate) : []
-          if (!hits.some((hit) => hit.drop || hit.response))
-            hits.push(...(await faults.take({ ...candidate, now: requestClock.now() })))
-        } catch (error) {
-          // The client gave up while the request was being held.
-          log(0)
-          throw error
-        }
-        const final = hits.find((hit) => hit.drop || hit.response)
+        let hits: FaultHit[] = []
+        let final: FaultHit | undefined
         /** A response is done: cut it short if asked to, name the fault, take the snapshot. */
         const finish = (response: Response): Response => {
           let out = response
@@ -1674,6 +1675,34 @@ export const createRuntime = <T extends ServiceInstance>(
           }
           return stamp(out)
         }
+        const upstream = getUpstream(namespace)
+        const wantsForward = (requested?.upstream ?? upstream?.mode) === "forward"
+        try {
+          await wait(latency.take(namespace, operationId) + (requested?.delay ?? 0))
+          if (!wantsForward && options.beforeFaults) {
+            const early = await options.beforeFaults(instanceFor(storage, namespace), request)
+            if (early) {
+              log(early.status, undefined, early)
+              return finish(early)
+            }
+          }
+          hits = scripted.length > 0 ? await faults.fire(scripted, candidate) : []
+          if (!hits.some((hit) => hit.drop || hit.response)) {
+            const now = requestClock.now()
+            hits.push(
+              ...(await faults.take({
+                ...candidate,
+                now,
+                clockNow: requestClock.now,
+              })),
+            )
+          }
+        } catch (error) {
+          // The client gave up while the request was being held.
+          log(0)
+          throw error
+        }
+        final = hits.find((hit) => hit.drop || hit.response)
         if (final?.drop) {
           log(0, final.id)
           throw new DroppedConnectionError(final.timeout ? "timeout" : "drop")
@@ -1682,8 +1711,6 @@ export const createRuntime = <T extends ServiceInstance>(
           log(final.response.status, final.id)
           return finish(final.response)
         }
-        const upstream = getUpstream(namespace)
-        const wantsForward = (requested?.upstream ?? upstream?.mode) === "forward"
         if (wantsForward) {
           if (!options.upstream || !upstream)
             return refuse(409, "an upstream fetch and baseUrl are required")

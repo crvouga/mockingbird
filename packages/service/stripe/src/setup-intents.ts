@@ -13,11 +13,11 @@ import {
 } from "./internal.js"
 import { matchesCreated, paginate } from "./list.js"
 import { bodyParams, type Params, queryParams } from "./params.js"
-import { paymentMethodFromParams } from "./payment-intents.js"
+import { paymentMethodFromParams, requestThreeDSecure } from "./payment-intents.js"
 import { attachPaymentMethod } from "./payments.js"
 import { renderPaymentMethod, renderSetupIntent } from "./render.js"
 import { type PaymentMethodRecord, type SetupIntentRecord, seconds } from "./state.js"
-import { chargeOutcomeFor } from "./test-tokens.js"
+import { authenticationFor, chargeOutcomeFor } from "./test-tokens.js"
 
 const requireSetupIntent = (scope: RequestScope, id: string) => {
   const intent = scope.account.setupIntents.get(id)
@@ -38,14 +38,16 @@ export const confirmSetup = (
   autoAuthenticate = false,
 ): SetupIntentRecord => {
   const outcome = chargeOutcomeFor(method.token)
+  const authentication = authenticationFor(outcome, intent.request_three_d_secure)
   // A card that declines every charge still attaches (`tok_chargeCustomerFail`); insufficient
   // funds only shows up when money moves. Generic declines and expired cards fail the setup.
-  const setupFails =
+  const decline =
     outcome.kind === "card_error" &&
     method.token !== "tok_chargeCustomerFail" &&
     (outcome.decline_code === "generic_decline" || outcome.decline_code === "expired_card")
-  if (setupFails) {
-    const decline = outcome
+      ? outcome
+      : authentication?.lookupFailure
+  if (decline !== undefined) {
     const rendered = renderPaymentMethod(method)
     const failed: SetupIntentRecord = {
       ...intent,
@@ -69,7 +71,7 @@ export const confirmSetup = (
       setup_intent: renderedIntent,
     })
   }
-  if (outcome.kind === "authenticate" && !autoAuthenticate) {
+  if (authentication !== undefined && !autoAuthenticate) {
     const waiting: SetupIntentRecord = {
       ...intent,
       payment_method: method.id,
@@ -91,6 +93,15 @@ export const confirmSetup = (
     intent.customer !== null && method.customer === null
       ? attachPaymentMethod(scope, method, intent.customer)
       : method
+  if (
+    attached.customer !== null &&
+    attached.customer === intent.customer &&
+    intent.usage === "off_session"
+  )
+    scope.account.paymentMethods.update(attached.id, {
+      ...attached,
+      off_session_setup_customer: attached.customer,
+    })
   const succeeded: SetupIntentRecord = {
     ...intent,
     last_setup_error: null,
@@ -171,6 +182,7 @@ export const setupIntentHandlers = (services: Services): Record<string, Operatio
                   ? automatic.allow_redirects
                   : "always",
             },
+      request_three_d_secure: requestThreeDSecure(params),
       next_action: null,
     }
     scope.account.setupIntents.insert(id, record)
@@ -193,6 +205,7 @@ export const setupIntentHandlers = (services: Services): Record<string, Operatio
     const method = paymentMethodFromParams(scope, params)
     const next: SetupIntentRecord = {
       ...current,
+      request_three_d_secure: requestThreeDSecure(params) ?? current.request_three_d_secure,
       customer: stringOf(params, "customer") ?? current.customer,
       description: stringOf(params, "description") ?? current.description,
       metadata: mergeRecordMetadata(current.metadata, params.metadata),
@@ -223,7 +236,11 @@ export const setupIntentHandlers = (services: Services): Record<string, Operatio
         undefined,
         "setup_intent_unexpected_state",
       )
-    return jsonResponse(200, renderSetupIntent(confirmSetup(scope, current, method)))
+    const withOptions = {
+      ...current,
+      request_three_d_secure: requestThreeDSecure(params) ?? current.request_three_d_secure,
+    }
+    return jsonResponse(200, renderSetupIntent(confirmSetup(scope, withOptions, method)))
   },
   PostSetupIntentsIntentCancel: async (context) => {
     const scope = requestScope(services, context)

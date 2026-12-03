@@ -14,6 +14,7 @@ import { parseScript, type Script } from "./scripts.js"
 import { EMBEDDING_MODES, type EmbeddingMode, type Settings } from "./state.js"
 
 const MODEL_PATH = "/model/"
+const MODEL_INFERENCE_PATH = "^/model/[^/]+/(converse|converse-stream|invoke)$"
 
 /** A preset that switches on one `bedrock_fault` for every model and harness call. */
 const everyCall = (description: string, params: Record<string, unknown>): FaultPreset => ({
@@ -53,6 +54,20 @@ export const BEDROCK_PRESETS: Record<string, FaultPreset> = {
     { type: "truncated_frame", afterChunks: 1 },
   ),
   model_timeout: everyCall("408 ModelTimeoutException", { type: "model_timeout" }),
+  model_error: {
+    description: "424 ModelErrorException before the first chunk",
+    rules: [{ pathPattern: MODEL_INFERENCE_PATH, effect: "bedrock_model_error" }],
+  },
+  model_not_ready: {
+    description: "429 ModelNotReadyException before the first chunk",
+    rules: [
+      {
+        pathPattern: MODEL_INFERENCE_PATH,
+        effect: "bedrock_fault",
+        params: { type: "model_not_ready" },
+      },
+    ],
+  },
   service_unavailable: everyCall("503 ServiceUnavailableException", {
     type: "service_unavailable",
   }),
