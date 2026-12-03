@@ -17,7 +17,7 @@ import {
 import type { SqliteClient } from "@crvouga/mockingbird-sqlite"
 import type { Hono } from "hono"
 import { listCampaigns, listRewards } from "./campaigns.js"
-import { Commissions } from "./commissions.js"
+import { Commissions, type CommissionWebhook } from "./commissions.js"
 import { document, type SupportedOperationId } from "./generated/openapi.js"
 import {
   type CampaignReward,
@@ -85,8 +85,9 @@ export type LeadBecomesReferralWebhook = {
 export type FirstPromoterAPIOptions = APIOptions & {
   /** Initial per-namespace settings (campaigns, website, autoConvert). */
   settings?: Partial<Settings>
-  /** Called for every webhook-worthy event; the runtime signs and delivers it. */
+  /** Called for legacy referral conversions. */
   onWebhook?: (event: LeadBecomesReferralWebhook) => void
+  onCommissionWebhook?: (event: CommissionWebhook) => void
 }
 
 const error = (status: number, message: string) => jsonRes(status, { message })
@@ -170,7 +171,7 @@ export class FirstPromoterAPI implements FetchAPI {
     this.now = options.now ?? (() => Date.now())
     this.onWebhook = options.onWebhook
     this.state = new FirstPromoterState(sqlite, namespace, options.settings ?? {})
-    this.commissions = new Commissions(this.state, this.now)
+    this.commissions = new Commissions(this.state, this.now, options.onCommissionWebhook)
     this.v1 = new V1(this)
     const handlers = defineOperations<SupportedOperationId>({
       TrackSignup: (context) => this.trackSignup(context),
@@ -868,7 +869,8 @@ export class FirstPromoterAPI implements FetchAPI {
       "discount_per",
     ]
     const unit: CommissionUnit = units.find((value) => value === reward?.unit) ?? "cash"
-    const { sale, referral } = this.sqlite.transaction(() => {
+    let referralEvent: LeadBecomesReferralWebhook | undefined
+    const { sale, referral, commission } = this.sqlite.transaction(() => {
       const referral =
         tracked ??
         this.createReferral(
@@ -905,9 +907,13 @@ export class FirstPromoterAPI implements FetchAPI {
         created_at: this.iso(),
       }
       this.state.sales.insert(eventId, row)
-      this.convertReferral(referral.id, saleAmount, unit === "cash" ? earned : 0)
-      return { sale: row, referral }
+      this.convertReferral(referral.id, saleAmount, unit === "cash" ? earned : 0, (event) => {
+        referralEvent = event
+      })
+      return { sale: row, referral, commission }
     })
+    if (commission) this.commissions.publishAutoApproved(commission)
+    if (referralEvent) this.onWebhook?.(referralEvent)
     return jsonRes(200, {
       id: sale.id,
       etype: "sale",
@@ -953,6 +959,7 @@ export class FirstPromoterAPI implements FetchAPI {
     referralId: number,
     saleAmount: number,
     credit?: number,
+    publish = this.onWebhook,
   ): ReferralRecord | undefined {
     const referral = this.state.referrals.get(String(referralId))
     if (!referral || referral.promoter_id === null) return undefined
@@ -983,7 +990,7 @@ export class FirstPromoterAPI implements FetchAPI {
     this.state.promoters.update(String(promoter.id), updated)
     const reward = campaign?.referralRewards[0]
     const enrolment = promoter.campaigns.find((c) => c.campaign_id === referral.campaign_id)
-    this.onWebhook?.({
+    publish?.({
       event: {
         id: this.state.next("event") + 50_000_000,
         type: "lead_becomes_referral",

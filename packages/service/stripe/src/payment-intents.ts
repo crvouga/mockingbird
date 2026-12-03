@@ -17,6 +17,7 @@ import {
   stringOf,
 } from "./internal.js"
 import { matchesCreated, paginate } from "./list.js"
+import { assertMinimumCharge } from "./minimum-charge.js"
 import { bodyParams, type Params, queryParams } from "./params.js"
 import {
   confirmIntent,
@@ -27,6 +28,14 @@ import {
 import { renderCharge, renderPaymentIntent } from "./render.js"
 import { searchRecords } from "./search.js"
 import { type PaymentIntentRecord, type PaymentMethodRecord, seconds } from "./state.js"
+
+export const requestThreeDSecure = (params: Record<string, unknown>) => {
+  const card = recordOf(recordOf(params.payment_method_options)?.card)
+  const request = card?.request_three_d_secure
+  return request === "any" || request === "challenge" || request === "automatic"
+    ? request
+    : undefined
+}
 
 const DEFAULT_PAYMENT_METHOD_TYPES = ["card", "link"]
 
@@ -118,6 +127,7 @@ export const paymentIntentHandlers = (services: Services): Record<string, Operat
       if (amount === undefined) throw parameterMissing("amount")
       const currency = stringOf(params, "currency")
       if (currency === null) throw parameterMissing("currency")
+      assertMinimumCharge(amount, currency)
       const customer = stringOf(params, "customer")
       if (customer !== null) requireLiveCustomer(scope, customer)
       const method = paymentMethodFromParams(scope, params)
@@ -164,6 +174,7 @@ export const paymentIntentHandlers = (services: Services): Record<string, Operat
                     ? automatic.allow_redirects
                     : "always",
               },
+        request_three_d_secure: requestThreeDSecure(params),
         next_action: null,
       }
       scope.account.paymentIntents.insert(id, record)
@@ -220,9 +231,11 @@ export const paymentIntentHandlers = (services: Services): Record<string, Operat
             "payment_intent_unexpected_state",
           )
       }
+      if (amount !== undefined) assertMinimumCharge(amount, current.currency)
       const method = paymentMethodFromParams(scope, params)
       const next: PaymentIntentRecord = {
         ...current,
+        request_three_d_secure: requestThreeDSecure(params) ?? current.request_three_d_secure,
         amount: amount ?? current.amount,
         customer: customer ?? current.customer,
         description: stringOf(params, "description") ?? current.description,
@@ -251,6 +264,7 @@ export const paymentIntentHandlers = (services: Services): Record<string, Operat
           undefined,
           "payment_intent_unexpected_state",
         )
+      assertMinimumCharge(current.amount, current.currency)
       const method =
         paymentMethodFromParams(scope, params) ??
         (current.payment_method === null
@@ -262,10 +276,11 @@ export const paymentIntentHandlers = (services: Services): Record<string, Operat
           undefined,
           "payment_intent_unexpected_state",
         )
-      const withFutureUsage =
-        stringOf(params, "setup_future_usage") === null
-          ? current
-          : { ...current, setup_future_usage: stringOf(params, "setup_future_usage") }
+      const withFutureUsage = {
+        ...current,
+        setup_future_usage: stringOf(params, "setup_future_usage") ?? current.setup_future_usage,
+        request_three_d_secure: requestThreeDSecure(params) ?? current.request_three_d_secure,
+      }
       return jsonResponse(
         200,
         render(confirm(scope, withFutureUsage, method, booleanOf(params.off_session) === true)),

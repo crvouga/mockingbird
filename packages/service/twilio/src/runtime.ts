@@ -6,6 +6,7 @@ import {
   createWebhookHub,
   type FaultPreset,
   fromBase64,
+  HttpError,
   type MockControls,
   outboxAdminRoutes,
   type RequestLog,
@@ -17,9 +18,16 @@ import {
   type WebhookHub,
 } from "@crvouga/mockingbird-service"
 import type { SqliteClient } from "@crvouga/mockingbird-sqlite"
-import { document } from "./generated/openapi.js"
+import {
+  deliveryErrors,
+  e164,
+  type RecipientRule,
+  refusalMessages,
+  type StatusChange,
+} from "./delivery.js"
 import type { TwilioAPIOptions } from "./index.js"
-import { DEFAULT_ACCOUNT_SID, TWILIO_NAMESPACE, TwilioAPI } from "./index.js"
+import { DEFAULT_ACCOUNT_SID, TWILIO_NAMESPACE, TwilioAPI, twilioError } from "./index.js"
+import { vendorDocument } from "./native-operations.js"
 import type { ValidationError } from "./phone.js"
 import { routeByHost } from "./rewrite.js"
 import { hexOf, type VerifySettings } from "./state.js"
@@ -279,6 +287,28 @@ export const createRuntime = (options: TwilioRuntimeOptions = {}): TwilioRuntime
     endpoints,
     fetch: send,
   })
+  // Only process-local timer handles live here. Pending transitions are persisted by TwilioAPI.
+  const timers: Record<string, ReturnType<typeof setTimeout>> = Object.create(null)
+  const clearTick = (namespace: string) => {
+    const timer = timers[namespace]
+    if (timer !== undefined) clearTimeout(timer)
+    delete timers[namespace]
+  }
+  let runtimeRef: ServiceRuntime<TwilioAPI> | undefined
+  const tick = (namespace: string) => {
+    clearTick(namespace)
+    if (!runtimeRef?.namespaces().includes(namespace)) return
+    const next = runtimeRef.instance(namespace).tickDeliveries()
+    const clock = runtimeRef.namespaceClock(namespace).state()
+    if (next !== undefined && !clock.frozen) {
+      const timer = setTimeout(
+        () => tick(namespace),
+        Math.min(Math.max(1, next - clock.now), 2 ** 31 - 1),
+      )
+      if (typeof timer === "object" && "unref" in timer) timer.unref()
+      timers[namespace] = timer
+    }
+  }
   const runtime = createServiceRuntime<TwilioAPI>({
     name: TWILIO_NAMESPACE,
     ...(options.upstream ? { upstream: options.upstream } : {}),
@@ -291,7 +321,7 @@ export const createRuntime = (options: TwilioRuntimeOptions = {}): TwilioRuntime
       )
       return upstreamRequest(new Request(url, request), baseUrl)
     },
-    document,
+    document: vendorDocument,
     ...(options.sqlite ? { sqlite: options.sqlite } : {}),
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.seed !== undefined ? { seed: options.seed } : {}),
@@ -300,6 +330,8 @@ export const createRuntime = (options: TwilioRuntimeOptions = {}): TwilioRuntime
     ...(options.adminControls !== undefined ? { adminControls: options.adminControls } : {}),
     ...(options.onLog ? { onLog: options.onLog } : {}),
     credential: (request) => basicAuth(request)?.username,
+    beforeFaults: (api, request) => api.beforeFaults(request),
+    onClockChange: (namespace) => queueMicrotask(() => tick(namespace)),
     presets: TWILIO_PRESETS,
     webhooks: hub,
     create: ({ sqlite, namespace, publicNamespace, adminPrefix, clock, rng }) =>
@@ -312,6 +344,40 @@ export const createRuntime = (options: TwilioRuntimeOptions = {}): TwilioRuntime
         publicNamespace,
         adminPrefix,
         now: clock.now,
+        onDeliveryScheduled: () => {
+          if (namespace !== publicNamespace) return
+          clearTick(publicNamespace)
+          timers[publicNamespace] = setTimeout(() => tick(publicNamespace), 0)
+        },
+        onMessageStatus: (message, callback, requestToken) => {
+          const token =
+            options.accounts?.[message.account_sid] ??
+            (app && message.account_sid === (app.accountSid ?? DEFAULT_ACCOUNT_SID)
+              ? app.authToken
+              : undefined) ??
+            requestToken
+          const params = {
+            MessageSid: message.sid,
+            SmsSid: message.sid,
+            MessageStatus: message.status,
+            SmsStatus: message.status,
+            AccountSid: message.account_sid,
+            From: message.from ?? "",
+            To: message.to,
+            ApiVersion: message.api_version,
+            ...(message.error_code !== null ? { ErrorCode: String(message.error_code) } : {}),
+          }
+          hub.publish({
+            namespace: publicNamespace,
+            type: "sms.status",
+            id: `${message.sid}:${message.status}`,
+            body: new URLSearchParams(params).toString(),
+            form: params,
+            ...(callback && token
+              ? { endpoint: { url: callback, secret: token, retry: false as const } }
+              : {}),
+          })
+        },
         random: rng.next,
         ...(options.verify ? { verify: options.verify } : {}),
         ...(options.accounts ? { accounts: options.accounts } : {}),
@@ -319,6 +385,8 @@ export const createRuntime = (options: TwilioRuntimeOptions = {}): TwilioRuntime
     describe: () => ({ webhooks: app ? "on" : "off" }),
     admin: adminRoutes,
   })
+
+  runtimeRef = runtime
 
   const publish = async (
     namespace: string,
@@ -350,7 +418,12 @@ export const createRuntime = (options: TwilioRuntimeOptions = {}): TwilioRuntime
     return { params, deliveries }
   }
 
-  const accountSid = (override?: string) => override ?? app?.accountSid ?? DEFAULT_ACCOUNT_SID
+  const configuredAccounts = Object.keys(options.accounts ?? {})
+  const accountSid = (override?: string) =>
+    override ??
+    app?.accountSid ??
+    (configuredAccounts.length === 1 ? configuredAccounts[0] : undefined) ??
+    DEFAULT_ACCOUNT_SID
 
   const inboundSms = (input: InboundSmsInput, namespace = "default") => {
     const instance = runtime.instance(namespace)
@@ -378,6 +451,7 @@ export const createRuntime = (options: TwilioRuntimeOptions = {}): TwilioRuntime
       params[`MediaContentType${index}`] = item.contentType ?? "image/jpeg"
     })
     Object.assign(params, input.params ?? {})
+    instance.applyOptOutKeyword(params)
     return publish(namespace, "sms.inbound", params, sid)
   }
 
@@ -446,6 +520,9 @@ export const createRuntime = (options: TwilioRuntimeOptions = {}): TwilioRuntime
   const inner = runtime.fetch
   return Object.assign(runtime, {
     webhooks: hub,
+    stop: () => {
+      for (const namespace of Object.keys(timers)) clearTick(namespace)
+    },
     inboundSms,
     voiceWebhook,
     fetch: async (request: Request) =>
@@ -473,6 +550,61 @@ const acceptRawRecording = async (request: Request): Promise<Request> => {
     headers,
     body: JSON.stringify(bytes.length > 0 ? { wavBase64: btoa(binary) } : {}),
   })
+}
+
+const parseStatusChange = (input: unknown): StatusChange | undefined => {
+  if (!isRecord(input)) return undefined
+  const { status, errorCode } = input
+  if (
+    status !== "sent" &&
+    status !== "delivered" &&
+    status !== "undelivered" &&
+    status !== "failed"
+  )
+    return undefined
+  if (errorCode === undefined) return { status }
+  if (
+    (status !== "failed" && status !== "undelivered") ||
+    typeof errorCode !== "number" ||
+    !Object.hasOwn(deliveryErrors, errorCode)
+  )
+    return undefined
+  return { status, errorCode: errorCode as StatusChange["errorCode"] & number }
+}
+
+const parseRecipientRule = (input: unknown): RecipientRule | undefined => {
+  if (!isRecord(input) || Object.keys(input).some((key) => key !== "refuse" && key !== "deliver"))
+    return undefined
+  const rule: RecipientRule = {}
+  if (input.refuse !== undefined) {
+    if (!isRecord(input.refuse)) return undefined
+    const { code, status } = input.refuse
+    if (typeof code !== "number" || !Object.hasOwn(refusalMessages, code)) return undefined
+    if (
+      status !== undefined &&
+      (typeof status !== "number" || !Number.isInteger(status) || status < 400 || status > 499)
+    )
+      return undefined
+    rule.refuse = {
+      code: code as keyof typeof refusalMessages,
+      ...(status !== undefined ? { status } : {}),
+    }
+  }
+  if (input.deliver !== undefined) {
+    const change = parseStatusChange(input.deliver)
+    if (!change || !isRecord(input.deliver)) return undefined
+    const { afterMs } = input.deliver
+    if (
+      afterMs !== undefined &&
+      (typeof afterMs !== "number" ||
+        !Number.isSafeInteger(afterMs) ||
+        afterMs < 0 ||
+        afterMs > 8e15)
+    )
+      return undefined
+    rule.deliver = { ...change, ...(afterMs !== undefined ? { afterMs } : {}) }
+  }
+  return rule
 }
 
 const adminRoutes = (runtime: ServiceRuntime<TwilioAPI>): AdminRoutes => {
@@ -560,8 +692,63 @@ const adminRoutes = (runtime: ServiceRuntime<TwilioAPI>): AdminRoutes => {
       const { wavBase64: _bytes, ...metadata } = recording
       return json(200, metadata)
     },
-    "GET /messages": ({ namespace }) =>
-      json(200, { messages: runtime.instance(namespace).messages() }),
+    "GET /messages": ({ namespace }) => {
+      const api = runtime.instance(namespace)
+      api.tickDeliveries()
+      return json(200, { messages: api.messages() })
+    },
+    "POST /messages/:sid/status": ({ params, body, namespace }) => {
+      const change = parseStatusChange(body)
+      if (!change) return twilioError(400, 20001, "Invalid Message status or errorCode")
+      const api = runtime.instance(namespace)
+      api.tickDeliveries()
+      try {
+        return json(200, api.changeMessageStatus(params.sid as string, change))
+      } catch (error) {
+        if (error instanceof HttpError) return error.toResponse()
+        throw error
+      }
+    },
+    "GET /recipients": ({ namespace }) =>
+      json(200, {
+        recipients: runtime
+          .instance(namespace)
+          .state.recipients.list()
+          .map(({ id, value }) => ({
+            phoneNumber: id,
+            ...value,
+          })),
+      }),
+    "GET /recipients/:e164": ({ namespace, params }) => {
+      const phoneNumber = params.e164 as string
+      const rule = runtime.instance(namespace).state.recipients.get(phoneNumber)
+      return rule
+        ? json(200, { phoneNumber, ...rule })
+        : adminError(404, "recipient rule not found")
+    },
+    "PUT /recipients/:e164": ({ namespace, params, body }) => {
+      const phoneNumber = params.e164 as string
+      const rule = parseRecipientRule(body)
+      if (!e164.test(phoneNumber) || !rule)
+        return adminError(400, "expected an E.164 phone number and a valid refuse or deliver rule")
+      const recipients = runtime.instance(namespace).state.recipients
+      if (recipients.has(phoneNumber)) recipients.update(phoneNumber, rule)
+      else recipients.insert(phoneNumber, rule)
+      return json(200, { phoneNumber, ...rule })
+    },
+    "DELETE /recipients/:e164": ({ namespace, params }) => {
+      const phoneNumber = params.e164 as string
+      if (!e164.test(phoneNumber)) return adminError(400, "expected an E.164 phone number")
+      const state = runtime.instance(namespace).state
+      let deleted = state.recipients.delete(phoneNumber)
+      for (const { id } of state.optOuts.list()) {
+        if ((JSON.parse(id) as string[])[1] === phoneNumber) {
+          state.optOuts.delete(id)
+          deleted = true
+        }
+      }
+      return json(200, { deleted })
+    },
     "POST /inbound/sms": async ({ body, namespace }) => {
       if (!isRecord(body) || typeof body.from !== "string" || typeof body.body !== "string") {
         return adminError(400, 'expected {"from": "+1…", "body": "…", "to"?, "media"?}')

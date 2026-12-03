@@ -730,6 +730,26 @@ curl -X POST localhost:8787/__admin/faults -d '{"method":"POST",
 A body that is missing, not JSON, or not a JSON object never matches. See the
 [fault rule reference](../../../docs/admin-controls/FAULTS.md#match-on-the-request-body).
 
+### Pinning a phlebotomy slot
+
+Once an order has a phlebotomy appointment with a known booking key, call
+`POST /__admin/phlebotomy-slots/pin` with `{"order_id":"…","start":"2030-01-01T15:10:00Z"}`.
+The route returns 201 with `booking_key`, `start`, and `end`. It normalizes the instant to UTC,
+adds 45 minutes, and copies the current key's address, ZIP, provider, and location. A missing booking
+context returns 404. A malformed or offset-free `start` returns 400 with an admin error naming the field.
+
+Pass the key to the regular reschedule route for that order. The normal appointment update and
+`labtest.appointment.updated` webhook carry the pinned times and the reschedule flag. The regular book
+route also accepts an unused key when the order can be booked again. Keys follow the same consumption
+checks as generated slots and are scoped to their original order and namespace. Availability includes
+unused, future pins for the matching address inside its requested date window. Reset clears the pins.
+
+This is an emulator control (#935). Junction's public appointment documentation supplies the
+[availability](https://docs.junction.com/api-reference/lab-testing/at-home-phlebotomy/appointment-availability),
+[booking](https://docs.junction.com/api-reference/lab-testing/at-home-phlebotomy/appointment-booking),
+and [rescheduling](https://docs.junction.com/api-reference/lab-testing/at-home-phlebotomy/appointment-rescheduling)
+context. The pin behavior is verified by local acceptance tests.
+
 ## Webhooks
 
 With `webhooks` / `--webhook-url`, every event is delivered signed, with retries:
@@ -744,6 +764,23 @@ With `webhooks` / `--webhook-url`, every event is delivered signed, with retries
 - Any 2xx is delivered; anything else is retried on Svix's schedule (immediately, 5 s, 5 min,
   30 min, 2 h, 5 h, 10 h, 10 h) or `retryDelaysMs`. `POST /__admin/webhooks/flush` runs pending
   retries now; `POST /__admin/webhooks/{id}/replay` redelivers one message.
+
+With a receiver configured, use `POST /__admin/faults` with
+`{"preset":"webhook_duplicate","count":1}` to arm a delivery fault in the calling namespace.
+`GET /__admin/faults/presets` lists all three presets. The preset response includes
+`id` (the preset name), `namespace`, `preset`, and an empty `rules` array. The count defaults to one.
+
+- `webhook_duplicate` sends two copies with the same message ID and body and records both attempts
+  on the one message.
+- `webhook_reorder` holds one message until the next message in the namespace is attempted, then
+  sends the held one. Count applies to pairs. Flushing or replaying can release a held message early.
+- `webhook_drop` keeps the event and its message ID with zero attempts. Replay delivers that message
+  on demand.
+
+The presets apply to all emitted event types. Reset clears armed faults and held messages.
+Local acceptance tests verify each signature with the official Svix SDK. The fault modes are
+emulator controls (#934). Junction documents signed delivery and retries in its
+[webhook retry policy](https://docs.junction.com/webhooks/retry-policy).
 
 ```ts
 import { Webhook } from "svix"

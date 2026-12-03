@@ -251,6 +251,34 @@ curl -X POST localhost:8787/__admin/faults/presets/slow -d '{"count": 2}'
 }
 ```
 
+## Rate limits
+
+Use a stored `limit` rule to exercise a client's backoff and recovery:
+
+```bash
+curl -X POST localhost:8787/__admin/faults -d '{
+  "operationId": "CreateCharge",
+  "limit": { "requests": 3, "per": "10s", "key": "credential", "window": "sliding" },
+  "headers": { "x-vendor-quota": "3" },
+  "body": { "error": "too_many_requests" }
+}'
+```
+
+The first `requests` matching calls use the available capacity and continue through the normal request pipeline. Once the window is full, matching calls receive `429` by default. Set `status`, `headers` and `body` to model the vendor's refusal. The rule computes `Retry-After` in whole seconds rounded up until the next slot opens, replacing any value supplied for that header. Refused calls do not consume more capacity or reach the vendor handler. The journal records the fault response.
+
+| Limit field | Meaning |
+| --- | --- |
+| `requests` | Positive integer capacity |
+| `per` | Positive duration. Listings show milliseconds |
+| `key` | `namespace` by default. `credential` gives each credential its own capacity within the namespace |
+| `window` | `fixed` by default. The first admission starts a window and all its admissions expire together. With `sliding`, each admission expires one duration after it arrived |
+
+Credential buckets use the service's credential reader or the runtime's common carriers (Bearer, Basic username, SigV4 access key ID, and `x-api-key`). Requests with no credential share a bucket. The clock for each namespace governs expiration, so `POST /__admin/clock` can advance directly to recovery. Boot rules start with fresh capacity on reset, and namespace snapshots carry the counters for their own rules.
+
+The listing includes `used`, the number of active admissions across the namespace's buckets, and epoch milliseconds for `windowStart` and `windowResetsAt` for the earliest active bucket. Empty windows report zero and null timestamps. The create response includes these fields along with `hits`, `seen` and `remaining`.
+
+`limit` can be combined with match fields and `count`, `from` and `until`. It cannot be combined with `after`, `every`, `rate`, or transport and effect actions. Install it through the admin API, a control document, a stored preset or the in-process registry. The `rate_limited` preset still injects a canned response for selected requests.
+
 ## Presets
 
 A preset is a fault by name. Any rule field given beside `preset` overrides it. Its rule takes the preset's name as its id (`rate_limited`, or `rate_limited_1`, `rate_limited_2` when the preset has several), so applying a preset again replaces it; give an `id` to keep both.
@@ -330,6 +358,7 @@ A rule with `"namespace": "*"` is one rule with one set of counters, whichever n
 
 - It is added with `POST /__admin/faults`. A [control document](CONTROL_DOCUMENT.md) belongs to one namespace and cannot hold one.
 - A namespace's reset and `DELETE /__admin/faults` leave it. `?all=1` removes it.
+- A `limit` on it has separate capacity buckets on each namespace clock. Global rules and their counters live outside namespace snapshots and resets.
 - A `rate` on it draws from the stream of the namespace each request arrives in.
 
 ## Errors

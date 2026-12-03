@@ -1,16 +1,10 @@
 # @crvouga/mockingbird-parity
 
-> **Internal package — not published to npm.** Mockingbird publishes only its emulator services (`@crvouga/mockingbird-service-*`), which bundle this code. It is documented here for contributors to this repo.
+The runner is an internal workspace package. From an installed service, run live parity with
+[`mockingbird-fleet parity`](../../adapters/fleet/README.md#live-parity). That command loads the
+service's bundled parity entry.
 
 Differential property-based test runner. From an OpenAPI spec it generates random stateful API walks with [fast-check](https://fast-check.dev/), runs every command against a "real" side and a fresh emulator, canonicalizes both responses (ids, timestamps and tokens), and fails with a shrunk, replayable reproduction on the first divergence. Use it to prove an emulator behaves like the real API (**live parity**, needs sandbox credentials) or like an independent instance of itself while conforming to the spec (**self-parity**, runs in CI with no network). This is the entry point of the parity packages; you rarely need the lower-level ones directly.
-
-## Install
-
-```bash
-npm install -D @crvouga/mockingbird-parity
-```
-
-`fast-check` 4.x ships as a dependency. You also need an emulator to test: anything with `fetch(request: Request): Promise<Response>` — for example a Mockingbird service such as `@crvouga/mockingbird-service-stripe` (`StripeAPI` + its `document` spec). ESM only, Node >= 22 or Bun >= 1.2; works inside `bun test`, Vitest or a plain script.
 
 ## Usage
 

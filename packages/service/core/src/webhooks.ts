@@ -85,6 +85,8 @@ export type WebhookEndpoint = {
   tags?: Record<string, string>
   /** The public URL the receiver verifies signatures against (Twilio), when it differs. */
   signUrl?: string
+  /** Disable automatic retry attempts for this endpoint. Explicit replay remains available. */
+  retry?: false
   headers?: Record<string, string>
 }
 
@@ -140,6 +142,8 @@ export type PublishInput = {
   tags?: Record<string, string>
   /** Message-specific delivery headers, captured as part of durable message state. */
   headers?: Record<string, string>
+  /** Additional delivery endpoint for this message only. */
+  endpoint?: WebhookEndpoint
   /** Message id; generated when omitted. */
   id?: string
 }
@@ -241,7 +245,10 @@ export const createWebhookHub = (options: WebhookHubOptions): WebhookHub => {
   const pending = new Map<string, unknown | undefined>()
   const payloads = new Map<string, { message: WebhookMessage; endpoint: WebhookEndpoint }>()
   const faults = new Map<string, { mode: WebhookFault["mode"]; remaining: number }[]>()
-  const held = new Map<string, WebhookMessage[]>()
+  const held = new Map<
+    string,
+    { message: WebhookMessage; endpoint: WebhookEndpoint | undefined }[]
+  >()
   const deliveryObservers = new Set<
     (event: { namespace: string; state: string; deliveryId: string }) => void
   >()
@@ -351,7 +358,10 @@ export const createWebhookHub = (options: WebhookHubOptions): WebhookHub => {
 
   const schedule = (delivery: WebhookDelivery) => {
     const index = delivery.attempts.length
-    if (index >= delays.length) {
+    if (
+      index >= delays.length ||
+      (index > 0 && payloads.get(delivery.id)?.endpoint.retry === false)
+    ) {
       delivery.state = "failed"
       notify(delivery)
       pending.delete(delivery.id)
@@ -386,8 +396,14 @@ export const createWebhookHub = (options: WebhookHubOptions): WebhookHub => {
 
   const endpointsFor = (namespace: string) => [...(own.get(namespace) ?? []), ...global]
 
-  const fanOut = (message: WebhookMessage, state: WebhookDelivery["state"] = "pending") => {
-    for (const endpoint of endpointsFor(message.namespace)) {
+  const fanOut = (
+    message: WebhookMessage,
+    state: WebhookDelivery["state"] = "pending",
+    extra?: WebhookEndpoint,
+  ) => {
+    const endpoints = endpointsFor(message.namespace)
+    if (extra) endpoints.push(extra)
+    for (const endpoint of endpoints) {
       if (!matchesEndpoint(endpoint, message)) continue
       const delivery: WebhookDelivery = {
         id: id("dlv_"),
@@ -436,7 +452,7 @@ export const createWebhookHub = (options: WebhookHubOptions): WebhookHub => {
     const waiting = held.get(namespace)
     if (!waiting) return
     held.delete(namespace)
-    for (const message of waiting) fanOut(message)
+    for (const { message, endpoint } of waiting) fanOut(message, "pending", endpoint)
   }
 
   const hub: WebhookHub = {
@@ -558,18 +574,19 @@ export const createWebhookHub = (options: WebhookHubOptions): WebhookHub => {
       const oldest = ofNamespace[0]
       if (ofNamespace.length > keep && oldest) messages.splice(messages.indexOf(oldest), 1)
       options.onMessage?.(message)
+      const endpoint = input.endpoint && structuredClone(input.endpoint)
       const fault = takeFault(message.namespace)
       if (fault === "drop") {
-        fanOut(message, "dropped")
+        fanOut(message, "dropped", endpoint)
         return message
       }
       if (fault === "reorder") {
         // Held until the next message goes out, so the receiver sees them swapped.
-        held.set(message.namespace, [...(held.get(message.namespace) ?? []), message])
+        held.set(message.namespace, [...(held.get(message.namespace) ?? []), { message, endpoint }])
         return message
       }
-      fanOut(message)
-      if (fault === "duplicate") fanOut(message)
+      fanOut(message, "pending", endpoint)
+      if (fault === "duplicate") fanOut(message, "pending", endpoint)
       releaseHeld(message.namespace)
       return message
     },
@@ -688,6 +705,7 @@ const parseEndpoint = (value: unknown): WebhookEndpoint | string => {
   if (typeof value.id === "string") endpoint.id = value.id
   if (typeof value.secret === "string") endpoint.secret = value.secret
   if (typeof value.signUrl === "string") endpoint.signUrl = value.signUrl
+  if (value.retry === false) endpoint.retry = false
   const events = value.events ?? value.enabledEvents
   if (Array.isArray(events)) endpoint.events = events.map(String)
   if (isRecord(value.tags)) {

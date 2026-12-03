@@ -33,6 +33,14 @@ import {
   type CognitoUser,
   type TokenOrigin,
 } from "./state.js"
+import {
+  type MigrationRule,
+  type MigrationSource,
+  type PreSignUpRule,
+  type PreSignUpSource,
+  type TriggerInvocation,
+  verifiedAttributes,
+} from "./triggers.js"
 
 export type { CognitoFixtures } from "./fixtures.js"
 export type { CognitoRuntime, CognitoRuntimeOptions } from "./runtime.js"
@@ -428,6 +436,96 @@ export class CognitoAPI {
         )
     return undefined
   }
+  private logTrigger(
+    triggerSource: TriggerInvocation["triggerSource"],
+    decision: TriggerInvocation["decision"],
+  ) {
+    const journal = this.state.triggerJournal
+    journal.insert(String(journal.nextSequence()), { triggerSource, decision })
+  }
+
+  private preSignUp(
+    triggerSource: PreSignUpSource,
+    clientId: string,
+    attributes: CognitoAttribute[],
+  ) {
+    const rules = (this.state.triggerRules.get("rules") ?? []).filter(
+      (rule): rule is PreSignUpRule =>
+        rule.decision !== "accept" && rule.triggerSource === triggerSource,
+    )
+    if (!rules.length) return undefined
+    const incoming = new Map(attributes.map(({ Name, Value }) => [Name, Value]))
+    const rule = rules.find((rule) => {
+      if (rule.clientId !== undefined && rule.clientId !== clientId) return false
+      if (
+        !Object.entries(rule.userAttributes ?? {}).every(
+          ([name, value]) => incoming.get(name) === value,
+        )
+      )
+        return false
+      if (rule.nativeEmailCollision === undefined) return true
+      const email = incoming.get("email")
+      return (
+        rule.nativeEmailCollision ===
+        Boolean(
+          email &&
+            this.state.users
+              .list()
+              .some(
+                ({ value: user }) =>
+                  user.status !== "EXTERNAL_PROVIDER" &&
+                  user.attributes.some(
+                    ({ Name, Value }) =>
+                      Name === "email" &&
+                      Value !== undefined &&
+                      this.state.fold(Value) === this.state.fold(email),
+                  ),
+              ),
+        )
+      )
+    })
+    this.logTrigger(triggerSource, rule?.decision ?? "no_match")
+    return rule
+  }
+
+  private migrateUser(
+    triggerSource: MigrationSource,
+    clientId: string,
+    username: unknown,
+    password?: unknown,
+  ) {
+    if (typeof username !== "string" || !username) return undefined
+    const rules = (this.state.triggerRules.get("rules") ?? []).filter(
+      (rule): rule is MigrationRule =>
+        rule.decision === "accept" && rule.triggerSource === triggerSource,
+    )
+    if (!rules.length) return undefined
+    const rule = rules.find(
+      (rule) =>
+        (rule.clientId === undefined || rule.clientId === clientId) &&
+        (rule.username === undefined ||
+          this.state.fold(rule.username) === this.state.fold(username)) &&
+        (rule.triggerSource !== "UserMigration_Authentication" || rule.password === password),
+    )
+    this.logTrigger(triggerSource, rule?.decision ?? "no_match")
+    if (!rule) return undefined
+    const attributes = Object.entries(rule.userAttributes).map(([Name, Value]) => ({ Name, Value }))
+    const created = this.newUser(username, attributes)
+    if (created instanceof Response) return created
+    const resetting = rule.triggerSource === "UserMigration_ForgotPassword"
+    return this.state.put({
+      ...created,
+      password: resetting ? crypto.randomUUID() : rule.password,
+      createdAt: this.now(),
+      confirmed: !resetting,
+      status: resetting ? "RESET_REQUIRED" : "CONFIRMED",
+    })
+  }
+
+  private preSignUpError(message: string) {
+    return `PreSignUp failed with error ${message}.`
+  }
+
   /**
    * SignUp and AdminCreateUser: validates the username and attributes, and in a pool whose
    * usernameAttributes include email or phone_number turns the alias into a generated username
@@ -436,15 +534,15 @@ export class CognitoAPI {
   private newUser(
     username: unknown,
     attributes: CognitoAttribute[],
-  ): Response | { username: string; sub?: string; attributes: CognitoAttribute[] } {
+    trigger?: { source: PreSignUpSource; clientId: string },
+  ):
+    | Response
+    | { username: string; sub?: string; attributes: CognitoAttribute[]; confirmed?: boolean } {
     if (typeof username !== "string" || !username)
       return this.error("InvalidParameterException", "Username is required")
     const invalid = this.attributeError(attributes)
     if (invalid) return invalid
-    let created: { username: string; sub?: string; attributes: CognitoAttribute[] } = {
-      username,
-      attributes,
-    }
+    let normalized = attributes
     if (this.usernameAttributes.length) {
       const name = this.usernameAttributes.find((attribute) =>
         (attribute === "email" ? EMAIL : PHONE).test(username),
@@ -458,16 +556,14 @@ export class CognitoAPI {
               ? "Username should be an email."
               : "Username should be a phone number.",
         )
-      const sub = this.state.newSub()
-      created = {
-        username: sub,
-        sub,
-        attributes: [
-          ...attributes.filter((attribute) => attribute.Name !== name),
-          { Name: name, Value: username },
-        ],
-      }
+      normalized = [
+        ...attributes.filter((attribute) => attribute.Name !== name),
+        { Name: name, Value: username },
+      ]
     }
+    const decision = trigger && this.preSignUp(trigger.source, trigger.clientId, normalized)
+    if (decision?.decision === "reject")
+      return this.error("UserLambdaValidationException", this.preSignUpError(decision.message))
     if (this.state.find(username))
       return this.error(
         "UsernameExistsException",
@@ -475,13 +571,19 @@ export class CognitoAPI {
           ? "An account with the given email already exists."
           : "An account with the given username already exists.",
       )
-    for (const { Name, Value } of created.attributes)
+    for (const { Name, Value } of normalized)
       if (this.aliases.includes(Name) && Value && this.state.aliasOwner(Name, Value))
         return this.error(
           "UsernameExistsException",
           `An account with the given ${Name} already exists.`,
         )
-    return created
+    const sub = this.usernameAttributes.length ? this.state.newSub() : undefined
+    const signUp = trigger?.source === "PreSignUp_SignUp" ? decision : undefined
+    return {
+      ...(sub === undefined ? { username } : { username: sub, sub }),
+      attributes: verifiedAttributes(normalized, signUp),
+      ...(signUp?.autoConfirmUser ? { confirmed: true } : {}),
+    }
   }
   /** With PreventUserExistenceErrors, the delivery Cognito pretends to make for an unknown user. */
   private simulatedDelivery(username: unknown) {
@@ -543,8 +645,19 @@ export class CognitoAPI {
     request: Request,
     parameters: Record<string, unknown>,
     clientId: string,
+    migrate: boolean,
   ) {
-    const user = this.requireUser(parameters.USERNAME)
+    const user =
+      this.requireUser(parameters.USERNAME) ??
+      (migrate
+        ? this.migrateUser(
+            "UserMigration_Authentication",
+            clientId,
+            parameters.USERNAME,
+            parameters.PASSWORD,
+          )
+        : undefined)
+    if (user instanceof Response) return user
     if (!user || user.status === "EXTERNAL_PROVIDER" || user.password !== parameters.PASSWORD)
       return this.error("NotAuthorizedException", "Incorrect username or password.")
     return this.signedIn(request, user, clientId)
@@ -607,7 +720,8 @@ export class CognitoAPI {
     const password = admin
       ? ["ADMIN_USER_PASSWORD_AUTH", "ADMIN_NO_SRP_AUTH"]
       : ["USER_PASSWORD_AUTH"]
-    if (password.includes(flow as string)) return this.passwordAuth(request, parameters, clientId)
+    if (password.includes(flow as string))
+      return this.passwordAuth(request, parameters, clientId, !admin)
     // Cognito's answer for a flow that belongs to the other operation.
     const other = admin ? ["USER_PASSWORD_AUTH"] : ["ADMIN_USER_PASSWORD_AUTH", "ADMIN_NO_SRP_AUTH"]
     if (other.includes(flow as string))
@@ -870,18 +984,21 @@ export class CognitoAPI {
     if (target === "SignUp") {
       if (typeof username !== "string" || !this.passwordValid(body.Password))
         return this.error("InvalidPasswordException", "Password did not conform with policy")
-      const created = this.newUser(username, attributesOf(body))
+      const created = this.newUser(username, attributesOf(body), {
+        source: "PreSignUp_SignUp",
+        clientId,
+      })
       if (created instanceof Response) return created
       const user = this.state.put({
         ...created,
         password: body.Password as string,
         createdAt: this.now(),
-        confirmationCode: "123456",
+        ...(created.confirmed ? {} : { confirmationCode: "123456" }),
       })
       return this.response({
         UserSub: user.sub,
-        UserConfirmed: false,
-        CodeDeliveryDetails: this.sendCode(user, "SignUp", "123456"),
+        UserConfirmed: user.confirmed,
+        ...(user.confirmed ? {} : { CodeDeliveryDetails: this.sendCode(user, "SignUp", "123456") }),
       })
     }
     if (target === "ConfirmSignUp" || target === "AdminConfirmSignUp") {
@@ -926,7 +1043,10 @@ export class CognitoAPI {
     if (target === "GetTokensFromRefreshToken")
       return this.refreshAuth(request, body.RefreshToken, clientId)
     if (target === "ForgotPassword") {
-      const user = this.requireUser(username)
+      const user =
+        this.requireUser(username) ??
+        this.migrateUser("UserMigration_ForgotPassword", clientId, username)
+      if (user instanceof Response) return user
       if (!user)
         return this.preventsExistenceErrors(clientId)
           ? this.response(this.simulatedDelivery(username))
@@ -962,7 +1082,10 @@ export class CognitoAPI {
       return this.response({})
     }
     if (target === "AdminCreateUser") {
-      const created = this.newUser(username, attributesOf(body))
+      const created = this.newUser(username, attributesOf(body), {
+        source: "PreSignUp_AdminCreateUser",
+        clientId,
+      })
       if (created instanceof Response) return created
       const temporary =
         typeof body.TemporaryPassword === "string" ? body.TemporaryPassword : "Mockingbird1"
@@ -1359,7 +1482,10 @@ export class CognitoAPI {
     const picked = username ? this.state.users.get(username) : undefined
     if (!picked || picked.status === "EXTERNAL_PROVIDER")
       return errorPage("invalid_request", "Unknown account")
-    const user = grant.provider === "COGNITO" ? picked : this.federate(grant.provider, picked)
+    const user =
+      grant.provider === "COGNITO" ? picked : this.federate(grant.provider, picked, grant.clientId)
+    if (typeof user === "string")
+      return back({ error: "invalid_request", error_description: this.preSignUpError(user) })
     if (!user.enabled)
       return back({ error: "invalid_request", error_description: "User is disabled." })
     if (grant.provider === "COGNITO" && !user.confirmed)
@@ -1381,7 +1507,7 @@ export class CognitoAPI {
    * A native user linked with AdminLinkProviderForUser to that subject signs in as itself;
    * otherwise Cognito's `<Provider>_<subject>` user is created on first sign-in.
    */
-  private federate(provider: string, picked: CognitoUser): CognitoUser {
+  private federate(provider: string, picked: CognitoUser, clientId: string): CognitoUser | string {
     const names = (identity: Record<string, unknown>) => ({
       provider: identity.providerName ?? identity.ProviderName,
       subject: identity.userId ?? identity.ProviderAttributeValue,
@@ -1398,12 +1524,15 @@ export class CognitoAPI {
     const username = `${provider}_${subject}`
     const existing = this.state.users.get(username)
     if (existing) return existing
+    const attributes = picked.attributes.filter((attribute) => attribute.Name !== "sub")
+    const decision = this.preSignUp("PreSignUp_ExternalProvider", clientId, attributes)
+    if (decision?.decision === "reject") return decision.message
     return this.state.put({
       username,
       // Federated users cannot sign in with a password; USER_PASSWORD_AUTH rejects them.
       password: "",
       createdAt: this.now(),
-      attributes: picked.attributes.filter((attribute) => attribute.Name !== "sub"),
+      attributes: verifiedAttributes(attributes, decision),
       confirmed: true,
       status: "EXTERNAL_PROVIDER",
       identities: [

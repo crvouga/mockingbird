@@ -208,7 +208,18 @@ export const junctionFaultPresets = (): Record<string, FaultPreset> => {
     if (description === undefined) continue
     presets[name] = { description, rules: [rule] }
   }
-  return presets
+  return {
+    ...presets,
+    webhook_duplicate: {
+      description: "Deliver the next webhook twice",
+      webhook: { mode: "duplicate" },
+    },
+    webhook_reorder: { description: "Swap the next two webhooks", webhook: { mode: "reorder" } },
+    webhook_drop: {
+      description: "Suppress the next webhook until replayed",
+      webhook: { mode: "drop" },
+    },
+  }
 }
 
 const methodOf = (order: { lab_test: { method?: unknown }; details?: { type?: unknown } }) =>
@@ -277,6 +288,25 @@ export const junctionAdminRoutes =
   (runtime: ServiceRuntime<JunctionAPI>): AdminRoutes => {
     const api = (request: AdminRequest) => runtime.instance(request.namespace)
     return {
+      "POST /phlebotomy-slots/pin": (request) => {
+        const body = request.body
+        if (!isRecord(body) || typeof body.order_id !== "string" || body.order_id === "")
+          return adminError(400, "order_id must be a nonempty string")
+        const start = typeof body.start === "string" ? body.start : ""
+        const instant = Date.parse(start)
+        const date = Date.parse(start.slice(0, 10))
+        if (
+          !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(
+            start,
+          ) ||
+          !Number.isFinite(instant) ||
+          !Number.isFinite(date) ||
+          new Date(date).toISOString().slice(0, 10) !== start.slice(0, 10)
+        )
+          return adminError(400, "start must be an ISO-8601 instant with an offset")
+        const slot = api(request).pinPhlebotomySlot(body.order_id, instant)
+        return slot ? jsonRes(201, slot) : adminError(404, "no phlebotomy booking for order")
+      },
       "GET /orders": (request) =>
         jsonRes(200, {
           orders: api(request)
@@ -612,7 +642,10 @@ export const junctionAdminRoutes =
             ),
       "POST /webhooks/:id/replay": async (request) => {
         if (!options.webhooks) return adminError(409, "webhook delivery is off")
-        const delivery = await options.webhooks.replay(request.params.id as string)
+        const delivery = await options.webhooks.replay(
+          request.params.id as string,
+          request.namespace,
+        )
         return delivery
           ? jsonRes(200, delivery)
           : adminError(404, `no message ${request.params.id}`)

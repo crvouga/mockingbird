@@ -8,9 +8,9 @@ Generated from `openapi.yaml`; do not edit by hand.
 
 | operationId | route | emulator | parity | notes |
 | --- | --- | --- | --- | --- |
-| `Converse` | `POST /model/{modelId}/converse` | ✅ supported | ✅ |  |
-| `ConverseStream` | `POST /model/{modelId}/converse-stream` | ✅ supported | ✅ |  |
-| `InvokeModel` | `POST /model/{modelId}/invoke` | ✅ supported | ✅ |  |
+| `Converse` | `POST /model/{modelId}/converse` | ✅ supported | ✅ | ModelErrorException and ModelNotReadyException faults are best guesses, not oracle-verified. See README. |
+| `ConverseStream` | `POST /model/{modelId}/converse-stream` | ✅ supported | ✅ | ModelErrorException and ModelNotReadyException faults are best guesses, not oracle-verified. See README. |
+| `InvokeModel` | `POST /model/{modelId}/invoke` | ✅ supported | ✅ | ModelErrorException and ModelNotReadyException faults are best guesses, not oracle-verified. See README. |
 | `InvokeModelWithResponseStream` | `POST /model/{modelId}/invoke-with-response-stream` | ❌ unsupported | — | No consumer calls it; chat streaming goes through ConverseStream. |
 | `InvokeModelWithBidirectionalStream` | `POST /model/{modelId}/invoke-with-bidirectional-stream` | ✅ supported | ❌ disabled | A duplex HTTP/2 session; random request bodies cannot drive it. |
 | `InvokeHarness` | `POST /harnesses/invoke` | ✅ supported | ✅ |  |

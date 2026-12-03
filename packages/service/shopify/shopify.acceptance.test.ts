@@ -482,3 +482,297 @@ describe("Shopify runtime contract", () => {
     }
   })
 })
+
+const ORDER_BY_CUSTOM_ID = `
+  query($identifier: OrderIdentifierInput!) {
+    orderByIdentifier(identifier: $identifier) {
+      id name cancelledAt test displayFinancialStatus displayFulfillmentStatus requiresShipping
+      metafield(namespace: "integration", key: "reference") { value }
+      fulfillmentOrders(first: 10) { nodes { id status requestStatus assignedLocation { name } } }
+    }
+  }
+`
+const customId = { namespace: "integration", key: "reference", value: "order-ref-1" }
+const CREATE_IDENTIFIED_ORDER = `
+  mutation($order: OrderCreateOrderInput!, $options: OrderCreateOptionsInput) {
+    orderCreate(order: $order, options: $options) {
+      order { id name test metafield(namespace: "integration", key: "reference") { value } }
+      userErrors { field message code }
+    }
+  }
+`
+const createIdentifiedOrder = async (
+  client: ReturnType<typeof createShopifyClient>,
+  fields: Record<string, unknown> = {},
+) => {
+  const data = await client.graphql<{
+    orderCreate: { order: { id: string; name: string; test: boolean }; userErrors: unknown[] }
+  }>(CREATE_IDENTIFIED_ORDER, {
+    order: {
+      lineItems: [{ variantId: TEE_S, quantity: 1 }],
+      metafields: [{ ...customId, type: "id" }],
+      ...fields,
+    },
+  })
+  expect(data.orderCreate.userErrors).toEqual([])
+  expect(data.orderCreate.order).toMatchObject({ metafield: { value: customId.value } })
+  return data.orderCreate.order
+}
+
+describe("Shopify order identifiers (issue #933)", () => {
+  test("an unknown custom ID returns null without GraphQL errors", async () => {
+    const { client } = harness()
+    expect(
+      await client.graphql<Record<string, unknown>>(ORDER_BY_CUSTOM_ID, {
+        identifier: { customId },
+      }),
+    ).toEqual({
+      orderByIdentifier: null,
+    })
+  })
+
+  test("an order can be recovered by its exact custom ID after creation", async () => {
+    const { client } = harness()
+    const order = await createIdentifiedOrder(client)
+    for (const identifier of [{ customId }, { id: order.id }]) {
+      expect(
+        await client.graphql<Record<string, unknown>>(ORDER_BY_CUSTOM_ID, { identifier }),
+      ).toMatchObject({
+        orderByIdentifier: { id: order.id, name: order.name, metafield: { value: customId.value } },
+      })
+    }
+    for (const mismatch of [{ value: "other" }, { key: "other" }, { namespace: "other" }]) {
+      expect(
+        await client.graphql<Record<string, unknown>>(ORDER_BY_CUSTOM_ID, {
+          identifier: { customId: { ...customId, ...mismatch } },
+        }),
+      ).toEqual({ orderByIdentifier: null })
+    }
+  })
+
+  test("creates and filters ORDER definitions while preserving the unique-values capability", async () => {
+    const { client } = harness()
+    const definition = {
+      namespace: customId.namespace,
+      key: customId.key,
+      name: "Integration reference",
+      description: "External order identifier",
+      ownerType: "ORDER",
+      type: "id",
+      capabilities: { uniqueValues: { enabled: true } },
+    }
+    const mutation = `mutation($definition: MetafieldDefinitionInput!) {
+      metafieldDefinitionCreate(definition: $definition) {
+        createdDefinition { id }
+        userErrors { field message code }
+      }
+    }`
+    const result = await client.graphql<{
+      metafieldDefinitionCreate: { createdDefinition: { id: string }; userErrors: unknown[] }
+    }>(mutation, { definition })
+    expect(result.metafieldDefinitionCreate.userErrors).toEqual([])
+    const { id } = result.metafieldDefinitionCreate.createdDefinition
+    expect(id).toStartWith("gid://shopify/MetafieldDefinition/")
+    const list = `query($namespace: String, $ownerType: MetafieldOwnerType!) {
+      metafieldDefinitions(first: 50, ownerType: $ownerType, namespace: $namespace) {
+        nodes { id namespace key type { name } capabilities { uniqueValues { enabled } } }
+      }
+    }`
+    expect(
+      await client.graphql<Record<string, unknown>>(list, {
+        namespace: definition.namespace,
+        ownerType: "ORDER",
+      }),
+    ).toEqual({
+      metafieldDefinitions: {
+        nodes: [
+          {
+            id,
+            namespace: definition.namespace,
+            key: definition.key,
+            type: { name: "id" },
+            capabilities: definition.capabilities,
+          },
+        ],
+      },
+    })
+    for (const filter of [
+      { namespace: "other", ownerType: "ORDER" },
+      { namespace: definition.namespace, ownerType: "PRODUCT" },
+    ]) {
+      expect(await client.graphql<Record<string, unknown>>(list, filter)).toEqual({
+        metafieldDefinitions: { nodes: [] },
+      })
+    }
+    expect(await client.graphql<Record<string, unknown>>(mutation, { definition })).toMatchObject({
+      metafieldDefinitionCreate: { createdDefinition: null, userErrors: [{ code: "TAKEN" }] },
+    })
+    const first = await createIdentifiedOrder(client)
+    const second = await createIdentifiedOrder(client)
+    expect(second.id).not.toBe(first.id)
+    expect(
+      await client.graphql<Record<string, unknown>>(ORDER_BY_CUSTOM_ID, {
+        identifier: { customId },
+      }),
+    ).toMatchObject({
+      orderByIdentifier: { id: first.id },
+    })
+  })
+
+  test("recovers a custom ID after a create response is lost, but leaves no match on userErrors", async () => {
+    const { admin, client, fetchImpl } = harness()
+    const order = {
+      lineItems: [{ variantId: TEE_S, quantity: 1 }],
+      metafields: [{ ...customId, type: "id" }],
+    }
+    const identifier = { customId }
+    expect(
+      (
+        await admin("/fail-next-mutation", {
+          kind: "userErrors",
+          message: "Try again",
+          code: "INVALID",
+        })
+      ).status,
+    ).toBe(201)
+    expect(
+      await client.graphql<Record<string, unknown>>(CREATE_IDENTIFIED_ORDER, { order }),
+    ).toMatchObject({
+      orderCreate: { order: null, userErrors: [{ message: "Try again", code: "INVALID" }] },
+    })
+    expect(
+      await client.graphql<Record<string, unknown>>(ORDER_BY_CUSTOM_ID, { identifier }),
+    ).toEqual({
+      orderByIdentifier: null,
+    })
+    const disconnected = createShopifyClient({
+      shopUrl: SHOP,
+      accessToken: TOKEN,
+      fetchImpl: async (url, init) => {
+        await fetchImpl(url, init)
+        throw new Error("Connection lost")
+      },
+    })
+    await expect(disconnected.graphql(CREATE_IDENTIFIED_ORDER, { order })).rejects.toThrow(
+      "Connection lost",
+    )
+    expect(
+      await client.graphql<Record<string, unknown>>(ORDER_BY_CUSTOM_ID, { identifier }),
+    ).toMatchObject({
+      orderByIdentifier: {
+        id: "gid://shopify/Order/5000000001",
+        metafield: { value: customId.value },
+      },
+    })
+  })
+
+  test("persists sourceIdentifier and test on the order", async () => {
+    const { client } = harness()
+    const order = await createIdentifiedOrder(client, { sourceIdentifier: "abc", test: true })
+    expect(order.test).toBe(true)
+    expect(
+      await client.graphql<Record<string, unknown>>(
+        "query($id: ID!) { order(id: $id) { sourceIdentifier test } }",
+        {
+          id: order.id,
+        },
+      ),
+    ).toEqual({ order: { sourceIdentifier: "abc", test: true } })
+  })
+
+  test("returns a read-only fulfillment order for shippable lines via either lookup", async () => {
+    const { client, admin } = harness()
+    const order = await createIdentifiedOrder(client)
+    const query = `query($id: ID!) { order(id: $id) {
+      requiresShipping fulfillmentOrders(first: 10) {
+        nodes { id status requestStatus assignedLocation { name } }
+      }
+    } }`
+    const expected = {
+      requiresShipping: true,
+      fulfillmentOrders: {
+        nodes: [
+          {
+            id: order.id.replace("/Order/", "/FulfillmentOrder/"),
+            status: "OPEN",
+            requestStatus: "UNSUBMITTED",
+            assignedLocation: { name: DEFAULT_SETTINGS.shopName },
+          },
+        ],
+      },
+    }
+    expect(await client.graphql<Record<string, unknown>>(query, { id: order.id })).toEqual({
+      order: expected,
+    })
+    expect(
+      await client.graphql<Record<string, unknown>>(ORDER_BY_CUSTOM_ID, {
+        identifier: { customId },
+      }),
+    ).toMatchObject({
+      orderByIdentifier: expected,
+    })
+    expect((await admin(`/orders/${encodeURIComponent(order.id)}/fulfill`)).status).toBe(200)
+    expect(await client.graphql<Record<string, unknown>>(query, { id: order.id })).toMatchObject({
+      order: {
+        fulfillmentOrders: {
+          nodes: [{ status: "CLOSED", id: expected.fulfillmentOrders.nodes[0]?.id }],
+        },
+      },
+    })
+    const digital = await createIdentifiedOrder(client, {
+      lineItems: [{ variantId: TEE_S, quantity: 1, requiresShipping: false }],
+    })
+    expect(await client.graphql<Record<string, unknown>>(query, { id: digital.id })).toEqual({
+      order: { requiresShipping: false, fulfillmentOrders: { nodes: [] } },
+    })
+  })
+
+  test("exposes deliveredAt and sets it through the fulfillment update control", async () => {
+    const { client, admin } = harness()
+    const order = await client.createOrder({
+      email: "buyer@example.test",
+      lines: [{ variantId: TEE_S, quantity: 1 }],
+    })
+    expect(
+      (
+        await admin(`/orders/${encodeURIComponent(order.id)}/fulfill`, {
+          trackingCompany: "Mockingbird",
+          trackingNumber: "TEST-1",
+        })
+      ).status,
+    ).toBe(200)
+    const query = `query($id: ID!) { order(id: $id) {
+      cancelReason fulfillments(first: 10) {
+        id status displayStatus createdAt deliveredAt trackingInfo(first: 5) { company number url }
+      }
+    } }`
+    const variables = { id: order.id }
+    const before = await client.graphql<{
+      order: { fulfillments: [{ id: string; deliveredAt: null }] }
+    }>(query, variables)
+    const [fulfillment] = before.order.fulfillments
+    expect(fulfillment.deliveredAt).toBeNull()
+    expect(
+      (
+        await admin(`/fulfillments/${encodeURIComponent(fulfillment.id)}/update`, {
+          displayStatus: "DELIVERED",
+        })
+      ).status,
+    ).toBe(200)
+    expect(await client.graphql<Record<string, unknown>>(query, variables)).toMatchObject({
+      order: {
+        cancelReason: null,
+        fulfillments: [
+          {
+            id: fulfillment.id,
+            status: "SUCCESS",
+            displayStatus: "DELIVERED",
+            createdAt: "2026-01-04T12:00:00Z",
+            deliveredAt: "2026-01-04T12:00:00Z",
+            trackingInfo: [{ company: "Mockingbird", number: "TEST-1", url: null }],
+          },
+        ],
+      },
+    })
+  })
+})

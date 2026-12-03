@@ -618,7 +618,7 @@ describe("admin: import, bulk, bump; tooling and crons", () => {
       expect(response.status).toBe(201)
     }
     const evaluated = (await admin("/flags/evaluate?distinct_id=anyone")).body.flags
-    // live → on; cohort-only → off (cohorts are not modelled); 25 % → off; inactive → absent.
+    // live → on; cohort-only → off (cohorts are not modelled); sample subject outside 25 % → off; inactive → absent.
     expect(evaluated).toEqual({
       "sample-live": true,
       "sample-staged": false,
@@ -627,9 +627,9 @@ describe("admin: import, bulk, bump; tooling and crons", () => {
     const listed = await fetchProjectFlags(HOST, 101, "phx_personal", fetcher)
     expect(listed.map((f) => [f.key, deriveState(f)])).toEqual([
       ["sample-live", "live"],
-      ["sample-ramping", "rollout 0"],
+      ["sample-ramping", "ramping"],
       ["sample-retired", "inactive"],
-      ["sample-staged", "rollout 0"],
+      ["sample-staged", "targeted"],
     ])
     const patched = await runtime.fetch(
       new Request(`${HOST}/api/projects/101/feature_flags/4/`, {

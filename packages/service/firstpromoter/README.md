@@ -133,6 +133,27 @@ earnings_balance: {cash}}}}`, sent with `Authorization: Basic base64(<secret>)` 
 is `user:pass`. Non-2xx answers are retried; `GET /__admin/webhooks`, `…/events`, `…/flush` and
 `PUT /__admin/webhook-endpoints` work as usual.
 
+**V2 commission webhooks are a best guess, not oracle-verified.** The vendor documents the
+[event types](https://docs.firstpromoter.com/webhooks-v2/event-types.md),
+[payload](https://docs.firstpromoter.com/webhooks-v2/payload.md),
+[non-monetary reward flow](https://docs.firstpromoter.com/webhooks-v2/non-monetary-rewards.md)
+and [delivery behavior](https://docs.firstpromoter.com/webhooks-v2/deliveries.md).
+The local parity command could not access the sandbox without `FIRSTPROMOTER_API_URL`,
+`FIRSTPROMOTER_API_KEY` and `FIRSTPROMOTER_ACCOUNT_ID`.
+
+A tracked sale that earns a reward publishes `commission.created` with a pending snapshot and
+empty `changes`, then `commission.updated` with an approved snapshot and
+`changes.status: ["pending", "approved"]`. Sale rewards auto-approve in the emulator. For manual
+decisions, seed a pending commission and use the admin status control. The fulfillment endpoint
+publishes `commission.updated` with `changes.fulfilled: [false, true]` when fulfillment changes.
+Each event includes the serialized commission, timestamp, and an event ID that stays stable
+through retries and duplicate deliveries.
+
+Set endpoint `events` to the desired event types and `headers` for custom authorization.
+`X-Event-Id` and `X-Event-Type` match the envelope fields. Webhook faults apply per published
+message. Use `webhook_drop` with `count: 3` to suppress both v2 events and the legacy conversion
+event for an auto-approved sale.
+
 ### Admin (beyond the standard contract)
 
 | Route | Effect |
@@ -143,6 +164,7 @@ is `user:pass`. Non-2xx answers are retried; `GET /__admin/webhooks`, `…/event
 | `GET /__admin/referrals` | Tracked signups. |
 | `POST /__admin/referrals/:id/convert` | `{saleAmount?}`: the lead paid; credits the promoter (percent reward × amount) and posts the webhook. |
 | `POST /__admin/commissions` | Seed a commission against an existing `{promoter_campaign_id, amount, unit?, status?, fulfilled?, is_paid?, referral_id?, sale_amount?, event_id?}`. Defaults: approved, points, unfulfilled/unpaid. A referral must belong to that promoter and campaign. |
+| `PUT /__admin/commissions/:id` | Set `{status: "pending" \| "approved" \| "denied"}`. Publishes `commission.updated` when the status changes. |
 | `POST /__admin/promo-codes` | Seed `{promo_code, promoter_campaign_id}` against an existing promoter campaign for sale attribution tests. |
 | `GET\|PUT /__admin/settings` | `{website?, defaultCampaignId?, autoConvert?, promoCodeCreatesReferral?, campaigns?}` (campaigns carry `referralRewards` / `promoterRewards` with `coupon`, `amount`, `unit`, `per_of_sale`). The default campaign's referral coupon is `ACME50`. |
 

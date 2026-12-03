@@ -121,6 +121,28 @@ export const ELEVENLABS_PRESETS: Record<string, FaultPreset> = {
     description: "Drop the connection of one request without answering",
     rules: [{ count: 1, drop: true }],
   },
+  cut_after_bytes: {
+    description: "Cut one speech stream after 4096 bytes",
+    rules: [
+      {
+        operationId: "StreamTextToSpeech",
+        count: 1,
+        effect: "cut_after_bytes",
+        params: { bytes: 4096 },
+      },
+    ],
+  },
+  stall_after_bytes: {
+    description: "Stall one speech stream after 4096 bytes",
+    rules: [
+      {
+        operationId: "StreamTextToSpeech",
+        count: 1,
+        effect: "stall_after_bytes",
+        params: { bytes: 4096 },
+      },
+    ],
+  },
   slow_response: {
     description:
       "Hold one request back 250 ms before the mock sees it, for timeout and abort tests",

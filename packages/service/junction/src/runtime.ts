@@ -1,6 +1,7 @@
 import {
   type Clock,
   createRuntime as createServiceRuntime,
+  createWebhookHub,
   type MockControls,
   type RequestLog,
   type ServiceRuntime,
@@ -174,6 +175,13 @@ export const createRuntime = (options: JunctionRuntimeOptions = {}): JunctionRun
       }
     },
     presets: junctionFaultPresets(),
+    // The shared preset routes arm webhook faults through this hook. Junction keeps its
+    // Svix dispatcher and single-message attempt history for the existing delivery API.
+    webhooks: {
+      ...createWebhookHub({ signer: () => ({}) }),
+      fault: (namespace, fault) => webhooks?.fault(namespace, fault),
+      clear: (namespace) => webhooks?.clear(namespace),
+    },
     admin: junctionAdminRoutes({ webhooks }),
   })
   return Object.assign(runtime, { webhooks })

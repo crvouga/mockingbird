@@ -26,6 +26,7 @@ paths:
       operationId: Converse
       x-mockingbird:
         supported: true
+        reason: ModelErrorException and ModelNotReadyException faults are best guesses, not oracle-verified. See README.
         parity:
           enabled: true
           safe: true
@@ -48,8 +49,17 @@ paths:
           $ref: "#/components/responses/Error"
         "408":
           $ref: "#/components/responses/Error"
+        "424":
+          $ref: "#/components/responses/ModelError"
         "429":
-          $ref: "#/components/responses/Error"
+          description: ThrottlingException or ModelNotReadyException.
+          headers:
+            x-amzn-ErrorType:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "500":
           $ref: "#/components/responses/Error"
         "503":
@@ -61,6 +71,7 @@ paths:
       operationId: ConverseStream
       x-mockingbird:
         supported: true
+        reason: ModelErrorException and ModelNotReadyException faults are best guesses, not oracle-verified. See README.
         parity:
           enabled: true
           safe: true
@@ -87,8 +98,17 @@ paths:
           $ref: "#/components/responses/Error"
         "408":
           $ref: "#/components/responses/Error"
+        "424":
+          $ref: "#/components/responses/ModelError"
         "429":
-          $ref: "#/components/responses/Error"
+          description: ThrottlingException or ModelNotReadyException.
+          headers:
+            x-amzn-ErrorType:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "500":
           $ref: "#/components/responses/Error"
         "503":
@@ -105,6 +125,7 @@ paths:
         response).
       x-mockingbird:
         supported: true
+        reason: ModelErrorException and ModelNotReadyException faults are best guesses, not oracle-verified. See README.
         parity:
           enabled: true
           safe: true
@@ -131,8 +152,17 @@ paths:
           $ref: "#/components/responses/Error"
         "408":
           $ref: "#/components/responses/Error"
+        "424":
+          $ref: "#/components/responses/ModelError"
         "429":
-          $ref: "#/components/responses/Error"
+          description: ThrottlingException or ModelNotReadyException.
+          headers:
+            x-amzn-ErrorType:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
         "500":
           $ref: "#/components/responses/Error"
         "503":
@@ -280,6 +310,20 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorBody"
+    ModelError:
+      description: ModelErrorException before a response stream starts.
+      headers:
+        x-amzn-ErrorType:
+          schema: { type: string }
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [message, originalStatusCode, resourceName]
+            properties:
+              message: { type: string }
+              originalStatusCode: { type: integer }
+              resourceName: { type: string }
   schemas:
     ErrorBody:
       type: object

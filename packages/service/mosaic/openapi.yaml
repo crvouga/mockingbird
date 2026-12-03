@@ -2271,6 +2271,9 @@ paths:
   "/api/salesorderlines":
     get:
       operationId: ListOrderLines
+      description: Filters are applied before pagination. Rows are sorted by descending numeric order ID, with lines for the same order in their original order.
+      x-mockingbird:
+        reason: Descending order IDs and admin date/cancellation overrides model reports #920, #921 and #922 as a best guess without independent oracle verification.
       responses:
         '200':
           description: Success
@@ -3608,16 +3611,19 @@ components:
           type: boolean
           nullable: true
         receivedDate:
+          description: Defaults use offset-free Central time at whole-second precision. Explicit admin date overrides are returned verbatim.
           type: string
           nullable: true
           x-mockingbird-volatile:
             kind: timestamp
         estimatedCompletion:
+          description: Defaults use offset-free Central time at whole-second precision. Explicit admin date overrides are returned verbatim.
           type: string
           nullable: true
           x-mockingbird-volatile:
             kind: timestamp
         completedDate:
+          description: Defaults use offset-free Central time at whole-second precision. Explicit admin date overrides are returned verbatim.
           type: string
           nullable: true
           x-mockingbird-volatile:
@@ -3627,6 +3633,7 @@ components:
           x-mockingbird-volatile:
             kind: timestamp
         shippedDate:
+          description: Defaults use offset-free Central time at whole-second precision. Explicit admin date overrides are returned verbatim.
           type: string
           nullable: true
           x-mockingbird-volatile:
@@ -3651,6 +3658,7 @@ components:
           type: string
           nullable: true
         canCancel:
+          description: Defaults to true for placed lines. An admin transition can override the reported flag. Cancellation eligibility is evaluated by status.
           type: boolean
         cancelReasonId:
           type: integer

@@ -2,7 +2,11 @@ openapi: 3.1.0
 info:
   title: LiveKit Server API (Mockingbird subset)
   version: "2.19.1"
-  description: Twirp JSON room, participant, agent dispatch, egress, and SIP contract.
+  description: |
+    Twirp JSON room, participant, agent dispatch, egress, and SIP contract.
+    A signed roomJoin token can include a roomConfig claim for room metadata, timeouts,
+    capacity and agent dispatches. The configuration applies on room creation through
+    /rtc or the participant admin route. Existing rooms retain their configuration.
 servers:
   - url: https://example.livekit.cloud
 paths:
@@ -39,6 +43,7 @@ paths:
         - bearerAuth: []
       x-mockingbird:
         supported: true
+        reason: Includes first-join token dispatches. The room configuration behavior is a best guess, not oracle-verified.
         parity: { enabled: true, safe: true }
       requestBody:
         required: true
@@ -165,6 +170,10 @@ components:
           type: string
           x-mockingbird-resource: { type: agent_dispatch, identity: true }
         agentName: { type: string }
+        source:
+          type: string
+          enum: [token]
+          description: Mockingbird provenance for a dispatch created by a join token.
         room: { type: string }
         metadata: { type: string }
         state:

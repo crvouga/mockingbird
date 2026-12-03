@@ -273,7 +273,7 @@ export class MedplumAPI implements FetchAPI {
     const base = options.baseUrl ?? DEFAULT_BASE_URL
     this.baseUrl = base.endsWith("/") ? base : `${base}/`
     this.store = new FhirStore(this.sqlite, this.namespace)
-    this.subscriptions = new RestHookSubscriptions(this.store, (delivery) =>
+    this.subscriptions = new RestHookSubscriptions(this.store, this.now, (delivery) =>
       this.runSubscriptionBot(delivery),
     )
     this.idSource = new IdSource(
@@ -583,6 +583,7 @@ export class MedplumAPI implements FetchAPI {
   // ------------------------------------------------------------------ lifecycle
 
   async reset(): Promise<void> {
+    this.subscriptions.reset()
     clearNamespace(this.sqlite, this.namespace)
     this.seeding = undefined
     await this.ensureSeeded()
@@ -2361,6 +2362,14 @@ export class MedplumAPI implements FetchAPI {
     if (!prepared) return
     const input = interaction === "delete" ? { deletedResource: resource } : resource
     await runBotHandler(handler, prepared.bot, input, prepared.context)
+  }
+
+  webhookDeliveries() {
+    return this.subscriptions.reports()
+  }
+
+  async flushWebhooks(force = false): Promise<void> {
+    await this.subscriptions.drain(force)
   }
 
   // ------------------------------------------------------------------ routing

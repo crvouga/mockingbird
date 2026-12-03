@@ -30,10 +30,12 @@ paths:
         Remote flag evaluation. `v=2` (what every current SDK sends) answers the `flags` detail
         map; no `v` or `v=1` answers the legacy `featureFlags`/`featureFlagPayloads` maps.
         `config=true` adds the remote-config fields. The project key is `token` (SDKs) or
-        `api_key` (a direct HTTP request).
+        `api_key` (a direct HTTP request). Stored release conditions use request person properties
+        and deterministic distinct-id rollouts. `flag_keys_to_evaluate` restricts the response.
       security: []
       x-mockingbird:
         supported: true
+        reason: Person-property conditions and SDK bucketing. Snapshot evaluation is a best guess without live oracle verification.
         parity:
           enabled: true
           safe: true
@@ -849,7 +851,7 @@ components:
           type: boolean
     FlagDetail:
       type: object
-      required: [key, enabled, variant, reason, metadata]
+      required: [key, enabled, variant, metadata]
       properties:
         key:
           type: string
@@ -860,6 +862,7 @@ components:
         failed:
           type: boolean
         reason:
+          description: Release-condition diagnostics when flagEvaluationReasons is enabled.
           type: object
           required: [code, description]
           properties:
@@ -1048,19 +1051,7 @@ components:
         version:
           type: integer
         filters:
-          type: object
-          required: [groups]
-          properties:
-            groups:
-              type: array
-              items:
-                type: object
-            multivariate:
-              oneOf:
-                - type: "null"
-                - type: object
-            payloads:
-              type: object
+          $ref: "#/components/schemas/FlagFilters"
     FeatureFlagPage:
       type: object
       required: [count, next, previous, results]
@@ -1084,48 +1075,61 @@ components:
       properties:
         properties:
           type: array
-          maxItems: 2
           items:
             type: object
-            required: [key, value]
+            required: [key]
             properties:
               key:
                 type: string
-                enum: [distinct_id, email]
               type:
                 type: string
-                enum: [person]
+                description: Person properties are evaluated. Other property types are retained.
+                examples: [person]
               operator:
                 type: string
-                enum: [exact]
+                description: Supported operators are exact, is_not, icontains, not_icontains, regex, not_regex, gt, gte, lt, lte, is_set and is_not_set.
+                examples: [exact]
               value:
-                type: array
-                maxItems: 3
-                items:
-                  type: string
-                  minLength: 1
-                  maxLength: 40
+                description: A scalar or list of expected property values. Presence operators require no value.
+                anyOf:
+                  - type: string
+                  - type: number
+                  - type: boolean
+                  - type: "null"
+                  - type: array
+                    items: {}
         rollout_percentage:
-          type: integer
+          type: [number, "null"]
           minimum: 0
           maximum: 100
         variant:
           type: ["string", "null"]
-          maxLength: 20
     FlagFilters:
       type: object
       properties:
         groups:
           type: array
-          maxItems: 3
           items:
             $ref: "#/components/schemas/FlagGroup"
-        payloads:
-          type: object
+        multivariate:
+          type: ["object", "null"]
           properties:
-            "true":
-              type: string
-              maxLength: 200
+            variants:
+              type: array
+              items:
+                type: object
+                required: [key, rollout_percentage]
+                properties:
+                  key:
+                    type: string
+                  rollout_percentage:
+                    type: number
+                    minimum: 0
+                    maximum: 100
+        payloads:
+          type: ["object", "null"]
+          additionalProperties: true
+          description: JSON-string payloads keyed by the variant or "true".
     CreateFeatureFlagBody:
       type: object
       required: [key]

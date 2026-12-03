@@ -37,6 +37,28 @@ const clientFor = (endpoint: string) =>
   })
 
 describe("AWS query protocol", () => {
+  test("oversized batches return a request-level Sender error in XML", async () => {
+    const server = await createServer()
+    try {
+      await query(server.url, { Action: "CreateQueue", QueueName: "oversized" })
+      const params: Record<string, string> = { Action: "SendMessageBatch" }
+      for (let index = 1; index <= 8; index++) {
+        params[`SendMessageBatchRequestEntry.${index}.Id`] = String(index)
+        params[`SendMessageBatchRequestEntry.${index}.MessageBody`] = "a".repeat(150_000)
+      }
+      const path = "/000000000000/oversized/"
+      const response = await query(server.url, params, path)
+      expect(response.status).toBe(400)
+      expect(one(response.xml, "Type")).toBe("Sender")
+      expect(one(response.xml, "Code")).toBe("AWS.SimpleQueueService.BatchRequestTooLong")
+      expect((await query(server.url, { Action: "ReceiveMessage" }, path)).xml).not.toContain(
+        "<Message>",
+      )
+    } finally {
+      await server.close()
+    }
+  })
+
   test("SendMessage answers SendMessageResponse XML and stores the message and its attributes", async () => {
     const server = await createServer()
     const client = clientFor(server.url)

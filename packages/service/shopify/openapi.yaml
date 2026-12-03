@@ -3,17 +3,18 @@ info:
   title: Shopify Admin GraphQL API (Mockingbird subset)
   description: |
     Stateful emulator of the Shopify Admin GraphQL surface a fulfilment backend calls: orderCreate,
-    draftOrderCreate + draftOrderComplete, order(id) with displayFulfillmentStatus and
-    fulfillments { trackingInfo }, productVariants, metafieldsSet, webhookSubscriptionCreate,
-    webhookSubscriptionDelete and webhookSubscriptions. GraphQL is one HTTP operation; documents
-    are executed with the reference `graphql` implementation against a hand-authored subset of
+    draftOrderCreate + draftOrderComplete, order(id) and orderByIdentifier with requiresShipping,
+    read-only fulfillmentOrders and fulfillments { trackingInfo deliveredAt }, productVariants,
+    metafieldsSet, metafieldDefinitions and metafieldDefinitionCreate for ORDER definitions of
+    type id, webhookSubscriptionCreate, webhookSubscriptionDelete and webhookSubscriptions.
+    GraphQL documents are executed with the reference `graphql` implementation against a hand-authored subset of
     Shopify's schema (with Shopify's own type, field, enum and input names), so selection sets,
     aliases, variables and validation errors behave like the real API.
   version: "2026-10"
   x-mockingbird-upstream:
     note: >-
       Hand-authored from Shopify's Admin GraphQL reference (https://shopify.dev/docs/api/admin-graphql)
-      and the surface named in crvouga/mockingbird#763.
+      and the surfaces named in crvouga/mockingbird#763 and crvouga/mockingbird#933.
 servers:
   - url: https://mockingbird-test.myshopify.com
 paths:
@@ -36,6 +37,10 @@ paths:
         - accessToken: []
       x-mockingbird:
         supported: true
+        reason: >-
+          Parity walks create orders and webhooks in the store. Custom IDs, ORDER id definitions
+          and read-only fulfillment orders are a best guess from Shopify 2026-10 docs. See
+          [Shopify README](README.md#graphql-surface) for evidence and limits.
         parity:
           enabled: true
           safe: false

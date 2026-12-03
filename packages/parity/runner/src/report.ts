@@ -3,6 +3,8 @@ import { formatDifference } from "@crvouga/mockingbird-canonicalize"
 import type { ConcreteRequest, LogicalCommand } from "@crvouga/mockingbird-commands"
 import { describeCommand } from "@crvouga/mockingbird-commands"
 
+import type { ParityReport } from "./parity.js"
+
 export type Redactor = (text: string) => string
 
 const SENSITIVE_HEADERS = new Set([
@@ -62,6 +64,8 @@ export type TransportDetails = CommandContext & {
 
 export type LatencyDetails = CommandContext & {
   kind: "latency"
+  realResponse?: Exchange
+  mockResponse?: Exchange
   realMs: number
   mockMs: number
 }
@@ -77,6 +81,7 @@ export type ConformanceDetails = CommandContext & {
   kind: "mock-conformance"
   request: ConcreteRequest
   response: Exchange
+  realResponse?: Exchange
   problems: string[]
 }
 
@@ -128,6 +133,8 @@ export const formatFailure = (details: FailureDetails, redact: Redactor): string
 
 /** Thrown by the runner the moment a command diverges. fast-check shrinks around it. */
 export class ParityError extends Error {
+  report?: ParityReport
+
   constructor(
     readonly details: FailureDetails,
     redact: Redactor,

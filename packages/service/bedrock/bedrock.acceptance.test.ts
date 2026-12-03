@@ -5,6 +5,7 @@ import {
   BedrockRuntimeClient,
   ConverseCommand,
   ConverseStreamCommand,
+  InvokeModelCommand,
 } from "@aws-sdk/client-bedrock-runtime"
 import { generateText, type ModelMessage, streamText, tool } from "ai"
 import { z } from "zod"
@@ -246,6 +247,117 @@ describe("S7.6 acceptance: the AI SDK chat turn", () => {
     expect(resumed.text).toBe("Okay, I won't send it.")
   })
 
+  test("model faults are pre-stream errors on Converse, ConverseStream and InvokeModel", async () => {
+    const { server, admin, scripts } = await harness()
+    const messages = [{ role: "user", content: [{ text: "hi" }] }]
+    const call = (operation: string) =>
+      fetch(`${server.url}/model/${CHAT_MODEL}/${operation}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(
+          operation === "invoke"
+            ? { anthropic_version: "bedrock-2023-05-31", max_tokens: 16, messages }
+            : { messages },
+        ),
+      })
+    const operations = ["converse", "converse-stream", "invoke"]
+    for (const [preset, status, type] of [
+      ["model_error", 424, "ModelErrorException"],
+      ["model_not_ready", 429, "ModelNotReadyException"],
+    ] as const) {
+      expect(BEDROCK_PRESETS[preset]).toBeDefined()
+      expect(JSON.stringify(await admin("/faults/presets"))).toContain(preset)
+      for (const operation of operations) {
+        await admin("/faults", { preset, count: 2 })
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const error = await call(operation)
+          expect(error.status).toBe(status)
+          expect(error.headers.get("x-amzn-errortype")).toBe(type)
+          expect(await error.json()).toEqual({
+            message: expect.any(String),
+            ...(preset === "model_error"
+              ? { originalStatusCode: 500, resourceName: CHAT_MODEL }
+              : {}),
+          })
+        }
+        const success = await call(operation)
+        expect(success.status).toBe(200)
+        await success.arrayBuffer()
+      }
+    }
+    await admin("/faults", {
+      preset: "model_error",
+      count: 1,
+      params: { originalStatusCode: 502, resourceName: "alternate-model" },
+    })
+    expect(await (await call("converse")).json()).toMatchObject({
+      originalStatusCode: 502,
+      resourceName: "alternate-model",
+    })
+    await scripts([
+      {
+        id: "pre-stream",
+        match: { operation: "ConverseStream" },
+        turns: [{ fault: "model_error" }],
+      },
+    ])
+    const error = await call("converse-stream")
+    expect(error.status).toBe(424)
+    expect(error.headers.get("content-type")).toBe("application/json")
+    expect(await error.json()).toMatchObject({ originalStatusCode: 500, resourceName: CHAT_MODEL })
+  })
+
+  test("the AWS SDK retries ModelNotReadyException and surfaces ModelErrorException", async () => {
+    const { client, server, admin } = await harness()
+    const command = new ConverseCommand({
+      modelId: CHAT_MODEL,
+      messages: [{ role: "user", content: [{ text: "hi" }] }],
+    })
+    await admin("/faults", { preset: "model_not_ready", count: 2 })
+    expect((await client.send(command)).$metadata.attempts).toBe(3)
+    const singleAttempt = new BedrockRuntimeClient({
+      region: "us-east-1",
+      endpoint: server.url,
+      credentials: { accessKeyId: "AKIDACCEPTANCE", secretAccessKey: "mock-secret" },
+      maxAttempts: 1,
+    })
+    try {
+      for (const [preset, name] of [
+        ["model_not_ready", "ModelNotReadyException"],
+        ["throttling", "ThrottlingException"],
+      ]) {
+        await admin("/faults", { preset, count: 1 })
+        await expect(singleAttempt.send(command)).rejects.toMatchObject({ name })
+      }
+    } finally {
+      singleAttempt.destroy()
+    }
+    await admin("/faults", { preset: "model_error", count: 3 })
+    const error = {
+      name: "ModelErrorException",
+      originalStatusCode: 500,
+      resourceName: CHAT_MODEL,
+      $metadata: { httpStatusCode: 424, attempts: 1 },
+    }
+    await expect(client.send(command)).rejects.toMatchObject(error)
+    await expect(client.send(new ConverseStreamCommand(command.input))).rejects.toMatchObject(error)
+    await expect(
+      client.send(
+        new InvokeModelCommand({
+          modelId: CHAT_MODEL,
+          contentType: "application/json",
+          body: new TextEncoder().encode(
+            JSON.stringify({
+              anthropic_version: "bedrock-2023-05-31",
+              max_tokens: 16,
+              messages: command.input.messages,
+            }),
+          ),
+        }),
+      ),
+    ).rejects.toMatchObject(error)
+  })
+
   test("ThrottlingException before the first chunk: surfaced to the chat turn; the SDK path retries it", async () => {
     const { bedrock, admin, llm } = await harness()
     await admin("/faults", { preset: "throttling", count: 1 })
@@ -298,7 +410,11 @@ describe("S7.6 acceptance: the AI SDK chat turn", () => {
           {
             text: "Partial answer that dies",
             chunkSize: 8,
-            fault: { type: "mid_stream_exception", afterChunks: 1 },
+            fault: {
+              type: "mid_stream_exception",
+              afterChunks: 1,
+              exceptionType: "modelStreamErrorException",
+            },
           },
         ],
       },

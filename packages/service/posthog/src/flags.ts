@@ -1,3 +1,10 @@
+import {
+  evaluateConditions,
+  isRecord,
+  type ReleaseResult,
+  validateFilters,
+} from "./release-conditions.js"
+
 /**
  * The flag model behind the mock and how it evaluates.
  *
@@ -30,8 +37,9 @@ export type FlagRecord = {
   /** JSON string sent as `metadata.payload` when the flag is enabled. */
   payload: string | null
   overrides: FlagOverride[]
-  /** Original management filters; evaluation still uses the deterministic model. */
+  /** Original PostHog release conditions. */
   filters?: Record<string, unknown>
+  rolloutPercentage?: number | null
   version: number
   created_at: string
   updated_at: string
@@ -48,7 +56,8 @@ export type Evaluation = {
   value: FlagValue
   payload: string | null
   /** Which condition matched: override index, or `overrides.length` for the default. */
-  conditionIndex: number
+  conditionIndex: number | null
+  reason?: ReleaseResult["reason"]
   flag: FlagRecord
 }
 
@@ -73,6 +82,21 @@ export const evaluateFlag = (flag: FlagRecord, subject: FlagSubject): Evaluation
       }
     }
   }
+  if (flag.filters) {
+    const result = evaluateConditions(
+      flag.key,
+      flag.filters,
+      subject,
+      flag.rolloutPercentage ?? undefined,
+    )
+    const payloads = flag.filters.payloads
+    const payloadKey = String(result.value)
+    const payload =
+      isRecord(payloads) && Object.hasOwn(payloads, payloadKey)
+        ? wirePayload(payloads[payloadKey])
+        : flag.payload
+    return { key: flag.key, ...result, flag, payload }
+  }
   if (flag.default === null) return undefined
   return {
     key: flag.key,
@@ -86,23 +110,26 @@ export const evaluateFlag = (flag: FlagRecord, subject: FlagSubject): Evaluation
 const enabledOf = (value: FlagValue) => value !== false
 
 /** One entry of the `/flags?v=2` `flags` map (what `@posthog/core` `normalizeFlagsResponse` reads). */
-export const flagDetail = (evaluation: Evaluation) => {
+export const flagDetail = (evaluation: Evaluation, includeReason = false) => {
   const enabled = enabledOf(evaluation.value)
+  const code = evaluation.reason ?? (enabled ? "condition_match" : "no_condition_match")
   return {
     key: evaluation.key,
     enabled,
     variant: typeof evaluation.value === "string" ? evaluation.value : null,
-    reason: enabled
+    ...(includeReason || evaluation.reason === undefined
       ? {
-          code: "condition_match",
-          condition_index: evaluation.conditionIndex,
-          description: `Matched condition set ${evaluation.conditionIndex + 1}`,
+          reason: {
+            code,
+            condition_index: enabled ? evaluation.conditionIndex : null,
+            description: enabled
+              ? `Matched condition set ${(evaluation.conditionIndex ?? 0) + 1}`
+              : code === "out_of_rollout_bound"
+                ? "Outside the rollout percentage"
+                : "No matching condition set",
+          },
         }
-      : {
-          code: "no_condition_match",
-          condition_index: null,
-          description: "No matching condition set",
-        },
+      : {}),
     metadata: {
       id: evaluation.flag.id,
       version: evaluation.flag.version,
@@ -114,8 +141,8 @@ export const flagDetail = (evaluation: Evaluation) => {
 
 /** The legacy (`/decide`, `/flags?v=1`) maps: values and JSON-string payloads. */
 export const legacyMaps = (evaluations: Evaluation[]) => {
-  const featureFlags: Record<string, FlagValue> = {}
-  const featureFlagPayloads: Record<string, string> = {}
+  const featureFlags: Record<string, FlagValue> = Object.create(null)
+  const featureFlagPayloads: Record<string, string> = Object.create(null)
   for (const evaluation of evaluations) {
     featureFlags[evaluation.key] = evaluation.value
     if (enabledOf(evaluation.value) && evaluation.payload !== null) {
@@ -125,14 +152,14 @@ export const legacyMaps = (evaluations: Evaluation[]) => {
   return { featureFlags, featureFlagPayloads }
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-
 /** Store a payload as PostHog sends it: a JSON string. `undefined` / `null` mean none. */
 export const payloadString = (payload: unknown): string | null =>
   payload === undefined || payload === null ? null : JSON.stringify(payload)
 
-const parsePayload = (payload: string | null): unknown => {
+const wirePayload = (payload: unknown) =>
+  typeof payload === "string" ? payload : payloadString(payload)
+
+export const parsePayload = (payload: string | null): unknown => {
   if (payload === null) return null
   try {
     return JSON.parse(payload)
@@ -147,6 +174,7 @@ export const adminView = (flag: FlagRecord) => ({
   id: flag.id,
   name: flag.name,
   active: flag.active,
+  ...(flag.filters ? { filters: flag.filters } : {}),
   default: flag.default,
   payload: parsePayload(flag.payload),
   overrides: flag.overrides.map((o) => ({
@@ -162,6 +190,7 @@ export const adminView = (flag: FlagRecord) => ({
 /** Body of `PUT /__admin/flags/:key`, validated. */
 export type FlagSpec = {
   filters?: Record<string, unknown>
+  rolloutPercentage?: number | null
   name?: string
   active?: boolean
   default: FlagValue | null
@@ -203,9 +232,14 @@ export const parseFlagSpec = (body: unknown): FlagSpec | string => {
   }
   if (body.active !== undefined && typeof body.active !== "boolean") return "active must be boolean"
   if (body.name !== undefined && typeof body.name !== "string") return "name must be a string"
+  if (body.filters !== undefined) {
+    const error = validateFilters(body.filters)
+    if (error) return error
+  }
   return {
     ...(typeof body.name === "string" ? { name: body.name } : {}),
     ...(typeof body.active === "boolean" ? { active: body.active } : {}),
+    ...(isRecord(body.filters) ? { filters: body.filters } : {}),
     default: value === undefined ? null : (value as FlagValue | null),
     payload: payloadString(body.payload),
     overrides,
@@ -248,7 +282,7 @@ export const restView = (flag: FlagRecord) => {
       ),
     ),
   ]
-  const payloads: Record<string, unknown> = {}
+  const payloads: Record<string, unknown> = Object.create(null)
   if (flag.payload !== null) {
     payloads[typeof flag.default === "string" ? flag.default : "true"] = flag.payload
   }
@@ -278,68 +312,10 @@ export const restView = (flag: FlagRecord) => {
   }
 }
 
-const propertyValues = (value: unknown): string[] =>
-  Array.isArray(value)
-    ? value.filter((v) => typeof v === "string" || typeof v === "number").map(String)
-    : typeof value === "string" || typeof value === "number"
-      ? [String(value)]
-      : []
-
-/**
- * The flag model a management-API `filters` object describes. Only what evaluates
- * deterministically is kept: `distinct_id` / `email` property groups become overrides; a
- * property-less group at 100 % is the default (at 0 %, or partial, it is `false`); cohort and
- * other property groups are ignored.
- */
-export const fromFilters = (
-  filters: unknown,
-): Pick<FlagSpec, "default" | "payload" | "overrides"> => {
-  const record = isRecord(filters) ? filters : {}
-  const groups = Array.isArray(record.groups) ? record.groups.filter(isRecord) : []
-  const multivariate = isRecord(record.multivariate) ? record.multivariate : undefined
-  const variants = Array.isArray(multivariate?.variants)
-    ? multivariate.variants.filter(isRecord)
-    : []
-  const topVariant = [...variants]
-    .sort((a, b) => Number(b.rollout_percentage ?? 0) - Number(a.rollout_percentage ?? 0))
-    .map((v) => v.key)
-    .find((key): key is string => typeof key === "string" && key.length > 0)
-  const on = (group: Record<string, unknown>): FlagValue => {
-    const rollout = group.rollout_percentage ?? 100
-    if (typeof rollout === "number" && rollout <= 0) return false
-    if (typeof group.variant === "string" && group.variant) return group.variant
-    return topVariant ?? true
-  }
-  const overrides: FlagOverride[] = []
-  let fallback: FlagValue | null = groups.length === 0 ? false : null
-  for (const group of groups) {
-    const properties = Array.isArray(group.properties) ? group.properties.filter(isRecord) : []
-    if (properties.length === 0) {
-      const rollout = group.rollout_percentage ?? 100
-      const value = typeof rollout === "number" && rollout < 100 ? false : on(group)
-      if (fallback === null || fallback === false) fallback = value
-      continue
-    }
-    for (const property of properties) {
-      if (property.key !== "distinct_id" && property.key !== "email") continue
-      for (const each of propertyValues(property.value)) {
-        overrides.push(
-          property.key === "distinct_id"
-            ? { distinct_id: each, value: on(group) }
-            : { email: each, value: on(group) },
-        )
-      }
-    }
-  }
-  if (fallback === null) fallback = false
-  const payloads = isRecord(record.payloads) ? record.payloads : {}
-  const rawPayload =
-    typeof fallback === "string" && fallback in payloads ? payloads[fallback] : payloads.true
-  const payload =
-    rawPayload === undefined || rawPayload === null
-      ? null
-      : typeof rawPayload === "string"
-        ? rawPayload
-        : JSON.stringify(rawPayload)
-  return { default: fallback, payload, overrides }
-}
+/** Keep the management definition intact so it can be read back and evaluated. */
+export const fromFilters = (filters: unknown): FlagSpec => ({
+  ...(isRecord(filters) ? { filters } : {}),
+  default: false,
+  payload: null,
+  overrides: [],
+})

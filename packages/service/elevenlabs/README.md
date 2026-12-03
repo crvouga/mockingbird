@@ -78,9 +78,39 @@ console.log((await new Response(pcm).arrayBuffer()).byteLength) // 61740
 | Route | Behaviour |
 | --- | --- |
 | `POST /v1/text-to-speech/{voice_id}?output_format=…` | JSON `{text, model_id?}` with `xi-api-key`. Answers `200` with the audio and the headers `character-cost` (code points in `text`), `request-id` and `x-trace-id`. `output_format` defaults to `mp3_44100_128` and `model_id` to `eleven_multilingual_v2`, as on the vendor. The `Accept` header is not read. |
+| `POST /v1/text-to-speech/{voice_id}/stream?output_format=…` | Same validation, fixtures, byte format, and response headers as convert, with newly assigned request and trace IDs for each request. The audio arrives in chunks without a Content-Length header. |
 
-Any other method on that path is `405 {"detail": "Method Not Allowed"}` with `allow: POST`; any
+Any other method on either path is `405 {"detail": "Method Not Allowed"}` with `allow: POST`; any
 other path is `404 {"detail": "Not Found"}`.
+
+Both routes accept the boolean `enable_logging` query parameter, which defaults to
+`true`. Invalid values return a 422 validation list. The call record stores the
+requested value and the endpoint (`convert` or `stream`). Request text is always
+represented by its hash and code point count.
+
+### Streaming controls
+
+Set `streamChunkSize` (or `--stream-chunk-size` in the standalone CLI) to control
+delivery. The default is 4096 bytes. The stream reads from the same bounded synthetic
+audio or scripted bytes used for conversion, with each script consumed once. A call
+records `bytes_sent` as bytes yielded to the delivery transport, and `aborted` as
+whether the client canceled before the stream ended. A network transport can buffer
+bytes before the client reads them.
+
+Both routes support the existing request-failure presets. To fail the stream after
+a specific number of bytes, post this rule to `/__admin/faults`:
+
+```json
+{"operationId":"StreamTextToSpeech","effect":"cut_after_bytes","params":{"bytes":512},"count":1}
+```
+
+The body reader receives those bytes and its next read rejects. Use
+`"effect":"stall_after_bytes"` to hold the next read open until the client disconnects
+or cancels. Both effects also have one-shot presets with a 4096-byte threshold.
+
+The route and logging preference follow the [ElevenLabs streaming API reference](https://elevenlabs.io/docs/api-reference/text-to-speech/stream).
+Validation and error ordering on this route are a **best guess, not oracle-verified**.
+Chunk sizing, transfer framing and the cut and stall effects are emulator controls.
 
 ### Audio
 
@@ -256,17 +286,24 @@ and SHA-256. A rejected body is logged as the field and the reason, never the va
 
 ### Live parity
 
-`bun run parity:service -- elevenlabs` compares the emulator with the real API. It needs
-`ELEVENLABS_API_KEY` and exits 2 without it. By default it only sends requests the vendor
-rejects before synthesizing (invalid bodies, a voice that does not exist), so no characters are
-billed; `--include-unsafe` adds conversions of one short line with `ELEVENLABS_VOICE_ID`. That
-run is what would settle the rows marked unverified above.
+From a consumer project with the pinned ElevenLabs emulator and the fleet CLI installed,
+add `"services": { "elevenlabs": {} }` to the fleet configuration and run:
+
+```sh
+npx mockingbird-fleet parity --config mockingbird.json --service elevenlabs --seed 42 --out report.json
+```
+
+The repository runs the same walks with `bun run parity:service -- elevenlabs`. Both use
+`ELEVENLABS_API_KEY` and the underlying parity command exits 2 without it. The default sends
+invalid bodies and requests for a nonexistent voice, which the vendor rejects before synthesis.
+`--include-unsafe` adds conversions of one short line and may bill characters.
+`ELEVENLABS_VOICE_ID` selects the voice for those conversions.
 
 ### Deliberately not modelled
 
 - Generated semantic speech: the audio is a tone, never words. A test that needs particular
   audio queues it.
-- Streaming speech (`/stream`, WebSockets), timestamps (`/with-timestamps`), text to dialogue.
+- Speech over WebSockets, timestamps (`/with-timestamps`), text to dialogue.
 - Voice cloning and voice administration (`/v1/voices`), model listing (`/v1/models`): voices
   and models are fixtures set through the admin routes.
 - Dubbing, conversational agents, speech to text, sound effects, music.
@@ -274,7 +311,7 @@ run is what would settle the rows marked unverified above.
   tier rules for `mp3_44100_192` and 44.1 kHz PCM, the per-model character limits and real
   rate limits do not apply. Use the fault presets to fail a request on purpose.
 - Request fields other than `text` and `model_id` (`voice_settings`, `seed`, `language_code`,
-  `previous_text`, …) and the `enable_logging` and `optimize_streaming_latency` query
+  `previous_text`, …) and the `optimize_streaming_latency` query
   parameters: accepted, not validated, and without effect on the answer or the fingerprint.
 - `Authorization` as an alternative to `xi-api-key`, and the vendor's regional hosts.
 - Opus, mu-law and A-law encoding (script-only, see [Audio](#audio)).

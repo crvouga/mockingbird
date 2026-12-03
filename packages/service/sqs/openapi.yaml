@@ -12,7 +12,10 @@ paths:
   /:
     post:
       operationId: SqsRpc
-      x-mockingbird: { supported: true, parity: { enabled: true, safe: false } }
+      x-mockingbird:
+        supported: true
+        reason: SendMessageBatch total size validation is a best guess, not oracle-verified. See README.
+        parity: { enabled: true, safe: false }
       parameters:
         - name: X-Amz-Target
           in: header
@@ -33,7 +36,7 @@ paths:
             application/x-amz-json-1.0: { schema: { type: object, additionalProperties: true } }
             text/xml: { schema: { type: string } }
         "400":
-          description: SQS exception
+          description: SQS exception, including AWS.SimpleQueueService.BatchRequestTooLong when SendMessageBatch exceeds 1 MiB
           content:
             application/x-amz-json-1.0: { schema: { type: object, additionalProperties: true } }
             text/xml: { schema: { type: string } }
@@ -42,7 +45,7 @@ paths:
     post:
       operationId: SqsQueryQueue
       description: AWS query protocol request addressed to a queue by its URL path instead of a QueueUrl parameter.
-      x-mockingbird: { supported: true, parity: { enabled: false, reason: Query-protocol requests are covered by package tests; live parity drives AWS JSON through SqsRpc. } }
+      x-mockingbird: { supported: true, parity: { enabled: false, reason: "Query protocol is covered by package tests. SendMessageBatch total size validation is a best guess, not oracle-verified. See README." } }
       parameters:
         - { name: AccountId, in: path, required: true, schema: { type: string } }
         - { name: QueueName, in: path, required: true, schema: { type: string } }
@@ -52,7 +55,7 @@ paths:
           application/x-www-form-urlencoded: { schema: { $ref: "#/components/schemas/QueryRequest" } }
       responses:
         "200": { description: Operation response, content: { text/xml: { schema: { type: string } } } }
-        "400": { description: SQS exception, content: { text/xml: { schema: { type: string } } } }
+        "400": { description: SQS exception, including AWS.SimpleQueueService.BatchRequestTooLong when SendMessageBatch exceeds 1 MiB, content: { text/xml: { schema: { type: string } } } }
 components:
   schemas:
     QueryRequest:

@@ -1498,6 +1498,19 @@
     "logo": "/brands/shopify.svg",
     "logoSource": "simple-icons"
   },
+  "sinch": {
+    "vendor": "Sinch",
+    "website": "https://sinch.com",
+    "docs": "https://developers.sinch.com/docs/verification/",
+    "description": "Unlock meaningful conversations across the customer journey with programmable SMS, voice, email, video, & verification APIs!",
+    "input": {
+      "website": "https://sinch.com",
+      "docs": "https://developers.sinch.com/docs/verification/"
+    },
+    "color": null,
+    "logo": "/brands/sinch.png",
+    "logoSource": "site"
+  },
   "slack": {
     "vendor": "Slack",
     "website": "https://slack.com",

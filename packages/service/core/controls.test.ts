@@ -1334,3 +1334,18 @@ describe("the admin API describes itself", () => {
     })
   })
 })
+
+test("a pre-fault refusal is journaled without consuming a request fault", async () => {
+  const runtime = mock({
+    adminControls: { faults: [{ operationId: "notes.list", status: 503, count: 1 }] },
+    beforeFaults: (_instance, request) =>
+      request.headers.has("x-synthetic-refuse") ? new Response(null, { status: 422 }) : undefined,
+  })
+  const refused = await send(runtime, "GET", "/v1/notes", {
+    headers: { "x-synthetic-refuse": "1" },
+  })
+  expect(refused.status).toBe(422)
+  expect((await send(runtime, "GET", "/v1/notes")).status).toBe(503)
+  expect((await send(runtime, "GET", "/v1/notes")).status).toBe(200)
+  expect(runtime.journal.list().map((entry) => entry.status)).toContain(422)
+})

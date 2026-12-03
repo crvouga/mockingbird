@@ -1,5 +1,6 @@
 import { Collection, IdSequence, type OutboxItem, OutboxStore } from "@crvouga/mockingbird-service"
 import type { SqliteClient } from "@crvouga/mockingbird-sqlite"
+import type { MessageDelivery, RecipientRule } from "./delivery.js"
 import type { ValidationError } from "./phone.js"
 
 export type VerificationStatus = "pending" | "approved" | "canceled" | "expired"
@@ -145,6 +146,9 @@ export const digitsOf = (input: string, length = 6): string => {
 export class TwilioState {
   readonly verifications: Collection<VerificationRecord>
   readonly messages: Collection<MessageRecord>
+  readonly recipients: Collection<RecipientRule>
+  readonly optOuts: Collection<true>
+  readonly deliveries: Collection<MessageDelivery>
   readonly recordings: Collection<RecordingRecord>
   readonly lookups: Collection<LookupOverride>
   readonly settings: Collection<VerifySettings>
@@ -158,6 +162,9 @@ export class TwilioState {
   ) {
     this.verifications = new Collection(sqlite, namespace, "verifications")
     this.messages = new Collection(sqlite, namespace, "messages")
+    this.recipients = new Collection(sqlite, namespace, "recipients")
+    this.optOuts = new Collection(sqlite, namespace, "sms_opt_outs")
+    this.deliveries = new Collection(sqlite, namespace, "message_deliveries")
     this.recordings = new Collection(sqlite, namespace, "recordings")
     this.lookups = new Collection(sqlite, namespace, "lookups")
     this.settings = new Collection(sqlite, namespace, "settings")

@@ -452,10 +452,21 @@ const walk = async (stripe: Stripe, tag: string) => {
     quantity: 1,
     metadata: { cp_id: "1" },
   })
-  await stripe.invoiceItems.create({
+  const freeItem = await stripe.invoiceItems.create({
     customer: customer.id,
     invoice: invoice.id,
     price_data: { currency: "usd", product: product.id, unit_amount: 0 },
+  })
+  const draftLines = await stripe.invoices.listLineItems(invoice.id)
+  const freeLine = draftLines.data.find((line) => line.invoice_item === freeItem.id)
+  if (freeLine === undefined) throw new Error("Missing free invoice line")
+  const edited = await stripe.invoices.updateLineItem(invoice.id, freeLine.id, {
+    description: "Included",
+  })
+  expect(edited).toMatchObject({
+    id: freeLine.id,
+    invoice_item: freeItem.id,
+    description: "Included",
   })
   await stripe.invoices.update(invoice.id, { discounts: [{ coupon: credit.id }] })
   const voidDraft = await expectError(stripe.invoices.voidInvoice(invoice.id))

@@ -60,7 +60,7 @@ import { type MarkerCatalogEntry, markerHandlers, validateMarkerCatalog } from "
 import { orderHandlers } from "./orders.js"
 import { type JunctionQuirks, quirksFrom } from "./quirks.js"
 import { resultsHandlers } from "./results.js"
-import { forceOrderStatus, schedulingHandlers } from "./scheduling.js"
+import { forceOrderStatus, pinPhlebotomySlot, schedulingHandlers } from "./scheduling.js"
 import type { SealedCorpus } from "./sealed-corpus.js"
 import {
   ensureLabTests as ensureLabTestsFrom,
@@ -705,6 +705,11 @@ export class JunctionAPI implements FetchAPI {
   ): { labAccountId: string | null; nestedLabAccountId: string | null } | null | undefined {
     const stored = this.state.orderLabAccounts.get(id)
     return stored === undefined ? undefined : (stored.request ?? null)
+  }
+
+  /** Register an exact slot using the order's current booking context. */
+  pinPhlebotomySlot(orderId: string, start: number) {
+    return pinPhlebotomySlot(this.state, orderId, start, this.now())
   }
 
   /** Frozen provider number used by the synthetic requisition; null means unknown. */

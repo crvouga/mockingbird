@@ -162,7 +162,6 @@ export const experimentOperations = (
         }
         state.putFlag(key, {
           ...fromFilters(flagFilters),
-          filters: flagFilters,
           name: `Feature Flag for Experiment ${body.name}`,
           active: typeof body.start_date === "string",
         })
@@ -224,7 +223,7 @@ export const experimentOperations = (
           filters.payloads = parameters.feature_flag_payloads
         state.patchFlag(flag.key, {
           ...fromFilters(filters),
-          filters,
+          ...(parameters?.rollout_percentage !== undefined ? { rolloutPercentage: null } : {}),
           ...(!record.start_date && updated.start_date ? { active: true } : {}),
         })
       } else if (flag && !record.start_date && updated.start_date && !flag.active)

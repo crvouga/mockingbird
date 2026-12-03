@@ -63,7 +63,7 @@ try {
 1. Paths and query parameter names are case-insensitive. The lowercase test catalogue, uppercase
    line status path, and lowercase `pageindex`, `recordsperpage`, and `patientaccountid` behave like
    the canonical requests.
-2. `GET /api/salesorderlines` returns the flat page without paging parameters.
+2. `GET /api/salesorderlines` returns the flat page without paging parameters. It applies filters and sorts by descending numeric order ID before slicing pages. Lines within an order keep their original sequence.
 3. Patient create with `{}` or only `practitionerAccountId` returns an RFC 9110 400 problem with
    `type`, `title: "Bad Request"`, `status`, and `traceId`. The body has no `errors` member.
    The invalid-patient-create recording used `{}`.
@@ -91,9 +91,22 @@ try {
     page, as in `error.missing-lines.json`. The offline replay tests combine the sampled arrays
     with that recorded envelope and compare status, keys, types, and nullability.
 
+Mosaic defaults `canCancel` to true for placed lines. An explicit boolean set through either
+transition route persists until another transition supplies a replacement. The cancellation endpoint
+checks line status for eligibility.
+
+Line overrides and descending order IDs are a **best guess without independent oracle verification**.
+The reports describe fractional offset-free `shippedDate` and a shipped line with `canCancel: true`
+on 2026-11-24, and descending order IDs across pages on 2026-11-19. Local live parity could
+not run without `MOSAIC_API_KEY`. [#920](https://github.com/crvouga/mockingbird/issues/920)
+[#921](https://github.com/crvouga/mockingbird/issues/921) [#922](https://github.com/crvouga/mockingbird/issues/922)
+
 ### Timestamps
 
-The API returns timestamps as US Central wall-clock time (`America/Chicago`) with no offset.
+Generated timestamps use US Central wall-clock time (`America/Chicago`) with no offset.
+Generated line lifecycle timestamps use whole seconds. Both line transition routes preserve
+explicit `shippedDate`, `receivedDate`, `estimatedCompletion`, and `completedDate` strings exactly
+in line responses. Date filters and the order’s `sampleReceivedDate` still use the interpreted instant.
 Offset-free inputs, including order-line date filters, use the same time zone. Date-only inputs
 use midnight Central. An explicit `Z` or numeric offset identifies an instant. At daylight-saving
 changes, a repeated local time uses its earlier occurrence and a skipped local time moves forward
@@ -108,7 +121,7 @@ If multiple lines have that type, this address returns 409 and the storage ID se
 
 | Admin route | Body and effect |
 | --- | --- |
-| `POST /__admin/lines/:id/transition` | Send `{ "statusId": 7 }` for shipped, `2` for processing, or `1` for completed. Any listed status is accepted. Override `trackingNumber`, `courier`, `shippedDate`, `receivedDate`, `requisitionNumber`, `estimatedCompletion`, `completedDate`, `resultFileName`, `fileName`, or `cancelReasonId` in the same object. The namespace clock supplies lifecycle dates. The response uses the same line object as `GET /api/salesorderlines`, including its status name. |
+| `POST /__admin/lines/:id/transition` | Send `{ "statusId": 7 }` for shipped, `2` for processing, or `1` for completed. Any listed status is accepted. Override `trackingNumber`, `courier`, `shippedDate`, `receivedDate`, `requisitionNumber`, `estimatedCompletion`, `completedDate`, `resultFileName`, `fileName`, `cancelReasonId`, or boolean `canCancel` in the same object. The namespace clock supplies lifecycle dates. The response uses the same line object as `GET /api/salesorderlines`, including its status name. |
 | `PUT /__admin/lines/:id/result` | Send `{}` to use the built-in PDF on a new result, or supply `pdfBase64`, `reportJson` (a JSON string), and optionally `portalTestTypeId` to override the ID reported for that file. Omitted fields keep their stored values. The result type defaults to the order line type. Set status 1 with the transition route to publish the filename. |
 | `GET /__admin/test-types`, `PUT /__admin/test-types` | Read or replace `{ "testTypes": [...] }`. Each row has `testTypeId`, `testName`, `sampleTypeName`, `kitTypeIds` and `price`. Repeated IDs are permitted. |
 | `GET /__admin/faults/presets`, `POST /__admin/faults` | Register `{ "preset": "rate_limited" }` for a 429 with Retry-After, `server_error` for 500, `timeout` for a stalled connection, or `unsuccessful` for a 200 with `success: false`. Each preset defaults to one vendor request. |
