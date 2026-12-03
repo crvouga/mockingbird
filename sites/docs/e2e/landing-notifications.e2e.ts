@@ -145,6 +145,39 @@ afterAll(async () => {
   server?.kill()
 })
 
+test("the landing page opens the live workspace inline and delivers an emulated sign-in email", async () => {
+  const { opened } = await openLanding({ width: 390, height: 844 })
+  try {
+    await opened.getByRole("link", { name: "Try the live example", exact: true }).first().click()
+    const workspace = opened.locator("#live-example app-example")
+    const app = workspace.locator('section[data-surface="app"]')
+    await app.getByTestId("sign-in-email").waitFor({ timeout: 60_000 })
+    expect(new URL(opened.url()).hash).toBe("#live-example")
+    expect(await opened.locator("dialog[open]").count()).toBe(0)
+    expect(
+      await workspace.evaluate(
+        (element) => element.getBoundingClientRect().right <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true)
+    await opened.evaluate(() => document.fonts.ready.then(() => undefined))
+    expect(
+      await app.locator("[data-mockingbird-centered]").evaluate((card) => {
+        const viewport = card.parentElement
+        return viewport !== null && viewport.scrollHeight <= viewport.clientHeight + 1
+      }),
+    ).toBe(true)
+
+    await app.locator('[data-testid="demo-account"][data-email="admin@example.test"]').click()
+    await app.getByTestId("sign-in-email-submit").click()
+    await app.getByTestId("open-inbox").click()
+    const inbox = workspace.locator('section[data-surface="notifications"]')
+    await inbox.locator('[data-testid="email-row"][data-to="admin@example.test"]').first().waitFor()
+    expect(await violations(opened)).toEqual([])
+  } finally {
+    await opened.context().close()
+  }
+}, 90_000)
+
 test("the landing page keeps its strict policy", () => {
   expect(csp).toContain("script-src 'self'")
   expect(csp).not.toContain("unsafe-eval")

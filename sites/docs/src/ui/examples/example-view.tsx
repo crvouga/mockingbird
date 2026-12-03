@@ -42,24 +42,35 @@ export function ExampleView({
           <Icon name="x" />
         </button>
       </header>
-      <div className="relative isolate flex min-h-0 flex-1 flex-col [contain:layout_paint]">
-        <div data-example-state className="flex flex-col items-start gap-3 p-6 text-sm text-muted">
-          <p data-example-status role="status" aria-live="polite" />
-          <button
-            type="button"
-            data-example-retry
-            hidden
-            className={buttonVariants({ variant: "secondary", size: "sm" })}
-          >
-            Try again
-          </button>
-        </div>
-        <div
-          data-example-host
-          className={`min-h-0 flex-1 overflow-auto overscroll-contain ${fit === "panel" ? "sm:p-4" : ""}`}
-        />
-      </div>
+      <ExampleBody fit={fit} />
     </dialog>
+  )
+}
+
+const HOST_LAYOUT = {
+  app: "overflow-auto overscroll-contain",
+  panel: "overflow-auto overscroll-contain sm:p-4",
+  inline: "overflow-clip",
+}
+
+export function ExampleBody({ fit, status }: { fit: keyof typeof HOST_LAYOUT; status?: string }) {
+  return (
+    <div className="relative isolate flex min-h-0 flex-1 flex-col [contain:layout_paint]">
+      <div data-example-state className="flex flex-col items-start gap-3 p-6 text-sm text-muted">
+        <p data-example-status role="status" aria-live="polite">
+          {status}
+        </p>
+        <button
+          type="button"
+          data-example-retry
+          hidden
+          className={buttonVariants({ variant: "secondary", size: "sm" })}
+        >
+          Try again
+        </button>
+      </div>
+      <div data-example-host className={`min-h-0 flex-1 ${HOST_LAYOUT[fit]}`} />
+    </div>
   )
 }
 

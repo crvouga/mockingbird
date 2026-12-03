@@ -46,6 +46,9 @@ export function Hero({
           <ButtonLink href="/services" variant="primary" arrow>
             Explore emulators
           </ButtonLink>
+          <ButtonLink href="#live-example" icon="play">
+            Try the live example
+          </ButtonLink>
           <ButtonLink href="/docs/getting-started">Get started</ButtonLink>
           <ButtonLink href="#admin-controls">Admin controls</ButtonLink>
           <ButtonLink href="#notifications" icon="bell">
