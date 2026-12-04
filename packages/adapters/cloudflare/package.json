@@ -1,0 +1,33 @@
+{
+  "name": "@crvouga/mockingbird-adapter-cloudflare",
+  "version": "0.0.0-development",
+  "private": true,
+  "type": "module",
+  "description": "Bounded public HTTP emulator fleets in Cloudflare Durable Objects.",
+  "license": "MIT",
+  "mockingbird": {
+    "runtime": "portable",
+    "layer": "adapter"
+  },
+  "scripts": {
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "biome check .",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@crvouga/mockingbird-core": "workspace:*",
+    "@crvouga/mockingbird-fleet": "workspace:*",
+    "@crvouga/mockingbird-service-resend": "workspace:*",
+    "@crvouga/mockingbird-service-support": "workspace:*",
+    "@crvouga/mockingbird-service-tavily": "workspace:*",
+    "@crvouga/mockingbird-service-stripe": "workspace:*",
+    "@crvouga/mockingbird-service-twilio": "workspace:*",
+    "@crvouga/mockingbird-service-s3": "workspace:*",
+    "@crvouga/mockingbird-service-github": "workspace:*"
+  },
+  "devDependencies": {
+    "wrangler": "4.151.3",
+    "@types/bun": "1.4.0"
+  }
+}

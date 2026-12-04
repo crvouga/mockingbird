@@ -108,6 +108,25 @@
         "@types/bun",
       ],
     },
+    "packages/adapters/cloudflare": {
+      "name": "@crvouga/mockingbird-adapter-cloudflare",
+      "version": "0.0.0-development",
+      "dependencies": {
+        "@crvouga/mockingbird-core": "workspace:*",
+        "@crvouga/mockingbird-fleet": "workspace:*",
+        "@crvouga/mockingbird-service-github": "workspace:*",
+        "@crvouga/mockingbird-service-resend": "workspace:*",
+        "@crvouga/mockingbird-service-s3": "workspace:*",
+        "@crvouga/mockingbird-service-stripe": "workspace:*",
+        "@crvouga/mockingbird-service-support": "workspace:*",
+        "@crvouga/mockingbird-service-tavily": "workspace:*",
+        "@crvouga/mockingbird-service-twilio": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "1.4.0",
+        "wrangler": "4.151.3",
+      },
+    },
     "packages/adapters/fleet": {
       "name": "@crvouga/mockingbird-fleet",
       "version": "0.0.0-development",
@@ -117,6 +136,7 @@
       "dependencies": {
         "@crvouga/mockingbird-notifications": "workspace:*",
         "@crvouga/mockingbird-runtime": "workspace:*",
+        "ws": "8.23.0",
         "yaml": "2.9.0",
       },
       "devDependencies": {
@@ -132,6 +152,7 @@
         "@crvouga/mockingbird-service-sqlite": "workspace:*",
         "@crvouga/mockingbird-service-twilio": "workspace:*",
         "@types/node": "22.20.1",
+        "@types/ws": "8.18.1",
       },
     },
     "packages/adapters/node": {
@@ -5011,6 +5032,8 @@
     "@crvouga/mockingbird-adapter-browser": ["@crvouga/mockingbird-adapter-browser@workspace:packages/adapters/browser"],
 
     "@crvouga/mockingbird-adapter-bun": ["@crvouga/mockingbird-adapter-bun@workspace:packages/adapters/bun"],
+
+    "@crvouga/mockingbird-adapter-cloudflare": ["@crvouga/mockingbird-adapter-cloudflare@workspace:packages/adapters/cloudflare"],
 
     "@crvouga/mockingbird-adapter-node": ["@crvouga/mockingbird-adapter-node@workspace:packages/adapters/node"],
 

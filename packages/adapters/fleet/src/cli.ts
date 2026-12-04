@@ -12,6 +12,7 @@ import {
 } from "@crvouga/mockingbird-adapter-node"
 import { parse as parseYaml } from "yaml"
 import { DASHBOARD_PORT } from "./dashboard.js"
+import { exposeFile } from "./expose.js"
 import { runFleetParity } from "./parity.js"
 import { startFleet } from "./start.js"
 
@@ -113,6 +114,24 @@ const main = () =>
       description: "Run and manage installed Mockingbird emulators",
       commands: {
         ...fleetCommands(load),
+        expose: {
+          summary: "Host emulators and expose local HTTP services over HTTPS",
+          options: {
+            config: {
+              type: "string",
+              description: "Config file (default: mockingbird.expose.yaml)",
+            },
+            prune: {
+              type: "boolean",
+              description: "Delete state for emulators removed or retargeted in the config",
+            },
+          },
+          run: (values) =>
+            exposeFile(
+              typeof values.config === "string" ? values.config : "mockingbird.expose.yaml",
+              { prune: values.prune === true },
+            ),
+        },
         plan: {
           summary: "Show what applying mockingbird.yaml to Fleet Cloud would change",
           options: declarationOptions,
