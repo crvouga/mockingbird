@@ -8,7 +8,7 @@ import { AllGuides, DocsIndexHeader, FeaturedSection, GuideSection } from "../..
 import { summarize } from "../../ui/service-card.tsx"
 
 const link = (g: Guide) => ({ slug: g.slug, title: g.title, summary: plainSummary(g.summary) })
-/** Guides that are a set of pages get a section of their own, one card per page. */
+/** Guides that are a set of pages get a section of their own, one link per page. */
 const sections = catalog.guides
   .filter((g) => !g.parent)
   .map((g) => ({ guide: g, pages: catalog.guides.filter((page) => page.parent === g.slug) }))
@@ -17,7 +17,7 @@ const sections = catalog.guides
 
 <Base title="Docs" description="Guides for using, testing and contributing to Mockingbird. The same markdown GitHub renders.">
   <DocsIndexHeader />
-  <FeaturedSection services={catalog.services.filter((s) => s.featured).map(summarize)} />
+  <AllGuides guides={catalog.guides.filter((g) => !g.parent).map(link)} />
   {
     sections.map(({ guide, pages }) =>
       guide.slug === "admin-controls" ? (
@@ -29,5 +29,5 @@ const sections = catalog.guides
       ),
     )
   }
-  <AllGuides guides={catalog.guides.filter((g) => !g.parent).map(link)} />
+  <FeaturedSection services={catalog.services.filter((s) => s.featured).map(summarize)} />
 </Base>

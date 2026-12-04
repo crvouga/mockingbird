@@ -157,10 +157,10 @@ export function MedicalTestingHowTo() {
     <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
       Pick Ada (patient), Morgan (clinician), or Alex (administrator) on the sign-in screen and ask
       for a code: the app says where it sent it, and “Open Notifications” takes you to that email.
-      Then pay for a test and watch the receipt, shipping and result updates arrive. Account has the
-      phone verification, the per-channel switches and a “send a test” button for each channel. Ada
-      starts with two fictional reports. Changes last until the example closes; reopening starts a
-      fresh workspace.
+      Then pay for a test with Stripe’s test card and watch the receipt, shipping and result updates
+      arrive. Account has the phone verification, the per-channel switches and a “send a test”
+      button for each channel. Ada starts with two fictional reports. Changes last until the example
+      closes; reopening starts a fresh workspace.
     </p>
   )
 }

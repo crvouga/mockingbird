@@ -145,15 +145,16 @@ afterAll(async () => {
   server?.kill()
 })
 
-test("the landing page opens the live workspace inline and delivers an emulated sign-in email", async () => {
+test("the lab ordering example opens from its own page and delivers an emulated sign-in email", async () => {
   const { opened } = await openLanding({ width: 390, height: 844 })
   try {
-    await opened.getByRole("link", { name: "Try the live example", exact: true }).first().click()
-    const workspace = opened.locator("#live-example app-example")
+    expect(await opened.locator("app-example").count()).toBe(0)
+    await opened.getByRole("link", { name: "Lab ordering example", exact: true }).click()
+    await opened.getByRole("button", { name: "Launch the app", exact: true }).click()
+    const workspace = opened.locator("app-example dialog[data-example-modal][open]")
     const app = workspace.locator('section[data-surface="app"]')
     await app.getByTestId("sign-in-email").waitFor({ timeout: 60_000 })
-    expect(new URL(opened.url()).hash).toBe("#live-example")
-    expect(await opened.locator("dialog[open]").count()).toBe(0)
+    expect(new URL(opened.url()).pathname).toBe("/examples/medical-testing")
     expect(
       await workspace.evaluate(
         (element) => element.getBoundingClientRect().right <= document.documentElement.clientWidth,
@@ -183,6 +184,24 @@ test("the landing page opens the live workspace inline and delivers an emulated 
     await opened.context().close()
   }
 }, 90_000)
+
+test("switching checkout files keeps the next section in place", async () => {
+  const { opened } = await openLanding({ width: 390, height: 844 })
+  try {
+    const quickStart = opened.locator("#in-process")
+    const tabs = quickStart.getByRole("tab")
+    await quickStart.scrollIntoViewIfNeeded()
+    const height = () => quickStart.evaluate((section) => section.getBoundingClientRect().height)
+    const initialHeight = await height()
+    for (const tab of await tabs.all()) {
+      await tab.click()
+      expect(await tab.getAttribute("aria-selected")).toBe("true")
+      expect(await height()).toBe(initialHeight)
+    }
+  } finally {
+    await opened.context().close()
+  }
+})
 
 test("the landing page keeps its strict policy", () => {
   expect(csp).toContain("script-src 'self'")

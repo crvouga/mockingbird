@@ -1,20 +1,19 @@
 import { PageHeader } from "@crvouga/mockingbird-ui/react"
 import { Link } from "@heroui/react"
 import type { ReactNode } from "react"
-import { GuideCard, type GuideLink } from "./guide.tsx"
+import { GuideIndexLink, type GuideLink } from "./guide.tsx"
 import { Section, TextLink } from "./primitives.tsx"
 import { ServiceGrid, type ServiceSummary } from "./service-card.tsx"
 
 export function DocsIndexHeader() {
   return (
     <PageHeader
-      eyebrow="Developer documentation"
       title="Docs"
       description={
         <>
-          Guides for using, testing and contributing to Mockingbird. Each page is a file in{" "}
-          <code className="font-mono">docs/</code>, the same markdown GitHub renders, so the two
-          never differ. Each service's own guide is its README, on its{" "}
+          Guides for using, testing and contributing to Mockingbird, from{" "}
+          <code className="font-mono">docs/</code>, as rendered on GitHub. Read each emulator’s
+          README on its{" "}
           <Link href="/services" className="text-sm">
             service page
           </Link>
@@ -43,7 +42,7 @@ export function FeaturedSection({ services }: { services: ServiceSummary[] }) {
   )
 }
 
-/** A guide that is a set of pages: its summary, then a card per page (or `children`). */
+/** A guide that is a set of pages: its summary, then a link per page (or `children`). */
 export function GuideSection({
   guide,
   pages,
@@ -68,12 +67,12 @@ export function GuideSection({
   )
 }
 
-export function GuideGrid({ guides, icon = false }: { guides: GuideLink[]; icon?: boolean }) {
+function GuideGrid({ guides }: { guides: GuideLink[] }) {
   return (
-    <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-4 p-0">
+    <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-x-6 gap-y-0 p-0">
       {guides.map((guide) => (
-        <li key={guide.slug}>
-          <GuideCard guide={guide} icon={icon} />
+        <li key={guide.slug} className="border-t border-separator py-3">
+          <GuideIndexLink guide={guide} />
         </li>
       ))}
     </ul>
@@ -84,7 +83,7 @@ export function GuideGrid({ guides, icon = false }: { guides: GuideLink[]; icon?
 export function AllGuides({ guides }: { guides: GuideLink[] }) {
   return (
     <Section id="guides" title="Guides">
-      <GuideGrid guides={guides} icon />
+      <GuideGrid guides={guides} />
     </Section>
   )
 }

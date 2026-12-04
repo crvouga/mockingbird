@@ -1,5 +1,5 @@
 import { PageHeader } from "@crvouga/mockingbird-ui/react"
-import { Card, Link } from "@heroui/react"
+import { Link } from "@heroui/react"
 import type { ReactNode } from "react"
 import { Icon } from "./icon.tsx"
 import { Crumbs, Pager, Toc } from "./primitives.tsx"
@@ -171,29 +171,16 @@ export function GuideArticle({
   )
 }
 
-/** A guide as a link card, on the docs index. */
-export function GuideCard({ guide, icon = false }: { guide: GuideLink; icon?: boolean }) {
+/** A guide and its summary on the docs index. */
+export function GuideIndexLink({ guide }: { guide: GuideLink }) {
   return (
-    <a
-      href={`/docs/${guide.slug}`}
-      className="group block h-full rounded-xl text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-focus"
-    >
-      <Card className="h-full flex-row items-start gap-3 transition-colors group-hover:bg-surface-secondary">
-        {icon ? (
-          <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent-soft-foreground">
-            <Icon name="file" />
-          </span>
-        ) : null}
-        <div className="min-w-0 flex-1">
-          <Card.Title className="text-base font-semibold">{guide.title}</Card.Title>
-          {guide.summary ? (
-            <Card.Description className="mt-1 line-clamp-3 text-sm leading-relaxed">
-              {guide.summary}
-            </Card.Description>
-          ) : null}
-        </div>
-        <Icon name="arrow-right" className="mt-1 size-4 shrink-0 text-muted" />
-      </Card>
-    </a>
+    <>
+      <Link href={`/docs/${guide.slug}`} className="text-sm font-semibold">
+        {guide.title}
+      </Link>
+      {guide.summary ? (
+        <p className="mt-1 text-sm leading-relaxed text-muted">{guide.summary}</p>
+      ) : null}
+    </>
   )
 }

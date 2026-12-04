@@ -70,9 +70,15 @@ const OUTCOME = `new Promise((resolve) => {
   const wait = () => {
     const channel = window.__STORYBOOK_ADDONS_CHANNEL__
     if (!channel) return setTimeout(wait, 20)
+    // The story can finish before navigation returns and this listener is installed.
+    for (const event of ["storyErrored", "storyThrewException", "playFunctionThrewException", "storyMissing"]) {
+      const fail = (error) => resolve({ ok: false, event, error: String(error?.message ?? error?.description ?? error?.title ?? event) })
+      const previous = channel.last(event)
+      if (previous) return fail(previous[0])
+      channel.on(event, fail)
+    }
+    if (channel.last("storyRendered")) return resolve({ ok: true })
     channel.on("storyRendered", () => resolve({ ok: true }))
-    for (const event of ["storyErrored", "storyThrewException", "playFunctionThrewException", "storyMissing"])
-      channel.on(event, (error) => resolve({ ok: false, event, error: String(error?.message ?? error?.description ?? error?.title ?? event) }))
   }
   wait()
 })`

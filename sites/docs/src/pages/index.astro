@@ -4,7 +4,6 @@ import { highlightSource } from "../../integrations/catalog/markdown.ts"
 import ControlDirectory from "../components/ControlDirectory.astro"
 import Install from "../components/Install.astro"
 import Base from "../layouts/Base.astro"
-import { APP_EXAMPLES } from "../lib/appExamples.ts"
 import {
   ADMIN_CONTROLS,
   AGENTS,
@@ -13,13 +12,10 @@ import {
   FLEET,
   HEADLINE,
   NOTIFICATIONS,
-  PITCH,
   QUICK_START,
 } from "../lib/content.ts"
 import { guideSlug } from "../lib/guides.ts"
 import { inline } from "../lib/inline.ts"
-import { ExampleBody } from "../ui/examples/example-view.tsx"
-import { Icon } from "../ui/icon.tsx"
 import { BeforeAfter } from "../ui/landing/before-after.tsx"
 import {
   AgentDocs,
@@ -36,7 +32,6 @@ import {
 } from "../ui/landing/landing.tsx"
 import { NotificationsDemo } from "../ui/landing/notifications-demo.tsx"
 import { QuickStartTabs } from "../ui/landing/quick-start.tsx"
-import { VendorLogo } from "../ui/landing/vendor-logo.tsx"
 import { ButtonLink, Html, Section, TextLink } from "../ui/primitives.tsx"
 import { ServiceGrid, summarize } from "../ui/service-card.tsx"
 
@@ -71,31 +66,6 @@ const figureServices = catalog.services.map((s) => ({
   logo: s.brand.logo,
 }))
 
-// The interactive example: its vendors and what each does for the app. The OAuth emulator's
-// brand is the OpenID Foundation; name the protocol.
-const example = APP_EXAMPLES.find((e) => e.slug === "medical-testing")
-if (!example) throw new Error("medical-testing is missing from APP_EXAMPLES")
-const ROLES: Record<string, { name?: string; role: string }> = {
-  oauth: { name: "OAuth", role: "Google & Apple sign-in" },
-  stripe: { role: "Payments" },
-  junction: { role: "Lab results" },
-  twilio: { role: "SMS" },
-  resend: { role: "Email" },
-  fcm: { role: "Push" },
-  slack: { role: "Staff alerts" },
-  postgres: { role: "Database" },
-}
-const vendors = example.servicesUsed.map((name) => {
-  const service = catalog.services.find((s) => s.name === name)
-  if (!service) throw new Error(`${example.slug} uses ${name}, which is not in the catalog`)
-  return {
-    key: name,
-    logo: service.brand.logo,
-    name: ROLES[name]?.name ?? service.brand.vendor,
-    role: ROLES[name]?.role ?? service.displayName,
-  }
-})
-
 const categories = catalog.categories.map((category) => ({
   ...category,
   members: catalog.services
@@ -105,66 +75,10 @@ const categories = catalog.categories.map((category) => ({
 ---
 
 <Base>
-  <Hero
-    lead={HEADLINE.lead}
-    accent={HEADLINE.accent}
-    pitchHtml={inline(PITCH)}
-    config={{ file: FLEET.configFile, configHtml: fleetConfigHtml, serveHtml: fleetServeHtml }}
-  >
-    <Fragment slot="install"><Install pkg={FLEET.package} /></Fragment>
-  </Hero>
-
+  <Hero lead={HEADLINE.lead} accent={HEADLINE.accent} description="Run stateful API and database emulators with your existing SDKs. Check supported operations and control test state." />
   <Stats services={totals.services} ops={totals.opsSupported} />
 
-  <Section
-    id="live-example"
-    title="Try the lab ordering workspace"
-    description="The app and its emulators run in this tab. Sign in with a demo account, place a test order with Stripe’s test card, then use the workspace switcher to inspect emulator state and read the receipt."
-  >
-    <div class="overflow-clip rounded-xl border border-border bg-background shadow-sm sm:rounded-2xl">
-      <header class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-separator bg-surface-secondary px-3 py-2.5 sm:px-4">
-        <div class="flex items-center gap-2.5">
-          <span class="grid size-7 place-items-center rounded-md bg-accent/10 text-accent">
-            <Icon name="activity" />
-          </span>
-          <span class="text-sm font-semibold text-foreground">Lab testing</span>
-        </div>
-        <TextLink href={`/examples/${example.slug}`} arrow className="text-xs">How it’s built</TextLink>
-      </header>
-      <app-example
-        data-example={example.slug}
-        data-example-inline
-        class="flex h-[max(56rem,90svh)] min-w-0 flex-col overflow-clip max-sm:h-[max(63rem,90svh)]"
-      >
-        <ExampleBody fit="inline" status="Loading the lab ordering workspace…" />
-      </app-example>
-    </div>
-    <noscript><p class="mt-3 text-sm text-muted">Enable JavaScript to run the workspace.</p></noscript>
-    <ul aria-label="Emulated services in the workspace" class="mt-4 flex list-none flex-wrap gap-2 p-0">
-      {vendors.map((vendor) => (
-        <li>
-          <a
-            href={`/services/${vendor.key}`}
-            class="flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 text-xs hover:border-accent focus-visible:outline-2 focus-visible:outline-accent"
-          >
-            <VendorLogo logo={vendor.logo} size={16} />
-            <span class="font-medium">{vendor.name}</span>
-            <span class="text-muted">{vendor.role}</span>
-          </a>
-        </li>
-      ))}
-    </ul>
-  </Section>
-
-  <Section
-    eyebrow="01 / Before and after"
-    title="A test environment with nothing outside it."
-    description="Tests that call live sandboxes wait on every vendor and fail when one is slow or down. Mockingbird runs an emulator of each service inside your process, so there is no network left to wait on."
-  >
-    <BeforeAfter services={figureServices} />
-  </Section>
-
-  <Section id="quick-start" eyebrow="02 / Quick start" title={FLEET.title} description={{ html: inline(FLEET.intro) }}>
+  <Section id="quick-start" title="Run a fleet" description="List your emulators in mockingbird.json and start them on separate ports with one command. The fleet controller resets, snapshots, and namespaces them together. Its dashboard shows emulator state and notifications.">
     <div class="mb-4 max-w-4xl"><Install pkg={FLEET.packages.join(" ")} /></div>
     <CodePanels
       panels={[
@@ -174,19 +88,17 @@ const categories = catalog.categories.map((category) => ({
       ]}
     />
     <FleetSteps steps={FLEET.steps.map((step) => ({ title: step.title, html: inline(step.body) }))} />
-    <FeatureGrid features={FLEET.benefits.map((b) => ({ icon: b.icon, title: b.title, html: inline(b.body) }))} />
+    <FeatureGrid features={FLEET.benefits.map((b) => ({ title: b.title, html: inline(b.body) }))} />
     <div class="mt-5 flex flex-wrap gap-2.5">
       <ButtonLink href="/docs/fleets" arrow>Fleets guide</ButtonLink>
-      <ButtonLink href="/docs/getting-started" arrow>Getting started</ButtonLink>
     </div>
   </Section>
 
   <Section
     id="in-process"
-    eyebrow="Or in-process, in a test"
-    title="From product data to a paid order."
+    title="Run a checkout in process"
     description={{
-      html: "When a test can hand the SDK a <code>fetch</code>, skip the ports. Build a checkout with PostgreSQL and Stripe emulators: seed the data, write an API against the unmodified Stripe SDK, and place an order from a client. Every step runs in your process.",
+      html: "Pass an emulated <code>fetch</code> to the unmodified Stripe SDK. Seed PostgreSQL, write the checkout API, and place an order from a client, all in one process.",
     }}
   >
     <div class="mb-4 max-w-4xl"><Install pkg={QUICK_START.packages.join(" ")} /></div>
@@ -200,23 +112,24 @@ const categories = catalog.categories.map((category) => ({
   </Section>
 
   <Section
-    eyebrow="03 / Runtime controls"
-    title="Reproducible behavior, with explicit coverage."
-    description="Emulate the operations your application uses, inspect supported behavior, and control state between runs."
+    title="Live sandboxes vs. in-process emulators"
+    description="Live sandboxes add network latency and vendor outages to your tests. In-process emulators remove those calls."
   >
-    <FeatureGrid features={FEATURES.map((f) => ({ icon: f.icon, title: f.title, html: inline(f.body) }))} />
+    <BeforeAfter services={figureServices} />
   </Section>
 
-  <Section id="admin-controls" eyebrow="04 / Admin controls" title={ADMIN_CONTROLS.title} description={{ html: inline(ADMIN_CONTROLS.intro) }}>
+  <Section title="Runtime behavior">
+    <FeatureGrid features={FEATURES.map((f) => ({ title: f.title, html: inline(f.body) }))} />
+  </Section>
+
+  <Section id="admin-controls" title="Admin controls" description={{ html: inline(ADMIN_CONTROLS.intro) }}>
     <div class="mb-7"><ControlDirectory /></div>
     <CodePanels panels={carriers} />
     <FeatureGrid
       features={ADMIN_CONTROLS.controls.map((control) => ({
-        icon: control.icon,
         title: control.title,
         html: inline(control.body),
         href: `/docs/admin-controls/${guideSlug(control.page)}`,
-        linkLabel: "Interface",
       }))}
     />
     <Callout icon="shield" title="Deterministic, down to the journal">
@@ -225,36 +138,34 @@ const categories = catalog.categories.map((category) => ({
     </Callout>
   </Section>
 
-  <Section id="notifications" eyebrow="05 / Notifications" title={NOTIFICATIONS.title} description={{ html: inline(NOTIFICATIONS.intro) }}>
+  <Section id="notifications" title="Notifications" description={{ html: inline(NOTIFICATIONS.intro) }}>
     <NotificationsDemo />
     <Devices channels={NOTIFICATIONS.channels} />
     <CodePanels panels={notificationCarriers} />
     <FeatureGrid
       features={NOTIFICATIONS.topics.map((topic) => ({
-        icon: topic.icon,
         title: topic.title,
         html: inline(topic.body),
         href: `/docs/notifications/${guideSlug(topic.page)}`,
-        linkLabel: "Read the page",
       }))}
     />
     <Callout icon="play" title="Watch a real app send them">
-      The lab ordering example mounts the harness as its Notifications tab. Place an order and the receipt, the text and the push arrive, all inside this browser tab.
+      Place a test order in the lab ordering example to see the receipt, SMS and push in its Notifications tab.
       <Fragment slot="actions">
-        <ButtonLink href="#live-example">Try the live example</ButtonLink>
+        <ButtonLink href="/examples/medical-testing" arrow>Lab ordering example</ButtonLink>
         <ButtonLink href="/docs/notifications" arrow>Notifications guide</ButtonLink>
       </Fragment>
     </Callout>
   </Section>
 
-  <Section eyebrow="06 / Emulator catalog" title="Find your application's dependencies.">
+  <Section title="Emulator catalog">
     <Fragment slot="actions"><TextLink href="/services" arrow>All {totals.services} emulators</TextLink></Fragment>
     <FeaturedHeader />
     <div class="mt-5 mb-8"><ServiceGrid services={featured} /></div>
     <Categories categories={categories} />
   </Section>
 
-  <Section eyebrow="07 / Service interface" title="A shared control plane for every HTTP emulator." description={{ html: inline(CONTRACT.intro) }}>
+  <Section title="HTTP emulator interface" description={{ html: inline(CONTRACT.intro) }}>
     <ContractTable rows={CONTRACT.rows.map(([surface, detail]) => [inline(surface), inline(detail)] as [string, string])} />
     <Html as="p" html={inline(CONTRACT.configNote)} className="mt-3.5 text-sm text-muted [&_a]:text-link [&_code]:font-mono [&_code]:text-[0.85em]" />
   </Section>
@@ -265,7 +176,5 @@ const categories = catalog.categories.map((category) => ({
 </Base>
 
 <script>
-  import "../client/appExamples.ts"
   import "../client/notificationsIsland.ts"
-  import "../ui/landing/before-after.client.ts"
 </script>

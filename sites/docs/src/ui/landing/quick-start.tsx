@@ -21,16 +21,20 @@ export function QuickStartTabs({ steps }: { steps: QuickStartStep[] }) {
       <Tabs aria-label="Checkout quick start" defaultSelectedKey={steps[0]?.id}>
         <Tabs.ListContainer className="border-b border-separator bg-surface-secondary px-2 pt-2">
           <Tabs.List aria-label="Checkout quick start">
-            {steps.map((step, i) => (
+            {steps.map((step) => (
               <Tabs.Tab key={step.id} id={step.id} className="gap-2">
-                <span className="font-mono text-[11px] text-muted">0{i + 1}</span> {step.title}
+                {step.title}
                 <Tabs.Indicator />
               </Tabs.Tab>
             ))}
           </Tabs.List>
         </Tabs.ListContainer>
         {steps.map((step) => (
-          <Tabs.Panel key={step.id} id={step.id} className="px-4 pt-4 pb-0 sm:px-5">
+          <Tabs.Panel
+            key={step.id}
+            id={step.id}
+            className="h-[min(26rem,65svh)] overflow-y-auto px-4 pt-4 pb-0 sm:px-5"
+          >
             <div className="flex items-center gap-2 font-mono text-xs text-muted">
               <Icon name="file" className="size-3.5" />
               <span className="truncate">{step.file}</span>
