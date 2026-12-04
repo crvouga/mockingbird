@@ -82,7 +82,7 @@ export function NotificationsDemo() {
             {/* Nothing plays by itself with reduced motion, so there is nothing to pause. */}
             <button
               type="button"
-              className={`${button("ghost")} group/auto motion-reduce:hidden`}
+              className={`${button("ghost")} group/auto min-w-32 motion-reduce:hidden`}
               data-demo-autoplay
               aria-pressed="true"
               disabled
@@ -99,14 +99,12 @@ export function NotificationsDemo() {
           </span>
         </fieldset>
         <div
-          className="flex min-h-11 items-center gap-2.5 overflow-hidden border-b border-separator px-3.5 py-2 text-xs"
+          className="flex h-12 items-center gap-2.5 overflow-hidden border-b border-separator px-3.5 py-2 text-xs"
           data-demo-call
           role="status"
           aria-live="polite"
         >
-          <span className="text-muted">
-            Each button makes one call to an emulator's vendor API. The request shows here.
-          </span>
+          <span className="text-muted">Emulator API requests appear here.</span>
         </div>
         <div
           className={`relative h-[calc(44px+53.75cqw)] overflow-hidden @max-[1039px]:h-[750px] @max-[519px]:h-[680px] ${STAGE}`}

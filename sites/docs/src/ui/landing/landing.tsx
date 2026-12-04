@@ -2,116 +2,51 @@
  * The landing page's blocks (src/pages/index.astro arranges them, with the islands between).
  * Built from HeroUI Cards, Chips and Table and the shared components, like every other page.
  */
-import { StatusChip } from "@crvouga/mockingbird-ui/react"
 import { Card, Chip, Table } from "@heroui/react"
 import type { ReactNode } from "react"
 import { CodeFrame } from "../code.tsx"
 import { Icon, type IconName } from "../icon.tsx"
 import { ButtonLink, FeatureCard, Html, IconTile, Monogram, TextLink } from "../primitives.tsx"
 
-/** The status dot that marks something live. */
-const Dot = () => <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />
-
 export function Hero({
   lead,
   accent,
-  pitchHtml,
-  install,
-  config,
+  description,
 }: {
   lead: string
   accent: string
-  pitchHtml: string
-  /** The Install island, from the page. */
-  install?: ReactNode
-  config: { file: string; configHtml: string; serveHtml: string }
+  description: string
 }) {
   return (
-    <section className="grid grid-cols-1 items-center gap-8 py-6 md:py-10 lg:grid-cols-2 lg:gap-14">
-      <div className="min-w-0">
-        <p className="flex items-center gap-2 text-sm text-muted">
-          <Dot /> API &amp; database emulation
-        </p>
-        <h1 className="mt-5 text-4xl leading-tight font-bold tracking-tight text-foreground sm:text-5xl">
-          {lead}
-          <br />
-          <span className="text-accent">{accent}</span>
-        </h1>
-        <Html
-          as="p"
-          html={pitchHtml}
-          className="mt-5 max-w-[54ch] text-base leading-relaxed text-muted [&_a]:text-link [&_code]:font-mono [&_code]:text-[0.85em]"
-        />
-        <div className="mt-7 flex flex-wrap gap-2.5">
-          <ButtonLink href="/services" variant="primary" arrow>
-            Explore emulators
-          </ButtonLink>
-          <ButtonLink href="#live-example" icon="play">
-            Try the live example
-          </ButtonLink>
-          <ButtonLink href="/docs/getting-started">Get started</ButtonLink>
-          <ButtonLink href="#admin-controls">Admin controls</ButtonLink>
-          <ButtonLink href="#notifications" icon="bell">
-            Notifications
-          </ButtonLink>
-        </div>
-        <div className="mt-7 min-w-0">{install}</div>
-        <p className="mt-3.5 font-mono text-[11px] text-muted">
-          Node.js <span className="px-2 opacity-60">·</span> Bun{" "}
-          <span className="px-2 opacity-60">·</span> Browser{" "}
-          <span className="px-2 opacity-60">·</span> Workers
-        </p>
+    <section className="max-w-2xl pt-4 pb-6 md:pt-8">
+      <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">
+        {lead} {accent}
+      </h1>
+      <p className="mt-3 max-w-[60ch] text-base leading-relaxed text-muted">{description}</p>
+      <div className="mt-5 flex flex-wrap gap-2.5">
+        <ButtonLink href="/docs/getting-started" variant="primary" arrow>
+          Get started
+        </ButtonLink>
+        <ButtonLink href="/services">Browse emulators</ButtonLink>
       </div>
-      <CodeFrame
-        ariaLabel="A fleet configuration and the command that starts it"
-        icon="file"
-        label={config.file}
-        badge={<StatusChip status="ok">Fleet</StatusChip>}
-        html={config.configHtml}
-      >
-        <div className="flex items-center gap-2 border-y border-separator px-3 py-2 font-mono text-xs text-muted">
-          <Icon name="terminal" className="size-3.5" /> terminal
-        </div>
-        <div className="[&_pre]:m-0 [&_pre]:overflow-x-auto [&_pre]:bg-transparent! [&_pre]:p-3 [&_pre]:font-mono [&_pre]:text-[13px] [&_pre]:leading-relaxed">
-          <Html html={config.serveHtml} as="div" />
-        </div>
-        <div className="flex items-center gap-2 border-t border-separator px-3 py-2.5 font-mono text-[11px] text-muted">
-          <Dot /> One process <span className="ml-auto hidden sm:inline">A port per emulator</span>
-        </div>
-      </CodeFrame>
     </section>
   )
 }
 
 export function Stats({ services, ops }: { services: number; ops: number }) {
-  const items: { value: ReactNode; label: string; href?: string }[] = [
-    { value: services, label: "service emulators", href: "/services" },
-    { value: ops, label: "supported vendor operations", href: "/coverage" },
-    { value: 4, label: "JavaScript runtimes" },
-  ]
   return (
-    <section aria-label="Emulator capabilities" className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-      {items.map((item) => {
-        const body = (
-          <Card
-            key={item.label}
-            className="h-full flex-row items-center gap-4 p-5 transition-colors group-hover:bg-surface-secondary"
-          >
-            <strong className="font-mono text-3xl font-semibold tracking-tight text-foreground">
-              {item.value}
-            </strong>
-            <span className="text-xs text-muted">{item.label}</span>
-          </Card>
-        )
-        return item.href ? (
-          <a key={item.label} href={item.href} className="group block no-underline">
-            {body}
-          </a>
-        ) : (
-          <div key={item.label}>{body}</div>
-        )
-      })}
-    </section>
+    <ul
+      aria-label="Emulator coverage and runtimes"
+      className="m-0 flex list-none flex-wrap gap-x-5 gap-y-2 border-y border-separator px-0 py-3 text-sm text-muted"
+    >
+      <li>
+        <TextLink href="/services">{services} emulators</TextLink>
+      </li>
+      <li>
+        <TextLink href="/coverage">{ops} supported operations</TextLink>
+      </li>
+      <li>Node.js, Bun, browsers, Workers</li>
+    </ul>
   )
 }
 
@@ -142,11 +77,9 @@ export function CodePanels({
 }
 
 export type Feature = {
-  icon: string
   title: string
   html: string
   href?: string
-  linkLabel?: string
 }
 
 export function FeatureGrid({ features, className }: { features: Feature[]; className?: string }) {

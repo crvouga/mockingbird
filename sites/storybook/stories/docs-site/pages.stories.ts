@@ -84,7 +84,6 @@ function site(path: string, expand = true): HTMLElement {
 const at = (path: string): StoryObj => ({ render: () => site(path) })
 
 export const Home: StoryObj = at("/")
-export const LiveExampleSection: StoryObj = { render: () => site("/#live-example", false) }
 export const QuickStartSection: StoryObj = at("/#quick-start")
 export const InProcessSection: StoryObj = at("/#in-process")
 export const AdminControlsSection: StoryObj = at("/#admin-controls")
@@ -130,7 +129,7 @@ export const HomeOnAPhone: StoryObj = {
   globals: { viewport: { value: "phone", isRotated: false } },
 }
 
-export const LiveExampleOnAPhone: StoryObj = {
-  ...LiveExampleSection,
+export const MedicalTestingExampleOnAPhone: StoryObj = {
+  render: () => site("/examples/medical-testing", false),
   globals: { viewport: { value: "phone", isRotated: false } },
 }

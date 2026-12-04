@@ -87,7 +87,6 @@ export function SiteSearch() {
   const [query, setQuery] = useState("")
   const [entries, setEntries] = useState<PaletteEntry[] | null>(null)
   const [failed, setFailed] = useState(false)
-  const [mod, setMod] = useState("⌘K")
 
   const show = useCallback(() => {
     setQuery("")
@@ -96,7 +95,6 @@ export function SiteSearch() {
   }, [])
 
   useEffect(() => {
-    if (!/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) setMod("Ctrl+K")
     const onKey = (event: KeyboardEvent) => {
       // A live example owns the keyboard while its window is open.
       if (event.defaultPrevented || document.querySelector("dialog[data-example-modal][open]"))
@@ -137,25 +135,13 @@ export function SiteSearch() {
   return (
     <>
       <Button
-        variant="outline"
-        size="sm"
-        className="hidden w-60 justify-start text-muted lg:inline-flex"
-        onPress={show}
-        onHoverStart={() => void load().catch(() => {})}
-        aria-label="Search documentation"
-        data-palette-trigger
-      >
-        <Icon name="search" />
-        <span className="flex-1 text-left">Search documentation…</span>
-        <Kbd>{mod}</Kbd>
-      </Button>
-      <Button
         variant="ghost"
         size="sm"
         isIconOnly
-        className="lg:hidden"
+        className="shrink-0"
         onPress={show}
         aria-label="Search documentation"
+        aria-keyshortcuts="Meta+K Control+K"
       >
         <Icon name="search" />
       </Button>

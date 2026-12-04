@@ -301,49 +301,33 @@ export function IconTile({ name }: { name: IconName | (string & {}) }) {
   )
 }
 
-/** A feature: icon, title and a line of build-time HTML, in a HeroUI Card. */
+/** A short reference item, optionally linked to its full guide. */
 export function FeatureCard({
-  icon,
   title,
   html,
   href,
-  linkLabel,
 }: {
-  icon: string
   title: ReactNode
   html: string
   href?: string
-  linkLabel?: string
 }) {
   return (
-    <Card className="h-full">
-      <Card.Header className="gap-3">
-        <IconTile name={icon} />
-        <Card.Title className="text-base font-semibold">
-          {href ? (
-            <a href={href} className="text-foreground no-underline hover:text-accent">
-              {title}
-            </a>
-          ) : (
-            title
-          )}
-        </Card.Title>
-      </Card.Header>
-      <Card.Content>
-        <Html
-          as="p"
-          html={html}
-          className="text-sm leading-relaxed text-muted [&_a]:text-link [&_code]:font-mono [&_code]:text-[0.85em] [&_code]:text-foreground"
-        />
-      </Card.Content>
-      {href && linkLabel ? (
-        <Card.Footer>
+    <div className="border-t border-separator pt-3">
+      <h3 className="text-sm font-semibold">
+        {href ? (
           <TextLink href={href} arrow>
-            {linkLabel}
+            {title}
           </TextLink>
-        </Card.Footer>
-      ) : null}
-    </Card>
+        ) : (
+          title
+        )}
+      </h3>
+      <Html
+        as="p"
+        html={html}
+        className="mt-1 text-sm leading-relaxed text-muted [&_a]:text-link [&_code]:font-mono [&_code]:text-[0.85em] [&_code]:text-foreground"
+      />
+    </div>
   )
 }
 

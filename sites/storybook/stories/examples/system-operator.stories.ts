@@ -581,6 +581,7 @@ export const DiscoverShortcuts: StoryObj = {
     await page.findByRole("group", { name: "Switch apps" }, { timeout: 3000 })
     const system = page.getByTestId("system-switcher-system")
     const next = page.getByRole("button", { name: "Next app" })
+    const modifiers = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌥+⇧" : "Alt+Shift"
     const keys = (element: Element) =>
       [...element.querySelectorAll("[data-shortcut]")].map((caps) =>
         [...caps.querySelectorAll("kbd")].map((cap) => cap.textContent).join("+"),
@@ -592,9 +593,9 @@ export const DiscoverShortcuts: StoryObj = {
     await userEvent.hover(system)
     const tip = await page.findByRole("tooltip")
     await expect(tip).toHaveTextContent("System")
-    await expect(keys(tip)).toEqual(["Alt+Shift+S"])
+    await expect(keys(tip)).toEqual([`${modifiers}+S`])
     await userEvent.hover(next)
-    await expect(keys(page.getByRole("tooltip"))).toEqual(["Alt+Shift+]"])
+    await expect(keys(page.getByRole("tooltip"))).toEqual([`${modifiers}+]`])
     await userEvent.unhover(next)
 
     // The brackets step through the rotation. Shift makes them type braces; the code matches.
@@ -610,7 +611,7 @@ export const DiscoverShortcuts: StoryObj = {
     await expect(page.queryByTestId("system-shortcut-hints")).toBeNull()
     shortcut({ key: "Alt", code: "AltLeft", altKey: true })
     const hints = await page.findByTestId("system-shortcut-hints", {}, { timeout: 2000 })
-    await expect(keys(hints)).toEqual(["Alt+Shift+[", "Alt+Shift+]", "Alt+Shift+S"])
+    await expect(keys(hints)).toEqual([`${modifiers}+[`, `${modifiers}+]`, `${modifiers}+S`])
     await expect(hints).toHaveTextContent("System")
     // Under the bar, not over it.
     const bar = page.getByTestId("system-switcher").getBoundingClientRect()
