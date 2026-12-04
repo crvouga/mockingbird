@@ -221,7 +221,7 @@ export const snsTopicFanout = async (t: Target) => {
 
 export const customerioSend = (
   t: Target,
-  channel: "email" | "sms",
+  channel: "email" | "sms" | "push",
   body: Record<string, unknown>,
 ) =>
   ok(
@@ -230,6 +230,21 @@ export const customerioSend = (
         method: "POST",
         headers: { authorization: "Bearer app-key", "content-type": "application/json" },
         body: JSON.stringify(body),
+      }),
+    ),
+  )
+
+export const customerioRegisterDevices = (
+  t: Target,
+  customerId: string,
+  devices: Array<{ token: string; platform: "ios" | "android"; last_used?: number }>,
+) =>
+  ok(
+    t.fetch(
+      new Request(`${t.url}/__admin/devices/${encodeURIComponent(customerId)}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ devices }),
       }),
     ),
   )
