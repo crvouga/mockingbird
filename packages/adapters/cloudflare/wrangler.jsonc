@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mockingbird-public-fleets",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": false,
+  "vars": { "FLEET_DOMAIN": "fleets.example.com" },
+  "durable_objects": { "bindings": [{ "name": "FLEETS", "class_name": "Fleet" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Fleet"] }],
+  "ratelimits": [
+    { "name": "CLAIMS_BY_IP", "namespace_id": "1001", "simple": { "limit": 5, "period": 60 } },
+    { "name": "CLAIMS_GLOBAL", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } }
+  ]
+}
