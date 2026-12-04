@@ -508,6 +508,62 @@ const customerio: Reader = async (context) =>
           })),
         },
       )
+    if (m.channel === "push") {
+      const push = row(m.push)
+      const rawDevices = Array.isArray(push.devices)
+        ? push.devices
+            .map((device) => (typeof device === "string" ? device : str(row(device).token)))
+            .filter((value): value is string => value !== null && value !== "")
+        : []
+      const seen = new Set<string>()
+      const devices = rawDevices.filter((device) => {
+        if (seen.has(device)) return false
+        seen.add(device)
+        return true
+      })
+      const directTo = str(push.to)
+      const fallbackTo =
+        (directTo && directTo !== "all" && directTo !== "last_used" ? directTo : null) ??
+        str(identifiers.id) ??
+        str(identifiers.cio_id) ??
+        str(identifiers.email) ??
+        directTo ??
+        to
+      const targets = devices.length > 0 ? devices : [fallbackTo]
+      const dataEntries = Object.entries(row(push.custom_data)).map(([k, v]) => [k, String(v)])
+      const link = str(push.link)
+      if (link && !dataEntries.some(([k]) => k === "link")) dataEntries.push(["link", link])
+      const aps = row(row(row(push.custom_payload).ios).aps)
+      const messageDataEntries = Object.entries(row(m.messageData))
+      const dataFallbackBody = messageDataEntries.length
+        ? `[${templateId}] ${messageDataEntries
+            .map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)
+            .join(", ")}`
+        : null
+      const content: PushContent = {
+        title: str(push.title) ?? templateId,
+        body: str(push.message) ?? dataFallbackBody,
+        imageUrl: str(push.image_url),
+        app: templateId,
+        platform: "unknown",
+        data: Object.fromEntries(dataEntries),
+        badge: typeof aps.badge === "number" ? aps.badge : null,
+        sound: str(push.sound) ?? str(aps.sound),
+      }
+      return targets.map((target) => {
+        const notification = pushNotification(
+          {
+            ...common,
+            to: target,
+            from: { name: "Customer.io", address: templateId },
+          },
+          content,
+        )
+        return targets.length > 1
+          ? { ...notification, id: `${notification.id}#${target}` }
+          : notification
+      })
+    }
     return []
   })
 

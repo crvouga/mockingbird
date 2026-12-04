@@ -241,6 +241,71 @@ describe("each emulator shows up as the recipient would see it", () => {
     expect(sms).toMatchObject({ to: "+12025550199", sms: { body: "Your table is ready" } })
   })
 
+  test("Customer.io transactional push normalizes targeted devices and no-device deliveries", async () => {
+    await send.customerioRegisterDevices(target("customerio"), "member-99", [
+      { token: "cio-ios-token", platform: "ios" },
+      { token: "cio-android-token", platform: "android" },
+    ])
+    await send.customerioSend(target("customerio"), "push", {
+      transactional_message_id: "results_ready_push",
+      identifiers: { id: "member-99" },
+      to: "all",
+      title: "Results are in",
+      message: "Open the app to review your biomarkers",
+      image_url: "https://cdn.example/labs.png",
+      sound: "default",
+      link: "https://app.example/open/biomarkers",
+      custom_data: { screen: "biomarkers", orderId: "77" },
+      custom_payload: { ios: { aps: { badge: 2 } } },
+    })
+    await send.customerioSend(target("customerio"), "push", {
+      transactional_message_id: "fallback_push",
+      identifiers: { id: "member-no-devices" },
+      to: "all",
+      message_data: { step: "intake" },
+    })
+
+    const pushes = await harness.list({ service: "customerio", channel: "push" })
+    expect(pushes).toHaveLength(3)
+
+    const fanout = pushes.filter((n) => n.push?.app === "results_ready_push")
+    expect(fanout.map((n) => n.to).sort()).toEqual(["cio-android-token", "cio-ios-token"])
+    expect(new Set(fanout.map((n) => n.id)).size).toBe(2)
+    expect(fanout[0]).toMatchObject({
+      channel: "push",
+      service: "customerio",
+      from: { name: "Customer.io", address: "results_ready_push" },
+      status: "pending",
+      push: {
+        title: "Results are in",
+        body: "Open the app to review your biomarkers",
+        imageUrl: "https://cdn.example/labs.png",
+        app: "results_ready_push",
+        platform: "unknown",
+        data: {
+          screen: "biomarkers",
+          orderId: "77",
+          link: "https://app.example/open/biomarkers",
+        },
+        badge: 2,
+        sound: "default",
+      },
+    })
+
+    const fallback = pushes.find((n) => n.push?.app === "fallback_push")
+    expect(fallback).toMatchObject({
+      to: "member-no-devices",
+      push: {
+        title: "fallback_push",
+        body: "[fallback_push] step: intake",
+        imageUrl: null,
+        data: {},
+        badge: null,
+        sound: null,
+      },
+    })
+  })
+
   test("Mailosaur inbox email and SMS", async () => {
     await send.mailosaurIngest(target("mailosaur"), {
       to: "qa@srv.mailosaur.net",
