@@ -343,3 +343,12 @@ and must pass that to `createRuntime`. No real vendor fetch or production base U
 `GET|PUT /__admin/fleet/services/:name/upstream` changes the selected namespace without replacing
 emulator business state. This control is administrator-only in the Node fleet. The browser host
 assumes its controller is already inside the application's trusted local boundary.
+
+## Expose a local HTTP stack
+
+`mockingbird-fleet expose --config mockingbird.expose.yaml` provisions hosted emulators and
+connects declared localhost ports to public HTTPS URLs with one config. Hosted emulator state
+lives in Cloudflare Durable Objects; local apps remain on your machine. See the
+[Cloudflare hosting guide](../cloudflare/README.md) for the config, deployment status and limits.
+WebSocket upgrades, streaming and raw database protocols are not supported by this initial
+HTTP transport.
