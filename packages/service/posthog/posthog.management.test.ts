@@ -202,6 +202,53 @@ describe("project management (#259, #260)", () => {
     ).toBe(200)
   })
 
+  test("a release-condition property value that is an object is rejected (seed 1472718497)", async () => {
+    const { client, draft, send } = harness()
+    const created = await send("/api/projects/1/feature_flags/", {
+      key: "A",
+      filters: { groups: [{ properties: [{ key: "", value: {} }] }] },
+    })
+    expect(created.status).toBe(400)
+    expect(await created.json()).toMatchObject({ type: "validation_error", attr: "filters" })
+    expect(
+      (
+        await send("/api/projects/1/feature_flags/", {
+          key: "scalar-and-list",
+          filters: {
+            groups: [
+              {
+                properties: [
+                  { key: "email", value: "a@b.test" },
+                  { key: "n", value: 1 },
+                  { key: "b", value: false },
+                  { key: "x", value: null },
+                  { key: "l", value: [{ any: "thing" }] },
+                  { key: "s", operator: "is_set" },
+                ],
+              },
+            ],
+          },
+        })
+      ).status,
+    ).toBe(201)
+    const experiment = await draft("object-value", "object-value")
+    const path = `/api/projects/1/feature_flags/${experiment.feature_flag.id}/`
+    const original = await client.request<Flag>(path)
+    for (const property of [
+      { key: "k", value: {} },
+      { key: "k", type: 1 },
+      { key: "k", operator: [] },
+    ]) {
+      const response = await send(
+        path,
+        { filters: { groups: [{ properties: [property] }] } },
+        "PATCH",
+      )
+      expect(response.status).toBe(400)
+      expect(await client.request<Flag>(path)).toEqual(original)
+    }
+  })
+
   test("creating a flag with a non-object payload map fails without storing it", async () => {
     const { client, send } = harness()
     const path = "/api/projects/1/feature_flags/"
