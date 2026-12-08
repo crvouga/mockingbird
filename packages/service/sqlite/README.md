@@ -230,8 +230,9 @@ positional cells.
 - Format: magic `SQLM` followed by an explicit little-endian format-version `u32`. **Not** a
   portable `.sqlite` file and not loadable by the SQLite CLI.
 - Round-trips ordinary tables, views, indexes (SQLM v4 compact index keys; v3 persisted full
-  `IndexStore`; v1/v2 blobs rebuild indexes on hydrate), change counters, PRNG state, and clock.
-- **Not** encoded: triggers, ATTACH'd schemas, virtual tables (FTS / RTREE / ...), `userVersion`.
+  `IndexStore`; v1/v2 blobs rebuild indexes on hydrate), change counters, `PRAGMA user_version` (SQLM v6; v5 blobs still decode, with `user_version` 0),
+  PRNG state, and clock.
+- **Not** encoded: triggers, ATTACH'd schemas, virtual tables (FTS / RTREE / ...).
 - Cannot `snapshot()` while a transaction is open.
 - `Snapshot.decode(bytes)` does not mutate the input `Uint8Array`. The same buffer object is
   decoded once (WeakMap) and later opens are copy-on-write.

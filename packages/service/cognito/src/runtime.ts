@@ -12,13 +12,16 @@ import type { SqliteClient } from "@crvouga/mockingbird-sqlite"
 import {
   type CognitoFixtures,
   redactedAppClient,
+  redactedUpstreamProviders,
   redactedUser,
   validateAppClient,
   validateCognitoFixtures,
+  validateManagedLoginVersion,
+  validateUpstreamProviders,
 } from "./fixtures.js"
 import { document } from "./generated/openapi.js"
-import { accessKeyCredential, COGNITO_NAMESPACE, CognitoAPI } from "./index.js"
-import type { CognitoAppClient, CognitoSeedUser } from "./state.js"
+import { accessKeyCredential, COGNITO_NAMESPACE, CognitoAPI, type UpstreamFetch } from "./index.js"
+import type { CognitoAppClient, CognitoSeedUser, CognitoUpstreamProvider } from "./state.js"
 
 import { validateTriggerRules } from "./triggers.js"
 
@@ -59,6 +62,15 @@ export type CognitoRuntimeOptions = {
   users?: readonly CognitoSeedUser[]
   /** Hosted-UI app clients (callback URLs, identity providers, scopes, optional secret). */
   appClients?: readonly CognitoAppClient[]
+  /** Hosted UI without a pool domain: 1 is the Classic hosted UI (default), 2 is managed login. */
+  managedLoginVersion?: 1 | 2
+  /**
+   * Upstream OAuth providers by `identity_provider` name (`Google`, …): authorize redirects there
+   * and `GET /oauth2/idpresponse` exchanges the returned code. Other providers keep the picker.
+   */
+  upstreamProviders?: Readonly<Record<string, CognitoUpstreamProvider>>
+  /** The `fetch` that reaches the upstream token and userinfo URLs (default: the global fetch). */
+  upstreamFetch?: UpstreamFetch
   fixtures?: CognitoFixtures
   baseUrl?: string
   /** UsernameAttributes: sign up with an email or phone number; the username is the generated sub. */
@@ -96,6 +108,54 @@ const admin = (runtime: CognitoRuntime): AdminRoutes => ({
       )
     api.state.nextAccount.insert("next", { username })
     return json({ username })
+  },
+  // The hosted UI's namespace settings: managed login version and upstream providers (no secrets out).
+  "GET /hosted-ui/settings": ({ namespace }) => {
+    const api = runtime.instance(namespace)
+    const settings = api.hostedSettings()
+    return json({
+      managedLoginVersion: settings.managedLoginVersion,
+      upstreamProviders: redactedUpstreamProviders({ ...settings.upstreamProviders }),
+      domains: api.state.domains.list({ order: "oldest" }).map(({ value }) => value),
+    })
+  },
+  "POST /hosted-ui/settings": ({ namespace, body }) => {
+    const input = body as Record<string, unknown> | null
+    if (!input || typeof input !== "object" || Array.isArray(input))
+      return adminError("expected a settings object")
+    for (const key of Object.keys(input))
+      if (!["managedLoginVersion", "upstreamProviders"].includes(key))
+        return adminError(`${key}: unknown field`)
+    const api = runtime.instance(namespace)
+    try {
+      const stored = api.state.hostedSettings.get("settings") ?? {}
+      api.state.hostedSettings.insert("settings", {
+        ...stored,
+        ...(input.managedLoginVersion !== undefined
+          ? {
+              managedLoginVersion: validateManagedLoginVersion(
+                input.managedLoginVersion,
+                "managedLoginVersion",
+              ),
+            }
+          : {}),
+        ...(input.upstreamProviders !== undefined
+          ? {
+              upstreamProviders: validateUpstreamProviders(
+                input.upstreamProviders,
+                "upstreamProviders",
+              ),
+            }
+          : {}),
+      })
+    } catch (error) {
+      return adminError((error as Error).message)
+    }
+    const settings = api.hostedSettings()
+    return json({
+      managedLoginVersion: settings.managedLoginVersion,
+      upstreamProviders: redactedUpstreamProviders({ ...settings.upstreamProviders }),
+    })
   },
   "GET /triggers": ({ namespace }) =>
     json(runtime.instance(namespace).state.triggerRules.get("rules") ?? []),
@@ -183,6 +243,12 @@ export const createRuntime = (options: CognitoRuntimeOptions = {}): CognitoRunti
   if (fixtures && options.users) throw new Error("fixtures.users and users cannot both be supplied")
   if (fixtures?.appClients && options.appClients)
     throw new Error("fixtures.appClients and appClients cannot both be supplied")
+  if (fixtures?.managedLoginVersion !== undefined && options.managedLoginVersion !== undefined)
+    throw new Error("fixtures.managedLoginVersion and managedLoginVersion cannot both be supplied")
+  if (fixtures?.upstreamProviders && options.upstreamProviders)
+    throw new Error("fixtures.upstreamProviders and upstreamProviders cannot both be supplied")
+  const managedLoginVersion = fixtures?.managedLoginVersion ?? options.managedLoginVersion
+  const upstreamProviders = fixtures?.upstreamProviders ?? options.upstreamProviders
   const appClients = (fixtures?.appClients ?? options.appClients)?.map((client, i) =>
     validateAppClient(client, `appClients[${i}]`),
   )
@@ -215,6 +281,9 @@ export const createRuntime = (options: CognitoRuntimeOptions = {}): CognitoRunti
           : {}),
         ...((fixtures?.users ?? options.users) ? { users: fixtures?.users ?? options.users } : {}),
         ...(appClients ? { appClients } : {}),
+        ...(managedLoginVersion !== undefined ? { managedLoginVersion } : {}),
+        ...(upstreamProviders ? { upstreamProviders } : {}),
+        ...(options.upstreamFetch ? { upstreamFetch: options.upstreamFetch } : {}),
       }),
     admin,
   })

@@ -1,6 +1,7 @@
 import type { Relation } from "../executor/relation.ts";
 import type { EngineCtx } from "../expressions/context.ts";
 import type { DatabaseState } from "../storage/database-state.ts";
+import { extensionViewRelation } from "./catalog-extensions.ts";
 
 /**
  * Virtual pg_catalog / information_schema relations, materialized on demand.
@@ -40,7 +41,7 @@ export function getRegResolver(): RegResolver {
 }
 
 export function catalogRelation(ctx: EngineCtx, schema: string, name: string): Relation | null {
-  if (schema !== "pg_catalog" && schema !== "information_schema") return null;
+  if (schema !== "pg_catalog" && schema !== "information_schema") return extensionViewRelation(ctx, schema, name);
   return builder ? builder(ctx, schema, name) : null;
 }
 

@@ -32,8 +32,13 @@ import {
 } from "./wire.ts";
 
 const MAGIC = utf8Encode("SQLM");
-/** SQLM v5: adaptive intern, BJV schema, columnar slab hydrate, binary index keys. */
-const VERSION = 5;
+/**
+ * SQLM v6: v5 (adaptive intern, BJV schema, columnar slab hydrate, binary index keys) plus the
+ * signed int32 `user_version` header field after `schema_version`.
+ */
+const VERSION = 6;
+/** Oldest readable layout: v5 has no `user_version` field, so it decodes as 0. */
+const MIN_READABLE_VERSION = 5;
 
 /** PRNG + clock captured alongside schema/rows. */
 export interface SnapshotRuntime {
@@ -90,6 +95,7 @@ export function encodeDatabaseState(state: DatabaseState, runtime: SnapshotRunti
   w.u32(VERSION);
   w.u8(state.foreignKeysEnabled ? 1 : 0);
   w.u32(state.schemaVersion);
+  w.u32(state.userVersion >>> 0);
   w.u32(state.changes);
   w.u32(state.totalChanges);
   writeTaggedValue(w, state.lastInsertRowid, internId);
@@ -177,13 +183,14 @@ function decodeInner(snapshot: Uint8Array): DecodedSnapshot {
   if (!magic.every((byte, index) => byte === MAGIC[index]))
     throw new SqliteError("invalid sqlite-mem snapshot magic", "other");
   const version = r.u32();
-  if (version !== VERSION) {
+  if (version < MIN_READABLE_VERSION || version > VERSION) {
     throw new SqliteError(`unsupported sqlite-mem snapshot version: ${version}`, "snapshot_version", "SQLITE_FORMAT");
   }
 
   const state = new DatabaseState();
   state.foreignKeysEnabled = r.u8() !== 0;
   state.schemaVersion = r.u32();
+  state.userVersion = version >= 6 ? r.u32() | 0 : 0;
   state.changes = r.u32();
   state.totalChanges = r.u32();
   state.lastInsertRowid = asRowid(readTaggedValue(r, []));

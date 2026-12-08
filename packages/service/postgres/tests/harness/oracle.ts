@@ -1,4 +1,4 @@
-import { PgliteAdapter } from "../adapters/pglite.ts";
+import { type OracleVariant, PgliteAdapter } from "../adapters/pglite.ts";
 import { PostgresServerAdapter } from "../adapters/postgres-server.ts";
 import type { ContractDb } from "./types.ts";
 
@@ -18,6 +18,6 @@ export function oracleKind(): OracleKind {
   throw new Error(`Unknown POSTGRES_MEM_ORACLE=${JSON.stringify(raw)} (expected "pglite" or "server")`);
 }
 
-export function createOracleAdapter(): ContractDb {
-  return oracleKind() === "server" ? new PostgresServerAdapter() : new PgliteAdapter();
+export function createOracleAdapter(variant: OracleVariant = "default"): ContractDb {
+  return oracleKind() === "server" ? new PostgresServerAdapter() : new PgliteAdapter(variant);
 }

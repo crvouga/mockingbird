@@ -180,9 +180,9 @@
     {
       "id": "extension-catalog-subset",
       "scope": "catalog",
-      "predicate": "pg_available_extensions, pg_available_extension_versions and pg_extension list only the extensions the engine can install (fuzzystrmatch, pgcrypto, pg_trgm, vector) plus the built-in plpgsql; DROP EXTENSION plpgsql is refused with 0A000",
-      "specifiedBehavior": "A stock PostgreSQL server lists every contrib module it ships; here an extension that is not implemented is absent from the views (zero rows) and CREATE EXTENSION fails with 0A000, as it does on a server without that control file. The PGlite oracle is built with exactly the same extensions, so the views are compared in full. plpgsql cannot be dropped because the language is part of the engine; PostgreSQL allows dropping and recreating it.",
-      "pinnedBy": ["tests/contract/extensions/catalogs.test.ts"]
+      "predicate": "pg_available_extensions, pg_available_extension_versions and pg_extension list only the extensions the engine can install (fuzzystrmatch, pgcrypto, pg_stat_statements, pg_trgm, uuid-ossp, vector) plus the built-in plpgsql; DROP EXTENSION plpgsql is refused with 0A000",
+      "specifiedBehavior": "A stock PostgreSQL server lists every contrib module it ships; here an extension that is not implemented is absent from the views (zero rows) and CREATE EXTENSION fails with 0A000, as it does on a server without that control file. The shared PGlite oracle is built with the same extensions except pg_stat_statements, which needs a preloading build of its own (tests/contract/extensions/pg-stat-statements.test.ts), so the shared-oracle comparisons leave that one out. plpgsql cannot be dropped because the language is part of the engine; PostgreSQL allows dropping and recreating it.",
+      "pinnedBy": ["tests/contract/extensions/catalogs.test.ts", "tests/contract/extensions/pg-stat-statements.test.ts"]
     },
     {
       "id": "concurrent-index-build-fault",
@@ -211,6 +211,13 @@
       "predicate": "There is no heap: a scanned row's xmax is always 0 and ctid is (0,n) for the row's position in the table",
       "specifiedBehavior": "RETURNING reports xmax as the writing transaction for an ON CONFLICT DO UPDATE that updated and for a DELETE, so RETURNING (xmax = 0) AS inserted matches PostgreSQL. PostgreSQL keeps the xid of an upsert or FOR UPDATE locker in xmax and gives an updated row a new ctid; the engine keeps ctid at the row's position (it shifts after a DELETE). Tests assert engine behavior for scans after writes.",
       "pinnedBy": ["tests/contract/returning/old-new.test.ts"]
+    },
+    {
+      "id": "pg-stat-statements-modelled-subset",
+      "scope": "engine",
+      "predicate": "pg_stat_statements counts the statements that complete from CREATE EXTENSION until DROP EXTENSION (PostgreSQL counts from server start once the library is preloaded) in counters kept on the engine: not in snapshots, not shared between wire sessions, kept across ROLLBACK like shared memory. Execution times are measured with the database clock, so they are exactly 0 under the default fixed clock; queryid is a stable FNV-1a hash of the normalized statement text, not PostgreSQL's parse-tree hash, so statements that differ only in the type of a constant share an entry; plans, buffer, WAL, JIT and parallel-worker counters read 0. The set-returning functions pg_stat_statements(showtext) and pg_stat_statements_info(), the pg_stat_statements.* settings and the views' rows in pg_class are not provided",
+      "specifiedBehavior": "PostgreSQL 18 pg_stat_statements 1.12 keeps per-statement counters in shared memory from server start, times execution with the wall clock, hashes the parse tree for queryid and builds its views on pg_stat_statements(showtext) / pg_stat_statements_info(). The normalized query text, calls, rows, column names and types, catalog rows and errors are compared against the oracle (the PGlite build that preloads the extension); the remainder is asserted on the engine only.",
+      "pinnedBy": ["tests/contract/extensions/pg-stat-statements.test.ts"]
     }
   ]
 }

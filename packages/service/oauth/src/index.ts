@@ -3,6 +3,7 @@ import { clearNamespace } from "@crvouga/mockingbird-sqlite"
 import { type BehaviorInput, BehaviorState, type OAuthBehavior } from "./behavior.js"
 import { type CredentialOptions, Credentials } from "./credentials.js"
 import { halfHash, hash, type Signer, verifyAppleSecret } from "./crypto.js"
+import { GSI_MESSAGE_TYPE, GSI_REDIRECT_URI, gsiClientScript } from "./gsi.js"
 import type {
   Account,
   AppleNotificationType,
@@ -13,9 +14,19 @@ import type {
   NotificationDelivery,
   Provider,
   RedirectPolicy,
+  Session,
   Token,
 } from "./types.js"
-import { consentPage, expiredPage, formPostPage, homePage, loginPage, redirectPage } from "./ui.js"
+import {
+  consentPage,
+  expiredPage,
+  formPostPage,
+  gsiResultPage,
+  homePage,
+  loginPage,
+  redirectPage,
+  signedOutPage,
+} from "./ui.js"
 
 export type {
   BehaviorEvent,
@@ -72,10 +83,12 @@ const WEB_SCHEMES = new Set(["http:", "https:"])
 // Browsers apply form-action to the redirect that follows a submit, so interaction pages must
 // also allow the client's redirect target or the final hop back to the app is blocked.
 const formTarget = (redirectUri: string) => {
+  if (redirectUri === GSI_REDIRECT_URI) return "'self'"
   const u = new URL(redirectUri)
   return WEB_SCHEMES.has(u.protocol) ? u.origin : u.protocol
 }
-const formAction = (redirectUri: string) => `'self' ${formTarget(redirectUri)}`
+const formAction = (redirectUri: string) =>
+  redirectUri === GSI_REDIRECT_URI ? "'self'" : `'self' ${formTarget(redirectUri)}`
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "[::1]", "localhost"])
 const FORBIDDEN_REDIRECT_SCHEMES = new Set(["blob:", "data:", "file:", "javascript:", "vbscript:"])
 const safeRedirect = (s: string) => {
@@ -140,7 +153,7 @@ export class OAuthAPI {
   private readonly transactions: Collection<Authorization>
   private readonly codes: Collection<Grant>
   private readonly tokens: Collection<Token>
-  private readonly sessions: Collection<{ accountId: string; expires: number; authTime: number }>
+  private readonly sessions: Collection<Session>
   private readonly consents: Collection<{ scope: string }>
   private signer: Signer
   private readonly credentials: Credentials
@@ -359,7 +372,9 @@ export class OAuthAPI {
       this.tokens.delete(row.id)
     for (const row of this.transactions.list({ where: (t) => t.accountId === accountId }))
       this.transactions.delete(row.id)
-    for (const row of this.sessions.list({ where: (s) => s.accountId === accountId }))
+    for (const row of this.sessions.list({
+      where: (s) => s.accountId === accountId || (s.accounts ?? []).includes(accountId),
+    }))
       this.sessions.delete(row.id)
     this.accounts.delete(accountId)
     return this.notify(targets, "account-delete", issuer)
@@ -804,6 +819,17 @@ export class OAuthAPI {
       return this.authorize(request, url.searchParams, issuer)
     if (path === "/interaction" && ["GET", "POST"].includes(request.method))
       return this.interact(request, issuer)
+    if (this.provider === "google" && request.method === "GET") {
+      if (path === "/logout") return this.logout(request, url.searchParams, issuer)
+      if (path === "/gsi/client")
+        return new Response(gsiClientScript(`${issuer}${paths.authorize}`), {
+          headers: {
+            "content-type": "text/javascript; charset=utf-8",
+            "cache-control": "no-store",
+            "x-content-type-options": "nosniff",
+          },
+        })
+    }
     if (request.method === "POST" && [paths.token, "/token"].includes(path)) {
       const response = await this.token(request, issuer)
       return this.provider === "github" ? this.githubTokenResponse(request, response) : response
@@ -941,8 +967,11 @@ export class OAuthAPI {
     const client = this.clients.get(p.get("client_id") ?? "")
     const redirectUri =
       p.get("redirect_uri") ?? (this.provider === "github" ? (client?.redirectUris[0] ?? "") : "")
+    // Google Identity Services popups use the magic `postmessage` redirect URI instead of a
+    // registered callback; the response goes to the opener, never to a URL.
+    const gisPopup = this.provider === "google" && redirectUri === GSI_REDIRECT_URI
     // Never redirect errors until both the client and exact callback are trusted.
-    if (!client || !redirectAllowed(client, redirectUri))
+    if (!client || !(gisPopup || redirectAllowed(client, redirectUri)))
       return fail("invalid_request", "Unknown client or redirect_uri mismatch")
     const mode = p.get("response_mode") ?? "query"
     const auth: Authorization = {
@@ -967,9 +996,12 @@ export class OAuthAPI {
       this.callback(auth, { error: code, error_description: message })
     if (!["query", "form_post", "fragment"].includes(mode))
       return error("invalid_request", "Unsupported response_mode")
+    const hd = this.provider === "google" ? (p.get("hd") ?? "").trim().toLowerCase() : ""
+    if (hd) auth.hd = hd
     if (
       auth.responseType !== "code" &&
-      !(this.provider === "apple" && auth.responseType === "code id_token")
+      !(this.provider === "apple" && auth.responseType === "code id_token") &&
+      !(gisPopup && auth.responseType === "token")
     )
       return error("unsupported_response_type", "Unsupported response_type")
     if (auth.responseType.includes("id_token") && (!auth.nonce || mode === "query"))
@@ -980,6 +1012,7 @@ export class OAuthAPI {
     if (!auth.scope || [...scopes(auth.scope)].some((s) => !supported.includes(s)))
       return error("invalid_scope", "Unsupported scope")
     if (
+      !gisPopup &&
       (client.requirePkce ||
         (client.secret === undefined && !client.apple && !client.pkceOptional)) &&
       !auth.challenge
@@ -991,26 +1024,27 @@ export class OAuthAPI {
     )
       return error("invalid_request", "PKCE requires a valid S256 challenge")
     const prompt = scopes(p.get("prompt") ?? "")
+    // Google documents only none, consent and select_account (best guess from the docs: it
+    // rejects the OIDC value `login`). Other profiles keep accepting `login`.
+    const promptValues =
+      this.provider === "google"
+        ? ["none", "consent", "select_account"]
+        : ["none", "login", "consent", "select_account"]
     if (
-      [...prompt].some((s) => !["none", "login", "consent", "select_account"].includes(s)) ||
+      [...prompt].some((s) => !promptValues.includes(s)) ||
       (prompt.has("none") && prompt.size > 1)
     )
       return error("invalid_request", "Invalid prompt")
     const maxAge = p.get("max_age")
     if (maxAge !== null && !/^\d+$/.test(maxAge)) return error("invalid_request", "Invalid max_age")
-    const cookie = request.headers
-      .get(this.options.cookieHeaders?.request ?? "cookie")
-      ?.split(";")
-      .map((v) => v.trim())
-      .find((v) => v.startsWith("mb_session="))
-      ?.slice(11)
-    const session = cookie ? this.sessions.get(cookie) : undefined
-    const account =
-      session && session.expires > this.now() ? this.accounts.get(session.accountId) : undefined
+    const found = this.sessionFor(request)
+    const session = found?.session
+    const account = session ? this.accounts.get(session.accountId) : undefined
     const current =
       this.behavior.config.session?.reuseLastAccount !== false &&
       account &&
       !account.disabled &&
+      this.allowedByHd(auth, account) &&
       session &&
       maxAge !== "0" &&
       (maxAge === null || this.now() - session.authTime <= Number(maxAge) * 1000)
@@ -1030,11 +1064,16 @@ export class OAuthAPI {
       if (granted && !prompt.has("consent"))
         return this.finish(auth as Authorization & { accountId: string }, issuer)
     }
+    // Google's chooser lists the browser's signed-in accounts first (its jar), in sign-in order.
+    if (this.provider === "google" && session) {
+      const signedIn = (session.accounts ?? [session.accountId])
+        .map((accountId) => this.accounts.get(accountId))
+        .filter((a): a is Account => !!a && !a.disabled && this.allowedByHd(auth, a))
+      if (signedIn.length) auth.jar = signedIn.map((a) => a.id)
+    }
     this.transactions.insert(id, auth)
     if (auth.accountId && current) return this.consent(id, client, current, auth, issuer)
-    const accounts = this.accounts
-      .list({ order: "oldest", where: (a) => !a.disabled })
-      .map((a) => a.value)
+    const { accounts, another } = this.chooserAccounts(auth, false)
     const hint = p.get("login_hint")
     if (hint)
       accounts.sort(
@@ -1050,6 +1089,68 @@ export class OAuthAPI {
       false,
       "",
       this.credentials.nonce(),
+      another,
+    )
+  }
+  /** The cookie's session when it exists and has not expired. */
+  private sessionFor(request: Request): { id: string; session: Session } | undefined {
+    const id = request.headers
+      .get(this.options.cookieHeaders?.request ?? "cookie")
+      ?.split(";")
+      .map((v) => v.trim())
+      .find((v) => v.startsWith("mb_session="))
+      ?.slice(11)
+    const session = id ? this.sessions.get(id) : undefined
+    return id && session && session.expires > this.now() ? { id, session } : undefined
+  }
+  /**
+   * Google `hd`: a hosted domain, or `*` for any Workspace account. Google documents `hd` as a
+   * hint that apps must still verify in the ID token; enforcing it here is a deliberate, stricter
+   * emulator choice (best guess, not oracle-verified) so a test can see an outside account refused.
+   */
+  private allowedByHd(auth: Authorization, account: Account): boolean {
+    if (!auth.hd) return true
+    const domain = account.hostedDomain?.toLowerCase()
+    return auth.hd === "*" ? !!domain : domain === auth.hd
+  }
+  /** What the chooser lists: Google's signed-in accounts, or every account allowed by `hd`. */
+  private chooserAccounts(
+    auth: Authorization,
+    all: boolean,
+  ): { accounts: Account[]; another: boolean } {
+    const signedIn = all
+      ? []
+      : (auth.jar ?? [])
+          .map((id) => this.accounts.get(id))
+          .filter((a): a is Account => !!a && !a.disabled && this.allowedByHd(auth, a))
+    if (signedIn.length) return { accounts: signedIn, another: true }
+    return {
+      accounts: this.accounts
+        .list({ order: "oldest", where: (a) => !a.disabled })
+        .map((a) => a.value)
+        .filter((a) => this.allowedByHd(auth, a)),
+      another: false,
+    }
+  }
+  private chooserPage(
+    id: string,
+    client: Client,
+    auth: Authorization,
+    issuer: string,
+    error = "",
+    all = false,
+  ): Promise<Response> {
+    const { accounts, another } = this.chooserAccounts(auth, all)
+    return loginPage(
+      id,
+      client.name,
+      accounts,
+      issuer,
+      formAction(auth.redirectUri),
+      false,
+      error,
+      this.credentials.nonce(),
+      another,
     )
   }
   private consent(
@@ -1096,19 +1197,20 @@ export class OAuthAPI {
     const auth = this.transactions.get(id)
     const client = auth && this.clients.get(auth.clientId)
     if (!auth || auth.expires <= this.now() || !client) return expiredPage(this.credentials.nonce())
-    const accounts = () =>
-      this.accounts.list({ order: "oldest", where: (a) => !a.disabled }).map((a) => a.value)
-    if (request.method === "GET")
-      return loginPage(
-        id,
-        client.name,
-        accounts(),
-        issuer,
-        formAction(auth.redirectUri),
-        p.get("screen") === "signup",
-        "",
-        this.credentials.nonce(),
-      )
+    if (request.method === "GET") {
+      if (p.get("screen") === "signup")
+        return loginPage(
+          id,
+          client.name,
+          [],
+          issuer,
+          formAction(auth.redirectUri),
+          true,
+          "",
+          this.credentials.nonce(),
+        )
+      return this.chooserPage(id, client, auth, issuer, "", p.get("screen") === "all")
+    }
     const action = p.get("action")
     if (action === "deny") {
       this.transactions.delete(id)
@@ -1134,10 +1236,7 @@ export class OAuthAPI {
           "Enter a full name and a valid email address.",
           this.credentials.nonce(),
         )
-      if (
-        accounts().some((a) => a.email === email) ||
-        this.accounts.list().some((a) => a.value.email === email)
-      )
+      if (this.accounts.list().some((a) => a.value.email === email))
         return loginPage(
           id,
           client.name,
@@ -1146,6 +1245,17 @@ export class OAuthAPI {
           formAction(auth.redirectUri),
           true,
           "This email already has an account. Go back to choose it.",
+          this.credentials.nonce(),
+        )
+      if (auth.hd)
+        return loginPage(
+          id,
+          client.name,
+          [],
+          issuer,
+          formAction(auth.redirectUri),
+          true,
+          `This app only accepts accounts from ${auth.hd === "*" ? "a Google Workspace domain" : auth.hd}.`,
           this.credentials.nonce(),
         )
       const account = this.seedAccount({
@@ -1162,15 +1272,14 @@ export class OAuthAPI {
     if (action === "select") {
       const account = this.accounts.get(p.get("account") ?? "")
       if (!account || account.disabled)
-        return loginPage(
+        return this.chooserPage(id, client, auth, issuer, "Choose an available account.")
+      if (!this.allowedByHd(auth, account))
+        return this.chooserPage(
           id,
-          client.name,
-          accounts(),
+          client,
+          auth,
           issuer,
-          formAction(auth.redirectUri),
-          false,
-          "Choose an available account.",
-          this.credentials.nonce(),
+          `Choose an account from ${auth.hd === "*" ? "a Google Workspace domain" : auth.hd}.`,
         )
       auth.accountId = account.id
       auth.authTime = this.now()
@@ -1192,6 +1301,7 @@ export class OAuthAPI {
           account.id,
           auth.authTime,
           issuer,
+          request,
         )
       }
       this.transactions.update(id, auth)
@@ -1219,6 +1329,7 @@ export class OAuthAPI {
         account.id,
         auth.authTime,
         issuer,
+        request,
       )
     }
     return fail("invalid_request", "Invalid interaction action")
@@ -1234,19 +1345,119 @@ export class OAuthAPI {
       return result
     return redirectPage(location, this.options.nonce?.() ?? this.credentials.nonce())
   }
+  private cookie(value: string, issuer: string, maxAge: number): string {
+    return `mb_session=${value}; Path=${new URL(issuer).pathname.replace(/\/$/, "") || "/"}; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${issuer.startsWith("https:") ? "; Secure" : ""}`
+  }
+  /**
+   * Signs `accountId` in. Google adds it to the browser's existing session (its jar) and makes it
+   * the active account; every other profile starts a fresh single-account session as before.
+   */
   private startSession(
     result: Response,
     accountId: string,
     authTime: number,
     issuer: string,
+    request: Request,
   ): Response {
-    const session = this.credentials.token()
-    this.sessions.insert(session, { accountId, authTime, expires: this.now() + 86400000 })
+    const found = this.provider === "google" ? this.sessionFor(request) : undefined
+    const expires = this.now() + 86400000
+    let id = found?.id ?? ""
+    if (found) {
+      const jar = found.session.accounts ?? [found.session.accountId]
+      this.sessions.update(id, {
+        accountId,
+        authTime,
+        expires,
+        accounts: jar.includes(accountId) ? jar : [...jar, accountId],
+        times: { ...found.session.times, [accountId]: authTime },
+      })
+    } else {
+      id = this.credentials.token()
+      this.sessions.insert(id, {
+        accountId,
+        authTime,
+        expires,
+        accounts: [accountId],
+        times: { [accountId]: authTime },
+      })
+    }
     result.headers.append(
       this.options.cookieHeaders?.response ?? "set-cookie",
-      `mb_session=${session}; Path=${new URL(issuer).pathname.replace(/\/$/, "") || "/"}; HttpOnly; SameSite=Lax; Max-Age=86400${issuer.startsWith("https:") ? "; Secure" : ""}`,
+      this.cookie(id, issuer, 86400),
     )
     return result
+  }
+  /**
+   * Test control: a session already signed in to several accounts, `active` last selected
+   * (default: the last listed). Returns the cookie a browser would hold.
+   */
+  seedSession(
+    input: { accounts: string[]; active?: string },
+    issuer: string,
+  ): { session: string; cookie: string; setCookie: string; accounts: string[]; active: string } {
+    if (
+      !Array.isArray(input?.accounts) ||
+      !input.accounts.length ||
+      input.accounts.some((a) => typeof a !== "string")
+    )
+      throw new Error("accounts must be a non-empty list of account ids")
+    const jar = [...new Set(input.accounts)]
+    for (const accountId of jar) {
+      const account = this.accounts.get(accountId)
+      if (!account || account.disabled) throw new Error(`Unknown or disabled account: ${accountId}`)
+    }
+    const active = input.active ?? jar[jar.length - 1] ?? ""
+    if (!jar.includes(active)) throw new Error("active must be one of accounts")
+    const now = this.now()
+    const id = this.credentials.token()
+    this.sessions.insert(id, {
+      accountId: active,
+      authTime: now,
+      expires: now + 86400000,
+      accounts: jar,
+      times: Object.fromEntries(jar.map((a) => [a, now])),
+    })
+    return {
+      session: id,
+      cookie: `mb_session=${id}`,
+      setCookie: this.cookie(id, issuer, 86400),
+      accounts: jar,
+      active,
+    }
+  }
+  /** Name of the response header that carries `Set-Cookie` (remapped for in-browser transports). */
+  get cookieResponseHeader(): string {
+    return this.options.cookieHeaders?.response ?? "set-cookie"
+  }
+  /**
+   * Google `/logout`: removes the browser's whole session (every signed-in account) and expires the
+   * cookie. A `continue` URL on the origin of a registered redirect URI is followed; any other
+   * `continue` is ignored (best guess: the real endpoint's allow-list is not documented).
+   */
+  private async logout(request: Request, p: URLSearchParams, issuer: string): Promise<Response> {
+    const found = this.sessionFor(request)
+    if (found) this.sessions.delete(found.id)
+    const target = p.get("continue")
+    let next: URL | undefined
+    try {
+      next = target ? new URL(target) : undefined
+    } catch {
+      next = undefined
+    }
+    const registered =
+      next &&
+      WEB_SCHEMES.has(next.protocol) &&
+      this.clients
+        .list()
+        .some(({ value }) => value.redirectUris.some((u) => new URL(u).origin === next?.origin))
+    const response = registered
+      ? new Response(null, {
+          status: 302,
+          headers: { location: next?.href ?? "", "cache-control": "no-store" },
+        })
+      : await signedOutPage(this.credentials.nonce())
+    response.headers.append(this.cookieResponseHeader, this.cookie("", issuer, 0))
+    return response
   }
   private async finish(
     auth: Authorization & { accountId: string },
@@ -1297,8 +1508,26 @@ export class OAuthAPI {
       expires: this.now() + (behavior.tokens?.codeTtlSeconds ?? 300) * 1000,
       family: this.credentials.token(),
     }
-    this.codes.insert(code, grant)
     this.consents.insert(key, { scope: [...scopes(`${previous?.scope ?? ""} ${scope}`)].join(" ") })
+    if (auth.responseType === "token") {
+      // Google Identity Services token client: the popup receives an access token directly.
+      const ttl = behavior.tokens?.accessTtlSeconds ?? 3600
+      const access = this.credentials.token()
+      this.tokens.insert(access, {
+        ...grant,
+        expires: this.now() + ttl * 1000,
+        kind: "access",
+        consumed: false,
+      })
+      return this.callback(auth, {
+        access_token: access,
+        token_type: "Bearer",
+        expires_in: String(ttl),
+        scope,
+        ...(account.hostedDomain ? { hd: account.hostedDomain } : {}),
+      })
+    }
+    this.codes.insert(code, grant)
     const values: Record<string, string> = { code }
     if (this.provider === "google" || this.provider === "github") values.scope = scope
     if (auth.responseType.includes("id_token"))
@@ -1331,6 +1560,11 @@ export class OAuthAPI {
   }
   private async callback(auth: Authorization, values: Record<string, string>): Promise<Response> {
     if (auth.state) values.state = auth.state
+    if (auth.redirectUri === GSI_REDIRECT_URI && this.provider === "google")
+      return gsiResultPage(
+        { type: GSI_MESSAGE_TYPE, ...values },
+        this.options.nonce?.() ?? this.credentials.nonce(),
+      )
     const redirect = new URL(auth.redirectUri)
     if (auth.responseMode === "form_post") {
       const nonce = this.options.nonce?.() ?? this.credentials.nonce()

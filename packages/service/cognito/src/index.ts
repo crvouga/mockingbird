@@ -7,30 +7,39 @@ import {
 } from "@crvouga/mockingbird-service"
 import { clearNamespace } from "@crvouga/mockingbird-sqlite"
 import { CognitoSigner, type CognitoSigningKey } from "./crypto.js"
-import { redactedUser } from "./fixtures.js"
+import { redactedUser, validateManagedLoginVersion, validateUpstreamProviders } from "./fixtures.js"
 import { document, operationIds, supportedOperationIds } from "./generated/openapi.js"
 import {
   basicCredentials,
+  cookieValue,
   errorPage,
   pickerPage,
   providerType,
   redirectTo,
+  redirectToUrl,
   S256_ONLY,
+  SSO_COOKIE,
+  SSO_TTL_MS,
   SYSTEM_SCOPES,
   s256,
+  ssoCookie,
   TOKEN_CORS,
   tokenJson,
+  withCookie,
 } from "./hosted-ui.js"
 import { poolName, type SrpChallenge, serverB, startSrp, verifySrp } from "./srp.js"
 import {
   type CognitoAppClient,
   type CognitoAttribute,
+  type CognitoBranding,
   type CognitoGroup,
   type CognitoMessage,
   type CognitoMessageTrigger,
   type CognitoSeedUser,
   CognitoState,
+  type CognitoUpstreamProvider,
   type CognitoUser,
+  type HostedGrant,
   type TokenOrigin,
 } from "./state.js"
 import {
@@ -48,16 +57,21 @@ export { COGNITO_PRESETS, createRuntime } from "./runtime.js"
 export type {
   CognitoAppClient,
   CognitoAttribute,
+  CognitoBranding,
+  CognitoDomain,
   CognitoGroup,
   CognitoMessage,
   CognitoMessageTrigger,
   CognitoSeedUser,
+  CognitoUpstreamProvider,
   CognitoUser,
 } from "./state.js"
 export { document, operationIds, supportedOperationIds }
 export const COGNITO_NAMESPACE = "cognito"
 export const accessKeyCredential = sigV4AccessKeyId
 
+/** What reaches an upstream provider's token and userinfo URLs; the global `fetch` by default. */
+export type UpstreamFetch = (input: string, init?: RequestInit) => Promise<Response>
 export type CognitoAPIOptions = APIOptions & {
   poolId?: string
   clientId?: string
@@ -65,6 +79,12 @@ export type CognitoAPIOptions = APIOptions & {
   users?: readonly CognitoSeedUser[]
   /** App clients for the hosted UI; the default client is registered with no callback URLs. */
   appClients?: readonly CognitoAppClient[]
+  /** Hosted-UI version when the pool has no domain: 1 is Classic (the default), 2 is managed login. */
+  managedLoginVersion?: 1 | 2
+  /** Upstream OAuth providers by `identity_provider` name; others keep the account picker. */
+  upstreamProviders?: Readonly<Record<string, CognitoUpstreamProvider>>
+  /** The `fetch` used to reach an upstream provider's token and userinfo URLs (default global). */
+  upstreamFetch?: UpstreamFetch
   baseUrl?: string
   publicNamespace?: string
   adminPrefix?: string
@@ -142,7 +162,18 @@ const IAM_OPERATIONS = new Set([
   "DeleteGroup",
   "DescribeUserPool",
   "DescribeUserPoolClient",
+  "CreateUserPoolDomain",
+  "UpdateUserPoolDomain",
+  "DeleteUserPoolDomain",
+  "DescribeUserPoolDomain",
+  "CreateManagedLoginBranding",
+  "DeleteManagedLoginBranding",
+  "DescribeManagedLoginBrandingByClient",
 ])
+/** `prompt` values the authorization endpoint knows (authorization-endpoint docs). */
+const PROMPTS = ["none", "login", "consent", "select_account"]
+const DOMAIN_NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+const CUSTOM_DOMAIN_NAME = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/
 /** ListUsers' searchable attributes (custom attributes are not searchable). */
 const SEARCHABLE = new Set([
   "username",
@@ -205,6 +236,36 @@ function paginate<T>(
   }
 }
 
+/** The grant of one authorization request, before it becomes a transaction or a code. */
+type AuthGrant = Omit<HostedGrant, "kind" | "expires" | "upstream" | "username">
+const authGrant = (grant: HostedGrant): AuthGrant => {
+  const {
+    kind: _kind,
+    expires: _expires,
+    upstream: _upstream,
+    username: _username,
+    ...rest
+  } = grant
+  return rest
+}
+/** The provider and subject an `identities` entry names (either spelling). */
+const identityNames = (identity: Record<string, unknown>) => ({
+  provider: identity.providerName ?? identity.ProviderName,
+  subject: identity.userId ?? identity.ProviderAttributeValue,
+})
+/** Upstream claims copied onto a federated user. */
+const UPSTREAM_ATTRIBUTES = [
+  "email",
+  "email_verified",
+  "name",
+  "given_name",
+  "family_name",
+  "picture",
+  "phone_number",
+]
+const base64urlBytes = (value: string) =>
+  Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), (char) => char.charCodeAt(0))
+
 export class CognitoAPI {
   readonly state: CognitoState
   private readonly signingKeys: Collection<CognitoSigningKey[]>
@@ -218,6 +279,9 @@ export class CognitoAPI {
   private readonly poolId: string
   private readonly defaultClientId: string
   private readonly configuredClients: readonly CognitoAppClient[]
+  private readonly configuredVersion: 1 | 2
+  private readonly configuredUpstreams: Readonly<Record<string, CognitoUpstreamProvider>>
+  private readonly upstreamFetch: UpstreamFetch
   private readonly region: string
   private readonly usernameAttributes: readonly ("email" | "phone_number")[]
   private readonly caseSensitive: boolean
@@ -230,6 +294,15 @@ export class CognitoAPI {
     this.poolId = options.poolId ?? "us-east-1_mockingbird"
     this.defaultClientId = options.clientId ?? "mockingbird-client"
     this.configuredClients = structuredClone(options.appClients ?? [])
+    this.configuredVersion = validateManagedLoginVersion(
+      options.managedLoginVersion ?? 1,
+      "managedLoginVersion",
+    )
+    this.configuredUpstreams = validateUpstreamProviders(
+      options.upstreamProviders ?? {},
+      "upstreamProviders",
+    )
+    this.upstreamFetch = options.upstreamFetch ?? ((input, init) => fetch(input, init))
     this.region = options.region ?? this.poolId.split("_")[0] ?? "us-east-1"
     this.usernameAttributes = [...new Set(options.usernameAttributes ?? [])]
     this.caseSensitive = options.usernameCaseSensitive === true
@@ -326,6 +399,31 @@ export class CognitoAPI {
       this.configuredClients.find((client) => client.clientId === clientId) ??
       (clientId === this.defaultClientId ? { clientId, callbackUrls: [] } : undefined)
     )
+  }
+  /** Hosted-UI settings in force: what an admin set wins, field by field, over the runtime options. */
+  hostedSettings(): {
+    managedLoginVersion: 1 | 2
+    upstreamProviders: Readonly<Record<string, CognitoUpstreamProvider>>
+  } {
+    const stored = this.state.hostedSettings.get("settings")
+    return {
+      managedLoginVersion: stored?.managedLoginVersion ?? this.configuredVersion,
+      upstreamProviders: stored?.upstreamProviders ?? this.configuredUpstreams,
+    }
+  }
+  private poolDomain() {
+    return this.state.domains.list({
+      order: "oldest",
+      where: (domain) => domain.userPoolId === this.poolId,
+    })[0]?.value
+  }
+  /** The pool's domain decides; without one the namespace setting does (1, Classic, by default). */
+  managedLoginVersion(): 1 | 2 {
+    return this.poolDomain()?.managedLoginVersion ?? this.hostedSettings().managedLoginVersion
+  }
+  private brandingFor(clientId: string) {
+    return this.state.branding.list({ where: (branding) => branding.clientId === clientId })[0]
+      ?.value
   }
   appClients(): CognitoAppClient[] {
     const clients = new Map<string, CognitoAppClient>()
@@ -846,6 +944,9 @@ export class CognitoAPI {
         "ALLOW_REFRESH_TOKEN_AUTH",
       ],
       CallbackURLs: client.callbackUrls,
+      ...(client.logoutUrls ? { LogoutURLs: client.logoutUrls } : {}),
+      AllowedOAuthFlows: client.allowedOAuthFlows ?? ["code"],
+      AllowedOAuthFlowsUserPoolClient: (client.allowedOAuthFlows ?? ["code"]).length > 0,
       ...(client.identityProviders ? { SupportedIdentityProviders: client.identityProviders } : {}),
       AllowedOAuthScopes: client.scopes ?? SYSTEM_SCOPES,
       PreventUserExistenceErrors: client.preventUserExistenceErrors ? "ENABLED" : "LEGACY",
@@ -933,7 +1034,7 @@ export class CognitoAPI {
         jwks_uri: `${issuer}/.well-known/jwks.json`,
         authorization_endpoint: `${this.publicBase(request)}/oauth2/authorize`,
         token_endpoint: `${this.publicBase(request)}/oauth2/token`,
-        response_types_supported: ["code"],
+        response_types_supported: ["code", "token"],
         scopes_supported: SYSTEM_SCOPES,
         code_challenge_methods_supported: S256_ONLY,
         token_endpoint_auth_methods_supported: ["client_secret_basic", "client_secret_post"],
@@ -1366,7 +1467,157 @@ export class CognitoAPI {
       this.revokeAll(user.username)
       return this.response({})
     }
+    const managed = this.managedLoginOperation(target, body, clientId)
+    if (managed) return managed
     return this.error("UnknownOperationException", `Unknown operation ${target}`)
+  }
+  /** Domain and managed-login-branding operations; undefined for any other target. */
+  private managedLoginOperation(
+    target: string,
+    body: Record<string, unknown>,
+    clientId: string,
+  ): Response | undefined {
+    const invalid = (message: string) => this.error("InvalidParameterException", message)
+    const timestamp = (ms: number) => ms / 1000
+    const domainOperations = [
+      "CreateUserPoolDomain",
+      "UpdateUserPoolDomain",
+      "DeleteUserPoolDomain",
+      "DescribeUserPoolDomain",
+    ]
+    if (domainOperations.includes(target)) {
+      const name = body.Domain
+      if (typeof name !== "string" || !name)
+        return invalid(
+          "1 validation error detected: Value null at 'domain' failed to satisfy constraint: Member must not be null",
+        )
+      const existing = this.state.domains.get(name)
+      if (target === "DescribeUserPoolDomain")
+        return this.response({
+          DomainDescription: existing
+            ? {
+                AWSAccountId: "000000000000",
+                Domain: existing.domain,
+                UserPoolId: existing.userPoolId,
+                ManagedLoginVersion: existing.managedLoginVersion,
+                Status: "ACTIVE",
+                Version: new Date(existing.modifiedAt)
+                  .toISOString()
+                  .replace(/\D/g, "")
+                  .slice(0, 14),
+                ...(existing.customDomainConfig
+                  ? { CustomDomainConfig: existing.customDomainConfig }
+                  : {}),
+              }
+            : {},
+        })
+      const version = body.ManagedLoginVersion
+      if (version !== undefined && version !== 1 && version !== 2)
+        return invalid(
+          `Value '${String(version)}' at 'managedLoginVersion' is invalid: use 1 (Classic hosted UI) or 2 (managed login).`,
+        )
+      const custom = body.CustomDomainConfig
+      if (custom !== undefined && (typeof custom !== "object" || custom === null))
+        return invalid("CustomDomainConfig must be an object.")
+      const result = (domain: { managedLoginVersion: 1 | 2; customDomainConfig?: unknown }) => ({
+        ...(domain.customDomainConfig ? { CloudFrontDomain: "mockingbird.cloudfront.net" } : {}),
+        ManagedLoginVersion: domain.managedLoginVersion,
+      })
+      if (target === "CreateUserPoolDomain") {
+        if (!(custom ? CUSTOM_DOMAIN_NAME : DOMAIN_NAME).test(name))
+          return invalid(`Invalid domain name ${name}: use lowercase letters, numbers and hyphens.`)
+        if (existing)
+          return invalid("This domain name is not available. Please choose another one.")
+        // The emulator serves every domain at one origin, so one domain per pool is modelled.
+        if (this.poolDomain())
+          return invalid(
+            "The Mockingbird Cognito emulator models one domain per user pool; delete the existing domain first.",
+          )
+        const domain = {
+          domain: name,
+          userPoolId: this.poolId,
+          managedLoginVersion: (version ?? 1) as 1 | 2,
+          ...(custom ? { customDomainConfig: custom as Record<string, unknown> } : {}),
+          createdAt: this.now(),
+          modifiedAt: this.now(),
+        }
+        this.state.domains.insert(name, domain)
+        return this.response(result(domain))
+      }
+      if (!existing || existing.userPoolId !== this.poolId)
+        return this.error("ResourceNotFoundException", `Domain ${name} does not exist.`)
+      if (target === "DeleteUserPoolDomain") {
+        this.state.domains.delete(name)
+        return this.response({})
+      }
+      const updated = {
+        ...existing,
+        managedLoginVersion: (version ?? existing.managedLoginVersion) as 1 | 2,
+        ...(custom ? { customDomainConfig: custom as Record<string, unknown> } : {}),
+        modifiedAt: this.now(),
+      }
+      this.state.domains.insert(name, updated)
+      return this.response(result(updated))
+    }
+    const brandingBody = (branding: CognitoBranding) => ({
+      ManagedLoginBrandingId: branding.managedLoginBrandingId,
+      UserPoolId: branding.userPoolId,
+      UseCognitoProvidedValues: branding.useCognitoProvidedValues,
+      ...(branding.settings !== undefined ? { Settings: branding.settings } : {}),
+      ...(branding.assets !== undefined ? { Assets: branding.assets } : {}),
+      CreationDate: timestamp(branding.createdAt),
+      LastModifiedDate: timestamp(branding.modifiedAt),
+    })
+    if (target === "CreateManagedLoginBranding") {
+      if (typeof body.ClientId !== "string")
+        return invalid(
+          "1 validation error detected: Value null at 'clientId' failed to satisfy constraint: Member must not be null",
+        )
+      if (this.brandingFor(clientId))
+        return this.error(
+          "ManagedLoginBrandingExistsException",
+          `Managed login branding already exists for client ${clientId}.`,
+        )
+      const useProvided = body.UseCognitoProvidedValues
+      if (useProvided !== undefined && typeof useProvided !== "boolean")
+        return invalid("UseCognitoProvidedValues must be a boolean.")
+      // Cognito's provided values and custom Settings or Assets are exclusive (managed login docs).
+      if (useProvided === true && (body.Settings !== undefined || body.Assets !== undefined))
+        return invalid(
+          "UseCognitoProvidedValues cannot be true when Settings or Assets are provided.",
+        )
+      const branding: CognitoBranding = {
+        managedLoginBrandingId: this.state.uuid("branding"),
+        userPoolId: this.poolId,
+        clientId,
+        // Best guess: with neither Settings nor Assets given, Cognito's own values apply.
+        useCognitoProvidedValues:
+          useProvided ?? (body.Settings === undefined && body.Assets === undefined),
+        ...(body.Settings !== undefined ? { settings: body.Settings } : {}),
+        ...(body.Assets !== undefined ? { assets: body.Assets } : {}),
+        createdAt: this.now(),
+        modifiedAt: this.now(),
+      }
+      this.state.branding.insert(branding.managedLoginBrandingId, branding)
+      return this.response({ ManagedLoginBranding: brandingBody(branding) })
+    }
+    if (target === "DescribeManagedLoginBrandingByClient") {
+      const branding = this.brandingFor(clientId)
+      return branding
+        ? this.response({ ManagedLoginBranding: brandingBody(branding) })
+        : this.error(
+            "ResourceNotFoundException",
+            `Managed login branding for client ${clientId} does not exist.`,
+          )
+    }
+    if (target === "DeleteManagedLoginBranding") {
+      const id = body.ManagedLoginBrandingId
+      if (typeof id !== "string" || !this.state.branding.has(id))
+        return this.error("ResourceNotFoundException", "Managed login branding does not exist.")
+      this.state.branding.delete(id)
+      return this.response({})
+    }
+    return undefined
   }
   /** Users the hosted-UI picker offers: the pool's own (not federated) accounts. */
   pickableUsers(): CognitoUser[] {
@@ -1376,17 +1627,25 @@ export class CognitoAPI {
       .filter((user) => user.status !== "EXTERNAL_PROVIDER")
   }
   /**
-   * Hosted UI: /oauth2/authorize, /oauth2/idpresponse, /oauth2/token and /error. Returns
-   * undefined for every other route.
+   * Hosted UI: /oauth2/authorize (and its /login alias), /oauth2/idpresponse, /logout,
+   * /oauth2/token and /error. Returns undefined for every other route.
    */
   private async hosted(request: Request, url: URL): Promise<Response | undefined> {
     const path = url.pathname
-    if (path === "/oauth2/authorize" && request.method === "GET")
+    if ((path === "/oauth2/authorize" || path === "/login") && request.method === "GET")
       return this.authorize(request, url)
+    if (path === "/oauth2/idpresponse" && request.method === "GET")
+      return this.idpCallback(request, url)
     if (path === "/oauth2/idpresponse" && request.method === "POST") {
       const form = new URLSearchParams(await request.text())
-      return this.idpResponse(form.get("transaction"), form.get("username"), form.get("action"))
+      return this.idpResponse(
+        request,
+        form.get("transaction"),
+        form.get("username"),
+        form.get("action"),
+      )
     }
+    if (path === "/logout" && request.method === "GET") return this.logout(request, url)
     if (path === "/oauth2/token" && request.method === "OPTIONS")
       return new Response(null, {
         status: 204,
@@ -1423,9 +1682,17 @@ export class CognitoAPI {
       redirectTo(redirectUri, { error, error_description: description, state })
     const responseType = p.get("response_type")
     if (!responseType) return fail("invalid_request")
-    if (responseType === "token")
-      return fail("unauthorized_client", "The implicit grant is not modelled by this emulator")
-    if (responseType !== "code") return fail("unsupported_response_type")
+    if (responseType !== "code" && responseType !== "token")
+      return fail("unsupported_response_type")
+    if (
+      !(client.allowedOAuthFlows ?? ["code"]).includes(
+        responseType === "token" ? "implicit" : "code",
+      )
+    )
+      return fail(
+        "unauthorized_client",
+        `The ${responseType === "token" ? "implicit" : "authorization code"} grant is not enabled for this app client`,
+      )
     const challenge = p.get("code_challenge") ?? undefined
     const method = p.get("code_challenge_method") ?? undefined
     if (
@@ -1441,39 +1708,136 @@ export class CognitoAPI {
     const provider = p.get("identity_provider") ?? "COGNITO"
     if (client.identityProviders && !client.identityProviders.includes(provider))
       return fail("invalid_request", "Login option is not available. Please try another one")
+    // `prompt` exists on managed login (v2) only; the Classic hosted UI ignores it.
+    const version = this.managedLoginVersion()
+    const prompts = version === 2 ? (p.get("prompt") ?? "").split(/\s+/).filter(Boolean) : []
+    if (
+      prompts.some((value) => !PROMPTS.includes(value)) ||
+      (prompts.includes("none") && prompts.length > 1)
+    )
+      return fail("invalid_request", "Unsupported prompt value")
     // Requested scopes the client does not allow are ignored; none requested means all allowed.
     const allowed = client.scopes ?? SYSTEM_SCOPES
     const requested = (p.get("scope") ?? "").split(/[\s+]+/).filter(Boolean)
     const scope = (requested.length ? requested.filter((s) => allowed.includes(s)) : allowed).join(
       " ",
     )
-    const transaction = this.state.token("txn-")
     const nonce = p.get("nonce") ?? undefined
-    this.state.hosted.insert(transaction, {
-      kind: "transaction",
+    const grant: AuthGrant = {
       clientId: client.clientId,
       redirectUri,
+      responseType,
       ...(state !== undefined ? { state } : {}),
       scope,
       provider,
       ...(challenge !== undefined ? { challenge } : {}),
       ...(nonce !== undefined ? { nonce } : {}),
-      expires: this.now() + 600_000,
-    })
+    }
+    // A valid SSO session answers without a sign-in, unless prompt=login asks for a fresh one;
+    // prompt=none never shows one.
+    const session = this.ssoUser(request)
+    if (prompts.includes("none") && !session) return fail("login_required")
+    if (session && !prompts.includes("login")) return this.issue(request, grant, session)
+    const expires = this.now() + 600_000
+    const upstream =
+      provider === "COGNITO" ? undefined : this.hostedSettings().upstreamProviders[provider]
+    if (upstream) {
+      const transaction = this.state.token("txn-")
+      this.state.hosted.insert(transaction, {
+        kind: "transaction",
+        upstream: true,
+        ...grant,
+        expires,
+      })
+      const target = new URL(upstream.authorizeUrl)
+      target.searchParams.set("client_id", upstream.clientId)
+      target.searchParams.set("response_type", "code")
+      target.searchParams.set("redirect_uri", `${base}/oauth2/idpresponse`)
+      target.searchParams.set("scope", upstream.scopes ?? "openid email profile")
+      target.searchParams.set("state", transaction)
+      // Managed login forwards every prompt value but `none` to the IdP; Classic sends none.
+      const forwarded = prompts.filter((value) => value !== "none")
+      if (forwarded.length) target.searchParams.set("prompt", forwarded.join(" "))
+      return redirectToUrl(target.toString())
+    }
+    if (version === 2 && provider === "COGNITO" && !this.brandingFor(client.clientId))
+      return errorPage(
+        "managed_login_branding_missing",
+        `Managed login is on, but app client ${client.clientId} has no managed login branding. Create one with CreateManagedLoginBranding.`,
+      )
+    const transaction = this.state.token("txn-")
+    this.state.hosted.insert(transaction, { kind: "transaction", ...grant, expires })
     const next = this.state.nextAccount.get("next")
     if (next) {
       this.state.nextAccount.delete("next")
-      return this.idpResponse(transaction, next.username, null)
+      return this.idpResponse(request, transaction, next.username, null)
     }
     return pickerPage(base, transaction, provider, this.pickableUsers())
   }
+  /** The user of the request's valid SSO session (the `cognito` cookie), if any. */
+  private ssoUser(request: Request): CognitoUser | undefined {
+    const id = cookieValue(request.headers.get("cookie"), SSO_COOKIE)
+    const session = id ? this.state.sso.get(id) : undefined
+    if (!session || session.expires <= this.now()) return undefined
+    const user = this.state.users.get(session.username)
+    return user?.enabled ? user : undefined
+  }
+  /** Where the SSO cookie lives: the hosted-UI domain's path. */
+  private cookieScope(request: Request) {
+    const base = this.publicBase(request)
+    return { path: new URL(base).pathname, secure: base.startsWith("https:") }
+  }
+  /** Signs `user` in on the response: a new SSO session replaces the request's, and its cookie is set. */
+  private startSession(request: Request, response: Response, user: CognitoUser): Response {
+    const previous = cookieValue(request.headers.get("cookie"), SSO_COOKIE)
+    if (previous) this.state.sso.delete(previous)
+    const id = this.state.token("sso-")
+    this.state.sso.insert(id, {
+      username: user.username,
+      authTime: this.now(),
+      expires: this.now() + SSO_TTL_MS,
+    })
+    const { path, secure } = this.cookieScope(request)
+    return withCookie(response, ssoCookie(id, SSO_TTL_MS / 1000, path, secure))
+  }
+  /** The redirect that completes an authorization for `user`: a code, or tokens for the implicit grant. */
+  private async issue(request: Request, grant: AuthGrant, user: CognitoUser): Promise<Response> {
+    if (grant.responseType === "token") {
+      const tokens = await this.tokens(request, user, grant.clientId, false, undefined, undefined, {
+        scope: grant.scope,
+        ...(grant.nonce !== undefined ? { nonce: grant.nonce } : {}),
+      })
+      const fragment = new URLSearchParams()
+      if (grant.scope.split(" ").includes("openid")) fragment.set("id_token", tokens.IdToken)
+      fragment.set("access_token", tokens.AccessToken)
+      fragment.set("token_type", "Bearer")
+      fragment.set("expires_in", String(tokens.ExpiresIn))
+      if (grant.state !== undefined) fragment.set("state", grant.state)
+      const target = new URL(grant.redirectUri)
+      target.hash = fragment.toString()
+      return redirectToUrl(target.toString())
+    }
+    const code = this.state.uuid("code")
+    const { state, ...rest } = grant
+    this.state.hosted.insert(code, {
+      ...rest,
+      kind: "code",
+      username: user.username,
+      // Authorization codes are valid for five minutes (authorization-endpoint docs).
+      expires: this.now() + 300_000,
+    })
+    return redirectTo(grant.redirectUri, { code, state })
+  }
+  /** The picker's form post: signs the picked account in, or cancels. */
   private async idpResponse(
+    request: Request,
     transactionId: string | null,
     username: string | null,
     action: string | null,
   ): Promise<Response> {
     const grant = transactionId ? this.state.hosted.get(transactionId) : undefined
-    if (grant?.kind !== "transaction" || grant.expires <= this.now())
+    // An upstream transaction completes only through the provider's callback, never the picker.
+    if (grant?.kind !== "transaction" || grant.upstream || grant.expires <= this.now())
       return errorPage("invalid_request", "The sign-in session expired or does not exist")
     this.state.hosted.delete(transactionId as string)
     const back = (params: Record<string, string | undefined>) =>
@@ -1490,33 +1854,179 @@ export class CognitoAPI {
       return back({ error: "invalid_request", error_description: "User is disabled." })
     if (grant.provider === "COGNITO" && !user.confirmed)
       return back({ error: "invalid_request", error_description: "User is not confirmed." })
-    const code = this.state.uuid("code")
-    const { kind: _kind, state: _state, ...rest } = grant
-    this.state.hosted.insert(code, {
-      ...rest,
-      kind: "code",
-      username: user.username,
-      // Authorization codes are valid for five minutes (authorization-endpoint docs).
-      expires: this.now() + 300_000,
-    })
-    return back({ code })
+    return this.startSession(request, await this.issue(request, authGrant(grant), user), user)
+  }
+  /**
+   * GET /oauth2/idpresponse: the upstream provider's callback. Exchanges its `code` at the
+   * configured token URL, reads the account, signs it in as the federated user and redirects the
+   * app. Best guess from the Cognito docs, not oracle-verified.
+   */
+  private async idpCallback(request: Request, url: URL): Promise<Response> {
+    const p = url.searchParams
+    const transactionId = p.get("state")
+    const grant = transactionId ? this.state.hosted.get(transactionId) : undefined
+    if (grant?.kind !== "transaction" || !grant.upstream || grant.expires <= this.now())
+      return errorPage("invalid_request", "The sign-in session expired or does not exist")
+    this.state.hosted.delete(transactionId as string)
+    const back = (error: string, description?: string) =>
+      redirectTo(grant.redirectUri, { error, error_description: description, state: grant.state })
+    const failure = `Unable to sign in with ${grant.provider}`
+    if (p.get("error"))
+      return p.get("error") === "access_denied"
+        ? back("access_denied")
+        : back("invalid_request", failure)
+    const upstream = this.hostedSettings().upstreamProviders[grant.provider]
+    const code = p.get("code")
+    if (!upstream || !code) return back("invalid_request", failure)
+    const claims = await this.upstreamClaims(
+      upstream,
+      code,
+      `${this.publicBase(request)}/oauth2/idpresponse`,
+    )
+    if (!claims) return back("invalid_request", failure)
+    const attributes = UPSTREAM_ATTRIBUTES.flatMap((name) =>
+      claims.attributes[name] === undefined || claims.attributes[name] === null
+        ? []
+        : [{ Name: name, Value: String(claims.attributes[name]) }],
+    )
+    const user = this.federateIdentity(grant.provider, claims.subject, attributes, grant.clientId)
+    if (typeof user === "string") return back("invalid_request", this.preSignUpError(user))
+    if (!user.enabled) return back("invalid_request", "User is disabled.")
+    return this.startSession(request, await this.issue(request, authGrant(grant), user), user)
+  }
+  /**
+   * Trades an upstream authorization code for the signed-in account's subject and claims: the
+   * userinfo document when a URL is configured, else the id_token's payload (read, not verified,
+   * since it came straight from the token endpoint over the configured URL). Undefined on any failure.
+   */
+  private async upstreamClaims(
+    provider: CognitoUpstreamProvider,
+    code: string,
+    redirectUri: string,
+  ): Promise<{ subject: string; attributes: Record<string, unknown> } | undefined> {
+    const object = (value: unknown): Record<string, unknown> | undefined =>
+      value !== null && typeof value === "object" && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : undefined
+    try {
+      const exchanged = await this.upstreamFetch(provider.tokenUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          accept: "application/json",
+        },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code,
+          redirect_uri: redirectUri,
+          client_id: provider.clientId,
+          client_secret: provider.clientSecret,
+        }).toString(),
+      })
+      if (!exchanged.ok) return undefined
+      const tokens = object(await exchanged.json())
+      let claims: Record<string, unknown> | undefined
+      if (provider.userinfoUrl) {
+        if (typeof tokens?.access_token !== "string") return undefined
+        const info = await this.upstreamFetch(provider.userinfoUrl, {
+          headers: { authorization: `Bearer ${tokens.access_token}`, accept: "application/json" },
+        })
+        if (!info.ok) return undefined
+        claims = object(await info.json())
+      } else if (typeof tokens?.id_token === "string") {
+        const payload = tokens.id_token.split(".")[1]
+        claims = payload
+          ? object(JSON.parse(new TextDecoder().decode(base64urlBytes(payload))))
+          : undefined
+      }
+      const subject = claims?.sub
+      if (!claims || (typeof subject !== "string" && typeof subject !== "number") || subject === "")
+        return undefined
+      return { subject: String(subject), attributes: claims }
+    } catch {
+      return undefined
+    }
+  }
+  /**
+   * GET /logout: ends the hosted-UI SSO session and clears its cookie, then redirects to
+   * `logout_uri` (which wins), or to /login with the authorize parameters when `redirect_uri` is
+   * given. Tokens already issued stay valid, as the docs say. A bad request changes nothing.
+   */
+  private logout(request: Request, url: URL): Response {
+    const p = url.searchParams
+    const base = this.publicBase(request)
+    const client = this.appClient(p.get("client_id"))
+    const reject = (error: string) =>
+      redirectTo(`${base}/error`, {
+        error,
+        client_id: client?.clientId ?? p.get("client_id") ?? "",
+      })
+    if (!client) return reject("invalid_client")
+    const logoutUri = p.get("logout_uri")
+    const redirectUri = p.get("redirect_uri")
+    let target: string
+    if (logoutUri !== null) {
+      const allowed = client.logoutUrls
+        ? client.logoutUrls.includes(logoutUri)
+        : this.webUrl(logoutUri)
+      if (!allowed) return reject("redirect_mismatch")
+      target = logoutUri
+    } else if (redirectUri !== null) {
+      if (!client.callbackUrls.includes(redirectUri)) return reject("redirect_mismatch")
+      const responseType = p.get("response_type")
+      if (responseType !== "code" && responseType !== "token") return reject("invalid_request")
+      const login = new URL(`${base}/login`)
+      login.searchParams.set("client_id", client.clientId)
+      login.searchParams.set("response_type", responseType)
+      login.searchParams.set("redirect_uri", redirectUri)
+      login.searchParams.set("scope", p.get("scope") ?? (client.scopes ?? SYSTEM_SCOPES).join(" "))
+      for (const name of ["state", "nonce"])
+        if (p.has(name)) login.searchParams.set(name, p.get(name) as string)
+      target = login.toString()
+    } else return reject("invalid_request")
+    const session = cookieValue(request.headers.get("cookie"), SSO_COOKIE)
+    if (session) this.state.sso.delete(session)
+    const { path, secure } = this.cookieScope(request)
+    return withCookie(redirectToUrl(target), ssoCookie("", 0, path, secure))
+  }
+  /** A `logout_uri` for a client with no sign-out URLs: anything but a script-bearing scheme. */
+  private webUrl(value: string): boolean {
+    try {
+      return !["javascript:", "data:", "vbscript:", "file:"].includes(new URL(value).protocol)
+    } catch {
+      return false
+    }
   }
   /**
    * The user a federated sign-in lands on. The picked pool account stands in for the provider
    * account: its provider subject is the subject it is already linked under, else its `sub`.
-   * A native user linked with AdminLinkProviderForUser to that subject signs in as itself;
-   * otherwise Cognito's `<Provider>_<subject>` user is created on first sign-in.
    */
   private federate(provider: string, picked: CognitoUser, clientId: string): CognitoUser | string {
-    const names = (identity: Record<string, unknown>) => ({
-      provider: identity.providerName ?? identity.ProviderName,
-      subject: identity.userId ?? identity.ProviderAttributeValue,
-    })
-    const own = picked.identities.map(names).find((identity) => identity.provider === provider)
+    const own = picked.identities
+      .map(identityNames)
+      .find((identity) => identity.provider === provider)
     const subject = typeof own?.subject === "string" ? own.subject : picked.sub
+    return this.federateIdentity(
+      provider,
+      subject,
+      picked.attributes.filter((attribute) => attribute.Name !== "sub"),
+      clientId,
+    )
+  }
+  /**
+   * The user for provider account `subject`. A native user linked to that subject with
+   * AdminLinkProviderForUser signs in as itself; otherwise Cognito's `<Provider>_<subject>` user is
+   * created on first sign-in (a PreSignUp rejection returns its message instead).
+   */
+  private federateIdentity(
+    provider: string,
+    subject: string,
+    attributes: CognitoAttribute[],
+    clientId: string,
+  ): CognitoUser | string {
     const linked = this.pickableUsers().find((user) =>
       user.identities.some((identity) => {
-        const n = names(identity)
+        const n = identityNames(identity)
         return n.provider === provider && n.subject === subject
       }),
     )
@@ -1524,7 +2034,6 @@ export class CognitoAPI {
     const username = `${provider}_${subject}`
     const existing = this.state.users.get(username)
     if (existing) return existing
-    const attributes = picked.attributes.filter((attribute) => attribute.Name !== "sub")
     const decision = this.preSignUp("PreSignUp_ExternalProvider", clientId, attributes)
     if (decision?.decision === "reject") return decision.message
     return this.state.put({

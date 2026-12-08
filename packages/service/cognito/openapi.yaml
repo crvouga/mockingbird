@@ -21,11 +21,15 @@ paths:
         AdminGetUser, AdminUpdateUserAttributes, AdminDeleteUserAttributes, AdminDisableUser,
         AdminEnableUser, AdminDeleteUser, ListUsers, AdminLinkProviderForUser, CreateGroup,
         GetGroup, ListGroups, DeleteGroup, AdminAddUserToGroup, AdminRemoveUserFromGroup,
-        AdminListGroupsForUser, ListUsersInGroup, DescribeUserPool, DescribeUserPoolClient and
-        AdminUserGlobalSignOut; any other target answers UnknownOperationException. Auth flows
+        AdminListGroupsForUser, ListUsersInGroup, DescribeUserPool, DescribeUserPoolClient,
+        AdminUserGlobalSignOut, CreateUserPoolDomain, UpdateUserPoolDomain, DeleteUserPoolDomain,
+        DescribeUserPoolDomain (ManagedLoginVersion 1 = Classic hosted UI, 2 = managed login),
+        CreateManagedLoginBranding, DescribeManagedLoginBrandingByClient and
+        DeleteManagedLoginBranding; any other target answers UnknownOperationException. Auth flows
         USER_PASSWORD_AUTH, ADMIN_USER_PASSWORD_AUTH, USER_SRP_AUTH and REFRESH_TOKEN_AUTH are
         modelled; CUSTOM_AUTH and USER_AUTH answer an explicit InvalidParameterException.
-        Behaviour is a best guess from the Cognito API reference, not oracle-verified.
+        Behaviour is a best guess from the Cognito API reference, not oracle-verified. The domain
+        and managed login branding operations are a best guess from the API reference as well.
         Namespace rules can reject PreSignUp with UserLambdaValidationException or auto-confirm and
         verify a sign-up. UserMigration can provision an unknown user through USER_PASSWORD_AUTH
         or ForgotPassword. See the TriggerRules admin path item and package README.
@@ -88,15 +92,22 @@ paths:
   /oauth2/authorize:
     get:
       operationId: HostedAuthorize
-      summary: Hosted UI authorization endpoint (authorization code grant, optional PKCE S256).
+      summary: Hosted UI authorization endpoint (authorization code and implicit grants, optional PKCE S256).
       description: >-
         https://docs.aws.amazon.com/cognito/latest/developerguide/authorization-endpoint.html.
-        Renders an account picker of the pool's users in place of the provider's sign-in page,
-        or completes at once when POST /__admin/hosted-ui/next-account picked the account.
+        A valid SSO session cookie answers at once with a code (or, for response_type=token, tokens
+        in the redirect fragment); prompt=none without one answers error=login_required, and
+        prompt=login ignores it. An identity_provider with a configured upstream OAuth provider
+        redirects to its authorize URL (prompt is forwarded except none on managed login v2, and
+        stripped on the Classic v1 hosted UI, which is the only oracle-observed behaviour here).
+        Otherwise it renders an account picker of the pool's users in place of the provider's
+        sign-in page, or completes at once when POST /__admin/hosted-ui/next-account picked the
+        account. Managed login v2 without branding on the client answers a 400
+        managed_login_branding_missing page instead of the picker.
       security: []
-      x-mockingbird: { supported: true, parity: { enabled: false, reason: "Best guess from the Cognito docs, not oracle-verified; browser redirect flow with an emulator-rendered account picker." } }
+      x-mockingbird: { supported: true, parity: { enabled: false, reason: "Best guess from the Cognito docs, not oracle-verified (only Classic stripping prompt before the IdP redirect is oracle-observed); browser redirect flow with an emulator-rendered account picker." } }
       parameters:
-        - { name: response_type, in: query, required: true, schema: { type: string } }
+        - { name: response_type, in: query, required: true, schema: { type: string, enum: [code, token] } }
         - { name: client_id, in: query, required: true, schema: { type: string } }
         - { name: redirect_uri, in: query, required: true, schema: { type: string } }
         - { name: state, in: query, required: false, schema: { type: string } }
@@ -106,15 +117,93 @@ paths:
         - { name: nonce, in: query, required: false, schema: { type: string } }
         - { name: code_challenge, in: query, required: false, schema: { type: string } }
         - { name: code_challenge_method, in: query, required: false, schema: { type: string, enum: [S256] } }
+        - { name: prompt, in: query, required: false, schema: { type: string }, description: "none, login, consent and select_account, space-delimited; managed login (v2) only." }
       responses:
         "200":
           description: Account picker.
           content: { text/html: { schema: { type: string } } }
         "302":
           description: >-
-            Redirect to redirect_uri with code and state (or error), or to /error with
-            redirect_mismatch / invalid_client.
+            Redirect to the upstream provider's authorize URL, to redirect_uri with code and state
+            (or error, e.g. login_required; or tokens in the fragment for response_type=token), or
+            to /error with redirect_mismatch / invalid_client. A sign-in answer carries the SSO
+            Set-Cookie.
+        "400":
+          description: Managed login v2 without branding on the client (managed_login_branding_missing).
+          content: { text/html: { schema: { type: string } } }
+  /login:
+    get:
+      operationId: HostedLogin
+      summary: The hosted sign-in page; the same request and answers as /oauth2/authorize (the target of /logout?redirect_uri=).
+      security: []
+      x-mockingbird: { supported: true, parity: { enabled: false, reason: "Best guess from the Cognito docs, not oracle-verified; an alias of /oauth2/authorize." } }
+      parameters:
+        - { name: response_type, in: query, required: true, schema: { type: string, enum: [code, token] } }
+        - { name: client_id, in: query, required: true, schema: { type: string } }
+        - { name: redirect_uri, in: query, required: true, schema: { type: string } }
+        - { name: state, in: query, required: false, schema: { type: string } }
+        - { name: scope, in: query, required: false, schema: { type: string } }
+        - { name: identity_provider, in: query, required: false, schema: { type: string } }
+        - { name: nonce, in: query, required: false, schema: { type: string } }
+        - { name: code_challenge, in: query, required: false, schema: { type: string } }
+        - { name: code_challenge_method, in: query, required: false, schema: { type: string, enum: [S256] } }
+        - { name: prompt, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: Account picker.
+          content: { text/html: { schema: { type: string } } }
+        "302":
+          description: As /oauth2/authorize.
+        "400":
+          description: Managed login v2 without branding on the client.
+          content: { text/html: { schema: { type: string } } }
+  /logout:
+    get:
+      operationId: HostedLogout
+      summary: Ends the hosted-UI SSO session, clears its cookie and redirects to logout_uri (or to /login).
+      description: >-
+        https://docs.aws.amazon.com/cognito/latest/developerguide/logout-endpoint.html. logout_uri
+        (with client_id) must be one of the client's logoutUrls when it has any, and wins over
+        redirect_uri; redirect_uri (with response_type) must be a callback URL and redirects to
+        /login. A rejected request redirects to /error and changes nothing. Issued tokens stay valid.
+      security: []
+      x-mockingbird: { supported: true, parity: { enabled: false, reason: "Best guess from the Cognito docs, not oracle-verified; the SSO cookie name and attributes are a guess." } }
+      parameters:
+        - { name: client_id, in: query, required: true, schema: { type: string } }
+        - { name: logout_uri, in: query, required: false, schema: { type: string } }
+        - { name: redirect_uri, in: query, required: false, schema: { type: string } }
+        - { name: response_type, in: query, required: false, schema: { type: string, enum: [code, token] } }
+        - { name: scope, in: query, required: false, schema: { type: string } }
+        - { name: state, in: query, required: false, schema: { type: string } }
+        - { name: nonce, in: query, required: false, schema: { type: string } }
+      responses:
+        "302":
+          description: >-
+            Redirect to logout_uri or /login with an expired Set-Cookie, or to /error with
+            redirect_mismatch / invalid_client / invalid_request.
   /oauth2/idpresponse:
+    get:
+      operationId: HostedIdpCallback
+      summary: The upstream OAuth provider's callback; exchanges its code and redirects to the app.
+      description: >-
+        Exchanges code at the provider's configured token URL, reads the account from its userinfo
+        URL (or the id_token), signs in the federated user, sets the SSO cookie and redirects to
+        redirect_uri with code and state (or tokens in the fragment). An unknown, reused or
+        expired state answers a 400 page; a provider error or failed exchange redirects to
+        redirect_uri with error and the original state.
+      security: []
+      x-mockingbird: { supported: true, parity: { enabled: false, reason: "Best guess from the Cognito docs, not oracle-verified; Cognito's own callback is not publicly specified." } }
+      parameters:
+        - { name: code, in: query, required: false, schema: { type: string } }
+        - { name: state, in: query, required: true, schema: { type: string } }
+        - { name: error, in: query, required: false, schema: { type: string } }
+        - { name: error_description, in: query, required: false, schema: { type: string } }
+      responses:
+        "302":
+          description: Redirect to redirect_uri with code and state, tokens, or error; sign-ins carry the SSO Set-Cookie.
+        "400":
+          description: Unknown or expired sign-in session.
+          content: { text/html: { schema: { type: string } } }
     post:
       operationId: HostedIdpResponse
       summary: The account picker's form post; redirects to redirect_uri with code and state.
