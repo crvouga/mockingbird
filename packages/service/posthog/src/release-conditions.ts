@@ -202,6 +202,15 @@ export const validateFilters = (filters: unknown): string | undefined => {
           !properties.every((p) => isRecord(p) && typeof p.key === "string"))
       )
         return "properties must be a list of objects with string keys"
+      for (const property of (properties ?? []) as Record<string, unknown>[]) {
+        if (
+          (property.type != null && typeof property.type !== "string") ||
+          (property.operator != null && typeof property.operator !== "string")
+        )
+          return "property type and operator must be strings"
+        // The contract allows a scalar, null or a list; an object matches no branch.
+        if (isRecord(property.value)) return "property value must be a scalar or a list"
+      }
       if (rollout_percentage != null && !isPercentage(rollout_percentage))
         return "group rollout_percentage must be between 0 and 100"
       if (variant != null && typeof variant !== "string") return "group variant must be a string"

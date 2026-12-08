@@ -14,6 +14,12 @@
       "failure": "Self-parity: CreateExperiment followed by UpdateFeatureFlag filters.payloads=[] returned 200 and persisted an array, violating the object response contract. Locally fixed with pre-mutation validation and passing replay; PostHog serializer source confirms dictionary rejection. Kept open because live management parity is unverified."
     },
     {
+      "provider": "posthog",
+      "seed": 1472718497,
+      "status": "open",
+      "failure": "Self-parity: CreateFeatureFlag with filters.groups[0].properties[0].value={} returned 201 although the contract allows only a scalar, null or list. Fixed locally by rejecting object values and non-string property type/operator in validateFilters, with a passing replay. Docs-based (OpenAPI contract); live management parity remains unverified."
+    },
+    {
       "provider": "junction",
       "seed": 8895623,
       "status": "fixed",
