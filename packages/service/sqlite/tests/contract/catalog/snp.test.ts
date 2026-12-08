@@ -186,18 +186,6 @@ runCatalog("SNP", [
     },
   },
   {
-    id: "SNP-omit-04",
-    kind: "divergence",
-    fn: (db) => {
-      db.exec("PRAGMA user_version=42");
-      const other = Snapshot.decode(db.snapshot().encode()).open();
-      expect(other.query<{ v: number }>("PRAGMA user_version")[0]!.v ?? other.query("PRAGMA user_version")[0]).not.toBe(
-        undefined,
-      );
-      other.close();
-    },
-  },
-  {
     id: "SNP-open-01",
     kind: "divergence",
     fn: (db) => {

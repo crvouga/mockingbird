@@ -57,6 +57,14 @@ export const AVAILABLE_EXTENSIONS: readonly ExtensionSpec[] = [
     builtinSchema: "pg_catalog",
   },
   {
+    name: "pg_stat_statements",
+    defaultVersion: "1.12",
+    versions: ["1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11", "1.12"],
+    comment: "track planning and execution statistics of all SQL statements executed",
+    relocatable: true,
+    trusted: false,
+  },
+  {
     name: "vector",
     defaultVersion: "0.8.1",
     versions: ["0.8.1"],

@@ -40,6 +40,7 @@ export async function loginPage(
   signup = false,
   error = "",
   nonce: string = crypto.randomUUID(),
+  another = false,
 ): Promise<Response> {
   const ui = await import("#ui/server")
   return page(
@@ -51,6 +52,7 @@ export async function loginPage(
       signup,
       error,
       nonce,
+      ...(another ? { another } : {}),
     }),
     error ? 400 : 200,
     action,
@@ -114,4 +116,19 @@ export async function formPostPage(
   // The callback may answer this POST with a redirect to an origin only it knows (its web app),
   // and form-action would be applied to that hop too. No source list can allow it.
   return page(ui.formPostPage(redirectUri, values, nonce), 200, null, nonce)
+}
+
+/** The Google Identity Services popup's result page; it posts `message` to the opener. */
+export async function gsiResultPage(
+  message: Record<string, string>,
+  nonce: string,
+): Promise<Response> {
+  const ui = await import("#ui/server")
+  return page(ui.gsiResultPage(message, nonce), 200, "'none'", nonce)
+}
+
+/** `GET /logout`: the session was cleared. */
+export async function signedOutPage(nonce: string): Promise<Response> {
+  const ui = await import("#ui/server")
+  return page(ui.signedOutPage(nonce), 200, undefined, nonce)
 }

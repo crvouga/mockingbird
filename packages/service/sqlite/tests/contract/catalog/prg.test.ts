@@ -82,7 +82,7 @@ runCatalog("PRG", [
       db.exec("PRAGMA user_version=7");
       expect(db.query("PRAGMA user_version")).toEqual([{ user_version: 7 }]);
       const other = Snapshot.decode(db.snapshot().encode()).open();
-      expect(other.query("PRAGMA user_version")).toEqual([{ user_version: 0 }]);
+      expect(other.query("PRAGMA user_version")).toEqual([{ user_version: 7 }]);
       other.close();
     },
   },

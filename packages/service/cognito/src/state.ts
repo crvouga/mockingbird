@@ -66,10 +66,57 @@ export type CognitoAppClient = {
    * user answer a simulated delivery, and confirmations answer CodeMismatchException.
    */
   preventUserExistenceErrors?: boolean
+  /** Allowed sign-out URLs for /logout; omitted accepts any web `logout_uri` (emulator leniency). */
+  logoutUrls?: string[]
+  /** AllowedOAuthFlows; omitted allows only the authorization code grant. */
+  allowedOAuthFlows?: ("code" | "implicit")[]
 }
+/** An upstream OAuth 2.0 identity provider the hosted UI redirects to instead of its picker. */
+export type CognitoUpstreamProvider = {
+  authorizeUrl: string
+  tokenUrl: string
+  /** When set, the account is read from here with the upstream access token; else from its id_token. */
+  userinfoUrl?: string
+  clientId: string
+  clientSecret: string
+  /** Scopes requested upstream; default `openid email profile`. */
+  scopes?: string
+}
+/** Namespace-wide hosted-UI settings, set at boot or through `POST /__admin/hosted-ui/settings`. */
+export type HostedSettings = {
+  managedLoginVersion?: 1 | 2
+  upstreamProviders?: Record<string, CognitoUpstreamProvider>
+}
+/** A user pool domain (CreateUserPoolDomain); the emulator serves every domain at its own origin. */
+export type CognitoDomain = {
+  domain: string
+  userPoolId: string
+  /** 1 is the Classic hosted UI, 2 is managed login. */
+  managedLoginVersion: 1 | 2
+  customDomainConfig?: Record<string, unknown>
+  createdAt: number
+  modifiedAt: number
+}
+/** Managed login branding attached to one app client. */
+export type CognitoBranding = {
+  managedLoginBrandingId: string
+  userPoolId: string
+  clientId: string
+  useCognitoProvidedValues: boolean
+  settings?: unknown
+  assets?: unknown
+  createdAt: number
+  modifiedAt: number
+}
+/** The hosted UI's single sign-on session, the server side of the `cognito` cookie. */
+export type SsoSession = { username: string; authTime: number; expires: number }
 /** A hosted-UI authorization in flight (picker shown) or an issued authorization code. */
 export type HostedGrant = {
   kind: "transaction" | "code"
+  /** `token` is the implicit grant; absent means `code`. */
+  responseType?: "code" | "token"
+  /** True for a transaction that waits for the upstream IdP's callback (GET /oauth2/idpresponse). */
+  upstream?: boolean
   clientId: string
   redirectUri: string
   state?: string
@@ -121,6 +168,11 @@ export class CognitoState {
   readonly triggerJournal: Collection<TriggerInvocation>
   readonly groups: Collection<CognitoGroup>
   readonly hosted: Collection<HostedGrant>
+  readonly domains: Collection<CognitoDomain>
+  readonly branding: Collection<CognitoBranding>
+  readonly sso: Collection<SsoSession>
+  /** One row, `settings`: the admin-set overrides of the runtime options. */
+  readonly hostedSettings: Collection<HostedSettings>
   /** The account the next /oauth2/authorize picks without rendering the picker. */
   readonly nextAccount: Collection<{ username: string }>
   readonly outbox: OutboxStore<CognitoMessage>
@@ -140,6 +192,10 @@ export class CognitoState {
     this.triggerJournal = new Collection(sqlite, namespace, "cognito_trigger_journal")
     this.groups = new Collection(sqlite, namespace, "cognito_groups")
     this.hosted = new Collection(sqlite, namespace, "cognito_hosted_grants")
+    this.domains = new Collection(sqlite, namespace, "cognito_domains")
+    this.branding = new Collection(sqlite, namespace, "cognito_managed_login_branding")
+    this.sso = new Collection(sqlite, namespace, "cognito_sso_sessions")
+    this.hostedSettings = new Collection(sqlite, namespace, "cognito_hosted_settings")
     this.nextAccount = new Collection(sqlite, namespace, "cognito_hosted_next_account")
     this.outbox = new OutboxStore<CognitoMessage>(sqlite, namespace, "cognito_outbox")
     this.messageIds = new Collection(sqlite, namespace, "cognito_message_ids")

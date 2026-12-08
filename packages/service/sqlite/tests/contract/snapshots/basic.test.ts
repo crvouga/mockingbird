@@ -42,6 +42,82 @@ matrixBoth("post-restore DML stays in lockstep with oracle", (memory, sqlite) =>
   expectStateParity(memory, sqlite);
 });
 
+/**
+ * Regression (#959): PRAGMA user_version lives in the SQLite file header, so the oracle's
+ * serialize()/deserialize() round-trip keeps it. SQLM must carry it through encode/decode/open too.
+ */
+matrixBoth("PRAGMA user_version survives snapshot restore (oracle: serialize/deserialize)", (memory, sqlite) => {
+  setupBoth(memory, sqlite, ["CREATE TABLE t(id INTEGER PRIMARY KEY)", "PRAGMA user_version = 42"]);
+  memory.restore(memory.snapshot());
+  sqlite.restore(sqlite.snapshot());
+  expectParity(memory.query("PRAGMA user_version"), sqlite.query("PRAGMA user_version"));
+  expect(memory.query("PRAGMA user_version")).toMatchObject({ ok: true, rows: [{ user_version: 42 }] });
+});
+
+matrixBoth("PRAGMA user_version int32 edges survive snapshot restore", (memory, sqlite) => {
+  for (const sql of [
+    "PRAGMA user_version = -5",
+    "PRAGMA user_version = 2147483647",
+    "PRAGMA user_version = -2147483648",
+  ]) {
+    memory.exec(sql);
+    sqlite.exec(sql);
+    memory.restore(memory.snapshot());
+    sqlite.restore(sqlite.snapshot());
+    expectParity(memory.query("PRAGMA user_version"), sqlite.query("PRAGMA user_version"));
+  }
+});
+
+matrixBoth("PRAGMA user_version outside int32 reads back as 0 like the oracle", (memory, sqlite) => {
+  for (const sql of [
+    "PRAGMA user_version = 2147483648",
+    "PRAGMA user_version = -2147483649",
+    "PRAGMA user_version = 4294967296",
+  ]) {
+    memory.exec("PRAGMA user_version = 7");
+    sqlite.exec("PRAGMA user_version = 7");
+    memory.exec(sql);
+    sqlite.exec(sql);
+    expectParity(memory.query("PRAGMA user_version"), sqlite.query("PRAGMA user_version"));
+    memory.restore(memory.snapshot());
+    sqlite.restore(sqlite.snapshot());
+    expectParity(memory.query("PRAGMA user_version"), sqlite.query("PRAGMA user_version"));
+  }
+});
+
+test("Snapshot.decode(encode()).open() and snapshot.open() keep user_version", () => {
+  const db = new Database();
+  db.exec("CREATE TABLE t(id INTEGER)");
+  db.exec("PRAGMA user_version = 42");
+  const snap = db.snapshot();
+  const decoded = Snapshot.decode(snap.encode()).open();
+  const opened = snap.open();
+  expect(decoded.query("PRAGMA user_version")).toEqual([{ user_version: 42 }]);
+  expect(opened.query("PRAGMA user_version")).toEqual([{ user_version: 42 }]);
+  // Re-encoding a restored database is byte-stable (user_version is part of the image).
+  expect([...decoded.snapshot().encode()]).toEqual([...snap.encode()]);
+  decoded.exec("PRAGMA user_version = 43");
+  expect(opened.query("PRAGMA user_version")).toEqual([{ user_version: 42 }]);
+  expect(db.query("PRAGMA user_version")).toEqual([{ user_version: 42 }]);
+  db.close();
+  decoded.close();
+  opened.close();
+});
+
+test("decode still reads SQLM v5 blobs (no user_version field) as user_version 0", () => {
+  const db = new Database({ seed: 1 });
+  db.exec("CREATE TABLE t(id INTEGER)");
+  const bytes = db.snapshot().encode();
+  // v5 layout == v6 minus the i32 user_version that follows the foreign_keys byte and schema_version.
+  const v5 = new Uint8Array(bytes.length - 4);
+  v5.set(bytes.subarray(0, 4), 0);
+  new DataView(v5.buffer).setUint32(4, 5, true);
+  v5.set(bytes.subarray(8, 8 + 1 + 4), 8); // foreign_keys + schema_version
+  v5.set(bytes.subarray(8 + 1 + 4 + 4), 8 + 1 + 4);
+  expect(Snapshot.decode(v5).open().query("PRAGMA user_version")).toEqual([{ user_version: 0 }]);
+  db.close();
+});
+
 test("memory snapshot restores into a new adapter", () => {
   const source = new InMemoryAdapter();
   const restored = new InMemoryAdapter();
@@ -197,7 +273,7 @@ test("current snapshot version round-trips", () => {
   const bytes = snap.encode();
   expect(String.fromCharCode(bytes[0]!, bytes[1]!, bytes[2]!, bytes[3]!)).toBe("SQLM");
   const version = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(4, true);
-  expect(version).toBe(5);
+  expect(version).toBe(6);
   const b = snap.open();
   expect(b.query("SELECT name FROM t")).toEqual([{ name: "Ada" }]);
   a.close();
@@ -217,13 +293,13 @@ test("decode rejects legacy SQLM v4 blobs", () => {
   }
 });
 
-test("SQLM v5 round-trips index stores and is byte-stable", () => {
+test("SQLM v6 round-trips index stores and is byte-stable", () => {
   const a = new Database({ seed: 3 });
   a.exec("CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT UNIQUE)");
   a.exec("INSERT INTO t(name) VALUES ('a'), ('b')");
   const snap = a.snapshot();
   const bytes = snap.encode();
-  expect(new DataView(bytes.buffer, bytes.byteOffset).getUint32(4, true)).toBe(5);
+  expect(new DataView(bytes.buffer, bytes.byteOffset).getUint32(4, true)).toBe(6);
   const b = snap.open();
   expect([...b.snapshot().encode()]).toEqual([...bytes]);
   expect(() => b.exec("INSERT INTO t(name) VALUES ('a')")).toThrow(/UNIQUE/);

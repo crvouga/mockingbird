@@ -3,7 +3,9 @@ import type { CreateTriggerStmt, Expr, SelectStmt, Statement } from "../ast/node
 import { pgError } from "../errors/error.ts";
 import type { Clock } from "../runtime/clock.ts";
 import type { Prng } from "../runtime/prng.ts";
+import type { StatementStats } from "../runtime/statement-stats.ts";
 import { PG_CATALOG_RELATIONS } from "../schema/catalog.ts";
+import { isExtensionView } from "../schema/extension-views.ts";
 import { type ColumnType, type Datum, TYPE_OIDS, type TypeId, typeDisplayName } from "../types/value.ts";
 import { type CatalogExt, EMPTY_CATALOG_EXT } from "./catalog-ext.ts";
 import type { ColumnarSlab } from "./columnar-slab.ts";
@@ -777,6 +779,12 @@ export class DatabaseState {
   /** The client's statement text being executed (current_query()); not cloned, encoded or rolled back. */
   currentQuery: string | null = null;
   /**
+   * What `pg_stat_statements` has counted since it was installed (null until the first statement
+   * after CREATE EXTENSION). Like PostgreSQL's shared-memory counters it is not cloned, encoded or
+   * rolled back.
+   */
+  statementStats: StatementStats | null = null;
+  /**
    * The session's advisory locks (pg_advisory_lock and friends) on the engine on its own; the wire
    * server keeps them in its cluster instead. Like PostgreSQL's lock table, they are not rolled back:
    * {@link restoreFrom} leaves them alone, and transaction-level ones are released at COMMIT / ROLLBACK.
@@ -970,6 +978,7 @@ export class DatabaseState {
       if (schema === "pg_catalog" && PG_CATALOG_RELATIONS.has(name)) return { schema, name };
       const s = this.schemas.get(schema);
       if (s?.hasRelation(name)) return { schema, name };
+      if (isExtensionView(this, schema, name)) return { schema, name };
     }
     return null;
   }

@@ -2,7 +2,7 @@
 
 > Auto-generated from [`compat/divergences.json`](compat/divergences.json). Do not edit by hand — run `bun run divergences`.
 
-Generated: 2026-08-21 · 20 entries
+Generated: 2026-12-08 · 19 entries
 
 | ID | Scope | Predicate | Pinned by |
 | --- | --- | --- | --- |
@@ -17,12 +17,11 @@ Generated: 2026-08-21 · 20 entries
 | `fts-shadow-counters` | fts | FTS shadow-table change counters may differ from bun:sqlite | `FTS-chg-01` |
 | `compile-options-function-list` | pragma | pragma_compile_options and function_list contents are sqlite-mem's | `PRG-comp-01`, `PRG-fn-01` |
 | `js-api-surface` | api | better-sqlite3 extras are absent; duplicate column names collapse in row objects | `API-ret-03`, `DML-ret-02`, `SEL-dup-01` |
-| `snapshot-exclusions` | snapshot | triggers, ATTACH, virtual tables, and user_version are not in SQLM | `SNP-omit-01`, `SNP-omit-02`, `SNP-omit-03`, `SNP-omit-04`, `TRG-snap-01`, `ATT-snap-01`, `FTS-snap-01` |
+| `snapshot-exclusions` | snapshot | triggers, ATTACH, and virtual tables are not in SQLM | `SNP-omit-01`, `SNP-omit-02`, `SNP-omit-03`, `TRG-snap-01`, `ATT-snap-01`, `FTS-snap-01` |
 | `json-api-unwrap` | json | JSON subtype is unwrapped to JS string at the API | `JSN-sub-03` |
 | `nan-infinity-bind` | bind | JS NaN and Infinity binds are rejected | `TYP-nan-04`, `TYP-nan-05` |
 | `double-quote-string-fallback` | lexer | SQLite may treat unknown double-quoted identifiers as strings; sqlite-mem rejects them | `TOK-07` |
 | `lone-surrogate-bind` | unicode | JS lone surrogates in string binds are engine-defined | `UNI-surr-01` |
-| `user-version-snapshot` | pragma | user_version is not encoded in SQLM | `PRG-beh-05`, `SNP-omit-04` |
 | `pragma-setter-noop` | pragma | Some pragma setters are accepted but do not change engine state yet | `PRG-beh-02`, `PRG-beh-03`, `PRG-beh-07` |
 | `generate-series-extension` | tvf | generate_series is a sqlite-mem extension | `FTS-series-01` |
 | `datetime-localtime-utc` | datetime | localtime/utc modifiers do not apply host timezone conversion | `tests/contract/date-time/modifiers.test.ts` |
@@ -92,10 +91,6 @@ prepare/query of SELECT "not_a_column" throws in sqlite-mem.
 ### `lone-surrogate-bind`
 
 sqlite-mem stores the JS string as UTF-16-unpaired text; oracle may replace or error.
-
-### `user-version-snapshot`
-
-PRAGMA user_version after decode().open() is the default unless re-set.
 
 ### `pragma-setter-noop`
 

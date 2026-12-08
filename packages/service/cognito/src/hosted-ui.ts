@@ -122,3 +122,36 @@ export const tokenJson = (body: unknown, status = 200) =>
     },
   })
 export const S256_ONLY = ["S256"]
+
+/** The hosted UI's single sign-on cookie (best guess at the name; not oracle-verified). */
+export const SSO_COOKIE = "cognito"
+/** The SSO session lasts one hour (authorization-endpoint docs, best guess). */
+export const SSO_TTL_MS = 3_600_000
+/** The value of cookie `name` in a `Cookie` request header. */
+export const cookieValue = (header: string | null, name: string): string | undefined => {
+  for (const part of (header ?? "").split(";")) {
+    const split = part.indexOf("=")
+    if (split > 0 && part.slice(0, split).trim() === name) return part.slice(split + 1).trim()
+  }
+  return undefined
+}
+/** A `Set-Cookie` value for the SSO cookie; `value` empty with `maxAge` 0 clears it. */
+export const ssoCookie = (value: string, maxAge: number, path: string, secure: boolean) =>
+  [
+    `${SSO_COOKIE}=${value}`,
+    `Max-Age=${maxAge}`,
+    ...(maxAge === 0 ? ["Expires=Thu, 01 Jan 1970 00:00:00 GMT"] : []),
+    `Path=${path}`,
+    "HttpOnly",
+    "SameSite=Lax",
+    ...(secure ? ["Secure"] : []),
+  ].join("; ")
+/** The same response with one more `Set-Cookie` header. */
+export const withCookie = (response: Response, cookie: string) => {
+  const headers = new Headers(response.headers)
+  headers.append("set-cookie", cookie)
+  return new Response(response.body, { status: response.status, headers })
+}
+/** A 302 to `location`, which a fragment-carrying implicit-grant redirect needs verbatim. */
+export const redirectToUrl = (location: string) =>
+  new Response(null, { status: 302, headers: { location, "cache-control": "no-store" } })

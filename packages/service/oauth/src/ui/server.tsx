@@ -109,11 +109,13 @@ export type LoginPageProps = {
   signup: boolean
   error: string
   nonce: string
+  /** Google: the list is the browser's signed-in accounts, so offer "Use another account". */
+  another?: boolean
 }
 
 /** The account chooser, or (with `signup`) the form that creates a test account. */
 export function loginPage(props: LoginPageProps): string {
-  const { transaction, client, accounts, endpoint, signup, error, nonce } = props
+  const { transaction, client, accounts, endpoint, signup, error, nonce, another } = props
   const cancel = <CancelSignIn endpoint={endpoint} transaction={transaction} />
   if (signup)
     return document(
@@ -204,6 +206,20 @@ export function loginPage(props: LoginPageProps): string {
               No accounts yet. Create your first test identity below.
             </p>
           )}
+          {another ? (
+            <form method="get" action={endpoint}>
+              <Hidden name="transaction" value={transaction} />
+              <Hidden name="screen" value="all" />
+              <Button
+                type="submit"
+                variant="tertiary"
+                fullWidth
+                data-testid="oauth-mock-use-another-account"
+              >
+                Use another account
+              </Button>
+            </form>
+          ) : null}
           <form method="get" action={endpoint}>
             <Hidden name="transaction" value={transaction} />
             <Hidden name="screen" value="signup" />
@@ -447,6 +463,42 @@ export function formPostPage(
           <Script nonce={nonce} source="document.getElementById('callback').submit()" />
         </>
       ),
+    }),
+  )
+}
+
+/**
+ * The Google Identity Services popup's last page: it posts the response to the page that opened
+ * it (`window.opener`) and closes. The values travel in an attribute, never inside the script.
+ */
+export function gsiResultPage(message: Record<string, string>, nonce: string): string {
+  return document(
+    "Continue to your app",
+    nonce,
+    card("oauth-mock-gsi-result", {
+      title: "Back to your app",
+      description: "Your sign-in response was sent to the app. You can close this window.",
+      children: (
+        <>
+          <div id="gsi" hidden data-message={JSON.stringify(message)} />
+          <Script
+            nonce={nonce}
+            source="var m=JSON.parse(document.getElementById('gsi').dataset.message);if(window.opener)window.opener.postMessage(m,'*');window.close()"
+          />
+        </>
+      ),
+    }),
+  )
+}
+
+/** `GET /logout`: the browser's session was cleared. */
+export function signedOutPage(nonce: string): string {
+  return document(
+    "Signed out",
+    nonce,
+    card("oauth-mock-signed-out", {
+      title: "You are signed out",
+      description: "Every account signed in to this browser was removed.",
     }),
   )
 }

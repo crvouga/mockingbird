@@ -12,13 +12,16 @@ import { errorParity, parity, parityTyped, sequenceParity, setupBoth } from "../
 // server lists every contrib control file it ships (~50 more); none of those exists here, which
 // the "unavailable extension" tests pin. Object identifiers are never compared.
 
-const AVAILABLE = "SELECT name, default_version, installed_version, comment FROM pg_available_extensions ORDER BY name";
+// pg_stat_statements is only in the oracle build that preloads it (see pg-stat-statements.test.ts), so
+// the shared oracle lists everything except it and these queries leave it out of both sides.
+const AVAILABLE =
+  "SELECT name, default_version, installed_version, comment FROM pg_available_extensions WHERE name <> 'pg_stat_statements' ORDER BY name";
 const INSTALLED =
   "SELECT e.extname, e.extversion, n.nspname, e.extrelocatable, e.extowner, e.extconfig, e.extcondition " +
   "FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace ORDER BY e.extname";
 const VERSIONS =
   "SELECT name, version, installed, superuser, trusted, relocatable, schema, requires, comment " +
-  "FROM pg_available_extension_versions ORDER BY name, version";
+  "FROM pg_available_extension_versions WHERE name <> 'pg_stat_statements' ORDER BY name, version";
 
 // Behavior 1: the availability query runs and the catalogs reflect installation state.
 parity("pg_available_extensions lists exactly the extensions that can be installed", [], AVAILABLE);

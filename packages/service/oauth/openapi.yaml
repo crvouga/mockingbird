@@ -806,7 +806,7 @@
         "x-mockingbird": {
           "parity": {
             "enabled": false,
-            "reason": "Interactive OAuth transactions are exercised by protocol and independent JOSE tests."
+            "reason": "Interactive OAuth transactions are exercised by protocol and independent JOSE tests. Google's strict prompt validation, multi-account session jar, hd filtering and the GIS postmessage popup are documentation-based (no live oracle); the unverified choices are listed in README, Google profile fidelity."
           }
         },
         "responses": {
@@ -2790,6 +2790,64 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/logout": {
+      "get": {
+        "operationId": "GoogleLogout",
+        "summary": "Logout",
+        "x-mockingbird": {
+          "parity": {
+            "enabled": false,
+            "reason": "Documentation-based only (Google OpenID Connect and Google Identity Services references); there is no live oracle for interactive Google flows. Covered by protocol tests."
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed out. Clears the mb_session cookie and the server-side session.",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "302": {
+            "description": "Signed out; redirects to a continue URL on the origin of a registered redirect URI.",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/gsi/client": {
+      "get": {
+        "operationId": "GoogleGsiClient",
+        "summary": "GsiClient",
+        "x-mockingbird": {
+          "parity": {
+            "enabled": false,
+            "reason": "Documentation-based only (Google OpenID Connect and Google Identity Services references); there is no live oracle for interactive Google flows. Covered by protocol tests."
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "JavaScript implementing google.accounts.oauth2.initCodeClient and initTokenClient for the google profile.",
+            "content": {
+              "text/javascript": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
