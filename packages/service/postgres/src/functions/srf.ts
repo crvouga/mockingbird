@@ -285,7 +285,7 @@ function jsonElementsSrf(asText: boolean, jsonOut: boolean): SrfFn {
     if (v.j !== "arr") {
       throw pgError(
         "invalid_parameter_value",
-        `cannot extract elements from a ${v.j === "obj" ? "object" : "scalar"}`,
+        `cannot extract elements from ${v.j === "obj" ? "an object" : "a scalar"}`,
         "22023",
       );
     }

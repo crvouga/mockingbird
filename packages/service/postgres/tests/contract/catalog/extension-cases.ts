@@ -9,7 +9,8 @@ export const EXTENSION_CASES: CatalogCase[] = [
   {
     id: "CAT-ext-01",
     kind: "parity",
-    sql: "SELECT name, default_version, installed_version, comment FROM pg_available_extensions ORDER BY name",
+    // pg_stat_statements needs a preloading oracle build: tests/contract/extensions/pg-stat-statements.test.ts
+    sql: "SELECT name, default_version, installed_version, comment FROM pg_available_extensions WHERE name <> 'pg_stat_statements' ORDER BY name",
   },
   {
     id: "CAT-ext-02",

@@ -4,6 +4,8 @@ import { Database, Snapshot } from "../../src/index.ts";
 
 // Captured from the previous encoder before bulk numeric writes and UTF-8 reuse.
 // Pin the wire bytes, not just a round trip through two potentially matching bugs.
+// Re-captured for SQLM v6, which adds the user_version header field (#959); the rest of the
+// layout is byte-identical to v5.
 test("optimized snapshot encoding preserves the existing binary format", () => {
   const db = new Database();
   db.exec(
@@ -25,7 +27,7 @@ test("optimized snapshot encoding preserves the existing binary format", () => {
 
   const bytes = db.snapshot().encode();
   expect(createHash("sha256").update(bytes).digest("hex")).toBe(
-    "6f8deef92f12cdf840c42deae48726e22bf0f88d33b658e456116d2d194d717a",
+    "b9a74dd4dc8a7ce440d147d618ddef6bc7896e2d61c86ec375299dd974699aa6",
   );
   const recovered = Snapshot.decode(bytes).open();
   expect(

@@ -23,6 +23,7 @@ import { checkBoolExprType, evalAsPredicate, evalExpr } from "../expressions/eva
 import { createAggregate, isAggregateName, isOrderedSetAggregate, unifyAggType } from "../functions/aggregates.ts";
 import { evalFuzzystrmatchFunction } from "../functions/fuzzystrmatch.ts";
 import { evalPgcryptoFunction } from "../functions/pgcrypto.ts";
+import { evalPgStatStatementsFunction, PG_STAT_STATEMENTS_BODY } from "../functions/pg-stat-statements.ts";
 import { evalPgTrgmFunction } from "../functions/pgtrgm.ts";
 import { evalPgvectorFunction } from "../functions/pgvector.ts";
 import { getSrfFunctions, isSrfName, type SrfColumnDefs } from "../functions/srf.ts";
@@ -713,6 +714,7 @@ function callSqlFunctionScalarBody(env: ExecEnv, fn: FunctionData, args: TypedVa
     if (fn.rawBody === "pg_trgm") return evalPgTrgmFunction(env.ctx, fn, args);
     if (fn.rawBody === "fuzzystrmatch") return evalFuzzystrmatchFunction(env.ctx, fn, args);
     if (fn.rawBody === "vector") return evalPgvectorFunction(env.ctx, fn, args);
+    if (fn.rawBody === PG_STAT_STATEMENTS_BODY) return evalPgStatStatementsFunction(env.ctx, fn, args);
     return evalPgcryptoFunction(env.ctx, fn, args);
   }
   if (fn.language === "js") {
@@ -1282,6 +1284,52 @@ function pushDownConjuncts(env: ExecEnv, sources: Source[], conjs: Expr[], allow
   return sources.map((s, k) => prefilterSource(env, s, perSource[k]!, kind));
 }
 
+/** The range variable names a FROM item introduces (its alias, else its table or function name). */
+function fromItemLabels(item: FromItem, out: Set<string> = new Set()): Set<string> {
+  switch (item.type) {
+    case "from_table":
+      out.add(item.alias ?? item.name[item.name.length - 1]!);
+      break;
+    case "from_subquery":
+      out.add(item.alias ?? "unnamed_subquery");
+      break;
+    case "from_func":
+      out.add(
+        item.alias ?? (item.call.type === "func" ? item.call.name[item.call.name.length - 1]! : "unnamed_function"),
+      );
+      break;
+    case "from_json_table":
+      out.add(item.alias ?? "json_table");
+      break;
+    case "from_join":
+      fromItemLabels(item.left, out);
+      fromItemLabels(item.right, out);
+      if (item.usingAlias) out.add(item.usingAlias);
+      break;
+  }
+  return out;
+}
+
+/**
+ * Before a LATERAL item runs once per row of `left`, drop the rows of `left` that a conjunct reading
+ * only `left` (and outer columns) rejects (#960). PostgreSQL pushes such a qual down to the scan of
+ * the left relation, so it also guards the lateral call: `WHERE jsonb_typeof(r.v) = 'array'` keeps
+ * `jsonb_array_elements(r.v)` from ever seeing an object. Only a pre-filter, like
+ * {@link prefilterSource}: the caller still applies the whole predicate afterwards, so conjuncts
+ * naming the lateral side (or any item still to come, `later`) stay where they were, and a
+ * conjunct that fails on a row leaves `left` as it was. The caller passes only conjuncts that are
+ * safe to apply to `left`: its side of the join is never the null-extended one.
+ */
+function prefilterLateralLeft(env: ExecEnv, left: Source, conjs: Expr[], later: ReadonlySet<string>): Source {
+  if (conjs.length === 0 || left.rel.rows.length === 0) return left;
+  const pushable = conjs.filter((c) => {
+    if (soleSourceOf(env, c, [left]) !== 0) return false;
+    const refs = keyColumnRefs(c) ?? [];
+    return !refs.some((parts) => parts.length >= 2 && later.has(parts[parts.length - 2]!));
+  });
+  return prefilterSource(env, left, pushable, "WHERE");
+}
+
 function joinSource(
   env: ExecEnv,
   join: Extract<FromItem, { type: "from_join" }>,
@@ -1342,7 +1390,15 @@ function joinSource(
     return { rel: combine(r), rangeVars };
   }
 
-  // lateral: evaluate the right side per left row
+  // lateral: evaluate the right side per left row. A WHERE conjunct that reads only the left side
+  // filters it first (its rows are never null-extended); so does an ON one of an inner join.
+  {
+    const later = fromItemLabels(join.right);
+    if (join.on && kind === "inner") left = prefilterLateralLeft(env, left, conjunctions(join.on), later);
+    if (where && (kind === "inner" || kind === "cross" || kind === "left")) {
+      left = prefilterLateralLeft(env, left, conjunctions(where), later);
+    }
+  }
   let outColumns: Relation["columns"] | null = null;
   const rows: Datum[][] = [];
   let rvs: Set<string> | null = null;
@@ -1698,10 +1754,16 @@ export function buildFrom(env: ExecEnv, items: FromItem[], where: Expr | null = 
       acc = pushed?.[index] ?? materializeItem(env, item, env.outer);
       continue;
     }
-    const accRel: Relation = acc.rel;
-    const accVars: Set<string> = acc.rangeVars;
     if (isLateralItem(item)) {
-      // per-row evaluation with the accumulated columns in scope
+      // per-row evaluation with the accumulated columns in scope. A WHERE conjunct that reads only
+      // the items before this one filters them first, so it guards the lateral call (#960).
+      if (where) {
+        const later = new Set<string>();
+        for (const rest of items.slice(index)) fromItemLabels(rest, later);
+        acc = prefilterLateralLeft(env, acc, conjunctions(where), later);
+      }
+      const accRel: Relation = acc.rel;
+      const accVars: Set<string> = acc.rangeVars;
       let cols: Relation["columns"] | null = null;
       const rows: Datum[][] = [];
       let vars: Set<string> = accVars;
@@ -1730,6 +1792,8 @@ export function buildFrom(env: ExecEnv, items: FromItem[], where: Expr | null = 
       }
       acc = { rel: { columns: cols, rows }, rangeVars: vars };
     } else {
+      const accRel: Relation = acc.rel;
+      const accVars: Set<string> = acc.rangeVars;
       const src = pushed?.[index] ?? materializeItem(env, item, env.outer);
       const rangeVars = new Set([...accVars, ...src.rangeVars]);
       const eq = where ? extractOnEquijoinKeys(where, accRel, src.rel) : null;

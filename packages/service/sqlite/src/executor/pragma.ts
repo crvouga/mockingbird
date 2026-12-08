@@ -26,7 +26,8 @@ export function executePragma(name: string, expr: Expr | null, env: ExecutionEnv
   if ((key === "user_version" || key === "schema_version") && expr !== null) {
     const value = evalPragmaSetValue(expr, env);
     const num = coercePragmaInt(value);
-    if (key === "user_version") env.state.userVersion = num;
+    // The header field is a signed 32-bit integer; SQLite reads out-of-range text/integers as 0.
+    if (key === "user_version") env.state.userVersion = num >= -2147483648 && num <= 2147483647 ? num : 0;
     else env.state.schemaVersion = num;
     return emptyResult(0, env.state.lastInsertRowid);
   }

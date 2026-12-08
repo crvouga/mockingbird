@@ -2,8 +2,8 @@
 
 Generated from `openapi.yaml`; do not edit by hand.
 
-- operations in spec: **32**
-- supported by the emulator: **32**
+- operations in spec: **34**
+- supported by the emulator: **34**
 - parity enabled: **4**
 
 | operationId | route | emulator | parity | notes |
@@ -17,7 +17,7 @@ Generated from `openapi.yaml`; do not edit by hand.
 | `UserInfo` | `GET /userinfo` | ✅ supported | ❌ disabled | Interactive OAuth transactions are exercised by protocol and independent JOSE tests. |
 | `UserInfoPost` | `POST /userinfo` | ✅ supported | ❌ disabled | Interactive OAuth transactions are exercised by protocol and independent JOSE tests. |
 | `Revoke` | `POST /revoke` | ✅ supported | ❌ disabled | Interactive OAuth transactions are exercised by protocol and independent JOSE tests. |
-| `GoogleAuthorize` | `GET /o/oauth2/v2/auth` | ✅ supported | ❌ disabled | Interactive OAuth transactions are exercised by protocol and independent JOSE tests. |
+| `GoogleAuthorize` | `GET /o/oauth2/v2/auth` | ✅ supported | ❌ disabled | Interactive OAuth transactions are exercised by protocol and independent JOSE tests. Google's strict prompt validation, multi-account session jar, hd filtering and the GIS postmessage popup are documentation-based (no live oracle); the unverified choices are listed in README, Google profile fidelity. |
 | `GoogleLegacyAuthorize` | `GET /o/oauth2/auth` | ✅ supported | ❌ disabled | Interactive OAuth transactions are exercised by protocol and independent JOSE tests. |
 | `AppleAuthorize` | `GET /auth/authorize` | ✅ supported | ❌ disabled | Interactive OAuth transactions are exercised by protocol and independent JOSE tests. |
 | `AppleToken` | `POST /auth/token` | ✅ supported | ❌ disabled | Interactive OAuth transactions are exercised by protocol and independent JOSE tests. |
@@ -39,4 +39,6 @@ Generated from `openapi.yaml`; do not edit by hand.
 | `GitHubUserPost` | `POST /user` | ✅ supported | ❌ disabled | Interactive OAuth transactions are exercised by protocol and independent JOSE tests. |
 | `GitHubEmails` | `GET /user/emails` | ✅ supported | ❌ disabled | Interactive OAuth transactions are exercised by protocol and independent JOSE tests. |
 | `GitHubEmailsPost` | `POST /user/emails` | ✅ supported | ❌ disabled | Interactive OAuth transactions are exercised by protocol and independent JOSE tests. |
+| `GoogleLogout` | `GET /logout` | ✅ supported | ❌ disabled | Documentation-based only (Google OpenID Connect and Google Identity Services references); there is no live oracle for interactive Google flows. Covered by protocol tests. |
+| `GoogleGsiClient` | `GET /gsi/client` | ✅ supported | ❌ disabled | Documentation-based only (Google OpenID Connect and Google Identity Services references); there is no live oracle for interactive Google flows. Covered by protocol tests. |
 | `Welcome` | `GET /` | ✅ supported | ❌ disabled | Interactive OAuth transactions are exercised by protocol and independent JOSE tests. |

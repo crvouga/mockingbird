@@ -44,7 +44,7 @@ Do **not** reopen these as gaps. Differential evidence exists:
 | Trigger-visible `last_insert_rowid` | [`tests/contract/triggers/rowid.test.ts`](../tests/contract/triggers/rowid.test.ts) |
 | `PRAGMA case_sensitive_like` | [`tests/contract/expressions/like-glob-gaps.test.ts`](../tests/contract/expressions/like-glob-gaps.test.ts) |
 | INDEXED BY missing-index pin | [`tests/contract/indexes/indexed-by.test.ts`](../tests/contract/indexes/indexed-by.test.ts) |
-| Snapshot omissions (triggers / ATTACH / FTS / user_version) | `SNP-omit-01`…`04` in [`tests/contract/catalog/snp.test.ts`](../tests/contract/catalog/snp.test.ts) |
+| Snapshot omissions (triggers / ATTACH / FTS) | `SNP-omit-01`…`03` in [`tests/contract/catalog/snp.test.ts`](../tests/contract/catalog/snp.test.ts) |
 | Simple-select partial-index WHERE (residual conjuncts) | [`tests/contract/select/partial-index-where.test.ts`](../tests/contract/select/partial-index-where.test.ts), [`tests/fuzz/simple-select-where.test.ts`](../tests/fuzz/simple-select-where.test.ts) |
 | Integer `+`/`-`/`*` i64 overflow → REAL | [`tests/contract/expressions/integer-overflow.test.ts`](../tests/contract/expressions/integer-overflow.test.ts), fuzz `expressions.test.ts` |
 | `randomblob` / `zeroblob` SQLITE_TOOBIG | [`tests/contract/limits/toobig.test.ts`](../tests/contract/limits/toobig.test.ts) |
@@ -231,7 +231,7 @@ Columns: Area | SQLite 3.51 behavior | Current coverage | Severity | What proof 
 | Area | SQLite 3.51 behavior | Current coverage | Severity | What proof is missing | Suggested test type |
 | --- | --- | --- | --- | --- | --- |
 | Logical round-trip tables/views/indexes/counters/PRNG/clock | Custom SQLM (not `.sqlite`) | Proven — `snapshots/`, `catalog/snp.test.ts`, integration snapshot-sync | intentional | — | — |
-| Omissions: triggers, ATTACH, vtabs, user_version | Not encoded | Proven pins — `SNP-omit-*` | intentional | `case_sensitive_like` omission pin | intentional pin |
+| Omissions: triggers, ATTACH, vtabs | Not encoded | Proven pins — `SNP-omit-*` | intentional | `case_sensitive_like` omission pin | intentional pin |
 | restore during txn | Rejected | Proven — `SNP-txn-01` | low | — | — |
 | Format version / corrupt magic | Errors | Proven — `SNP-hdr-*` | low | — | — |
 
@@ -297,12 +297,11 @@ Machine-readable source: [`compat/divergences.json`](../compat/divergences.json)
 | `fts-shadow-counters` | pinned | `FTS-chg-01`, `fts/changes.test.ts` |
 | `compile-options-function-list` | pinned | `PRG-comp-01`, `PRG-fn-01`, inventory-sets |
 | `js-api-surface` | pinned | `API-ret-03`, readme-pitfalls |
-| `snapshot-exclusions` | pinned | `SNP-omit-01`…`04`, TRG/ATT/FTS snap catalog |
+| `snapshot-exclusions` | pinned | `SNP-omit-01`…`03`, TRG/ATT/FTS snap catalog |
 | `json-api-unwrap` | pinned | `JSN-sub-03` |
 | `nan-infinity-bind` | pinned | `TYP-nan-04`, `TYP-nan-05` |
 | `double-quote-string-fallback` | pinned | `TOK-07` |
 | `lone-surrogate-bind` | pinned | `UNI-surr-01` |
-| `user-version-snapshot` | pinned | `SNP-omit-04`, `PRG-beh-05` (smoke — strengthen) |
 
 **Candidate intentional pins to add (after tests):** `generate_series` extension; UUID seeded vs oracle entropy; `case_sensitive_like` not in SQLM; REGEXP without `regexp()` builtin (already error-parity).
 

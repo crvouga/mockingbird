@@ -1,6 +1,7 @@
 import type { CreateExtensionStmt, DropStmt } from "../ast/nodes.ts";
 import { pgError, unsupported } from "../errors/error.ts";
 import { installFuzzystrmatch, uninstallFuzzystrmatch } from "../functions/fuzzystrmatch.ts";
+import { installPgStatStatements, uninstallPgStatStatements } from "../functions/pg-stat-statements.ts";
 import { installPgcrypto, uninstallPgcrypto } from "../functions/pgcrypto.ts";
 import { installPgTrgm, uninstallPgTrgm } from "../functions/pgtrgm.ts";
 import { installUuidOssp, uninstallUuidOssp } from "../functions/uuid-ossp.ts";
@@ -28,6 +29,9 @@ function installMembers(state: DatabaseState, spec: ExtensionSpec, schemaName: s
     case "vector":
       installPgvector(state, schemaName);
       return;
+    case "pg_stat_statements":
+      installPgStatStatements(state, schemaName);
+      return;
     default:
       throw unsupported(`CREATE EXTENSION ${spec.name}`);
   }
@@ -39,6 +43,7 @@ function uninstallMembers(state: DatabaseState, spec: ExtensionSpec): void {
   else if (spec.name === "uuid-ossp") uninstallUuidOssp(state);
   else if (spec.name === "fuzzystrmatch") uninstallFuzzystrmatch(state);
   else if (spec.name === "vector") uninstallPgvector(state);
+  else if (spec.name === "pg_stat_statements") uninstallPgStatStatements(state);
 }
 
 export function executeCreateExtension(env: ExecEnv, stmt: CreateExtensionStmt): ExecResult {

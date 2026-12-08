@@ -114,6 +114,20 @@ export type Authorization = {
   emailChoice?: "hide" | "share"
   authTime: number
   accountId?: string
+  /** Google `hd` request restriction: a hosted domain, or `*` for any hosted-domain account. */
+  hd?: string
+  /** Google: the signed-in accounts the chooser offered first (the session's jar), in order. */
+  jar?: string[]
+}
+/** A browser session: the jar of signed-in accounts, the active one last selected. */
+export type Session = {
+  accountId: string
+  expires: number
+  authTime: number
+  /** Signed-in accounts in sign-in order. Absent on sessions created before the jar existed. */
+  accounts?: string[]
+  /** When each jar account last signed in, for `max_age` and `auth_time`. */
+  times?: Record<string, number>
 }
 export type Grant = Authorization & {
   accountId: string

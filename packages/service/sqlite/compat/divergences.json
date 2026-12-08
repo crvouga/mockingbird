@@ -81,9 +81,9 @@
     {
       "id": "snapshot-exclusions",
       "scope": "snapshot",
-      "predicate": "triggers, ATTACH, virtual tables, and user_version are not in SQLM",
+      "predicate": "triggers, ATTACH, and virtual tables are not in SQLM",
       "specifiedBehavior": "decode().open() outcome is pinned per omitted feature.",
-      "pinnedBy": ["SNP-omit-01", "SNP-omit-02", "SNP-omit-03", "SNP-omit-04", "TRG-snap-01", "ATT-snap-01", "FTS-snap-01"]
+      "pinnedBy": ["SNP-omit-01", "SNP-omit-02", "SNP-omit-03", "TRG-snap-01", "ATT-snap-01", "FTS-snap-01"]
     },
     {
       "id": "json-api-unwrap",
@@ -112,13 +112,6 @@
       "predicate": "JS lone surrogates in string binds are engine-defined",
       "specifiedBehavior": "sqlite-mem stores the JS string as UTF-16-unpaired text; oracle may replace or error.",
       "pinnedBy": ["UNI-surr-01"]
-    },
-    {
-      "id": "user-version-snapshot",
-      "scope": "pragma",
-      "predicate": "user_version is not encoded in SQLM",
-      "specifiedBehavior": "PRAGMA user_version after decode().open() is the default unless re-set.",
-      "pinnedBy": ["PRG-beh-05", "SNP-omit-04"]
     },
     {
       "id": "pragma-setter-noop",

@@ -1,6 +1,7 @@
 import type { Statement as AstStatement } from "../ast/nodes.ts";
 import { pgError } from "../errors/error.ts";
 import { executeStatement } from "../executor/execute.ts";
+import { statementClockStart, trackStatement } from "../functions/pg-stat-statements.ts";
 import { notifyStatement } from "../runtime/statement-observer.ts";
 import { withStatementTimeout } from "../runtime/statement-timeout.ts";
 import { splitStatements } from "../sql/split.ts";
@@ -160,10 +161,12 @@ export class Statement {
     // statement observers (#898): nothing is timed unless one is registered
     const observers = this.database.statementObservations;
     const texts = observers.length > 0 ? this.statementTexts() : null;
+    let allTexts: string[] | null = texts;
     try {
       for (let index = 0; index < this.statements.length; index++) {
         const stmt = this.statements[index]!;
         const started = texts ? performance.now() : 0;
+        const statsStart = statementClockStart(state);
         const inBlock = this.database.transactions.inTransaction;
         const refused = inBlock ? refusedInTransactionBlock(stmt) : null;
         if (refused) throw pgError("misuse", `${refused} cannot run inside a transaction block`, "25001");
@@ -191,6 +194,8 @@ export class Statement {
         implicitStart = blockStatement ? undefined : (implicitStart ?? env.ctx.txNow);
         // an autocommit statement commits as it ends
         if (!this.database.transactions.inTransaction) runOnCommitActions(this.database.engineState);
+        // pg_stat_statements: counted once the statement and its autocommit are done
+        trackStatement(state, statsStart, () => (allTexts ??= this.statementTexts())[index]!, stmt, last.rowCount);
         if (texts) {
           const sql = texts[index]!;
           const durationMs = performance.now() - started;

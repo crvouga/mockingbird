@@ -1,8 +1,17 @@
-import type { CognitoAppClient, CognitoSeedUser, CognitoUser } from "./state.js"
+import type {
+  CognitoAppClient,
+  CognitoSeedUser,
+  CognitoUpstreamProvider,
+  CognitoUser,
+} from "./state.js"
 
 export type CognitoFixtures = {
   users: readonly CognitoSeedUser[]
   appClients?: readonly CognitoAppClient[]
+  /** 1 is the Classic hosted UI (the default), 2 is managed login. */
+  managedLoginVersion?: 1 | 2
+  /** Upstream OAuth providers keyed by `identity_provider` name; see the README. */
+  upstreamProviders?: Record<string, CognitoUpstreamProvider>
 }
 const identityFields = new Set([
   "userId",
@@ -43,7 +52,12 @@ const string = (value: unknown, path: string) => {
 export function validateCognitoFixtures(value: unknown): CognitoFixtures {
   if (!record(value)) fail("fixtures", "expected an object")
   for (const key of Object.keys(value))
-    if (key !== "users" && key !== "appClients") fail(`fixtures.${key}`, "unknown field")
+    if (!["users", "appClients", "managedLoginVersion", "upstreamProviders"].includes(key))
+      fail(`fixtures.${key}`, "unknown field")
+  if (value.managedLoginVersion !== undefined)
+    validateManagedLoginVersion(value.managedLoginVersion, "fixtures.managedLoginVersion")
+  if (value.upstreamProviders !== undefined)
+    validateUpstreamProviders(value.upstreamProviders, "fixtures.upstreamProviders")
   if (value.appClients !== undefined) {
     if (!Array.isArray(value.appClients)) fail("fixtures.appClients", "expected an array")
     const ids = new Set<string>()
@@ -144,7 +158,24 @@ const appClientFields = new Set([
   "identityProviders",
   "scopes",
   "preventUserExistenceErrors",
+  "logoutUrls",
+  "allowedOAuthFlows",
 ])
+const OAUTH_FLOWS = ["code", "implicit"]
+const absoluteUrl = (value: unknown, path: string, protocols?: readonly string[]) => {
+  string(value, path)
+  let parsed: URL | undefined
+  try {
+    parsed = new URL(value as string)
+  } catch {}
+  if (!parsed || parsed.hash || (protocols && !protocols.includes(parsed.protocol)))
+    fail(
+      path,
+      protocols
+        ? "expected an absolute http(s) URL without a fragment"
+        : "expected an absolute URL without a fragment",
+    )
+}
 /** A hosted-UI app client; callback URLs must be absolute and fragment-free, as in Cognito. */
 export function validateAppClient(value: unknown, path: string): CognitoAppClient {
   if (!record(value)) fail(path, "expected an app client object")
@@ -161,6 +192,21 @@ export function validateAppClient(value: unknown, path: string): CognitoAppClien
     } catch {}
     if (!parsed || parsed.hash)
       fail(`${path}.callbackUrls[${i}]`, "expected an absolute URL without a fragment")
+  }
+  if (value.logoutUrls !== undefined) {
+    if (!Array.isArray(value.logoutUrls)) fail(`${path}.logoutUrls`, "expected an array")
+    for (const [i, url] of (value.logoutUrls as unknown[]).entries())
+      absoluteUrl(url, `${path}.logoutUrls[${i}]`)
+  }
+  if (value.allowedOAuthFlows !== undefined) {
+    if (!Array.isArray(value.allowedOAuthFlows))
+      fail(`${path}.allowedOAuthFlows`, "expected an array")
+    for (const [i, flow] of (value.allowedOAuthFlows as unknown[]).entries())
+      if (!OAUTH_FLOWS.includes(flow as string))
+        fail(
+          `${path}.allowedOAuthFlows[${i}]`,
+          'expected "code" or "implicit" (client_credentials is not modelled)',
+        )
   }
   for (const key of ["identityProviders", "scopes"]) {
     if (value[key] === undefined) continue
@@ -203,3 +249,47 @@ export const redactedUser = (user: CognitoUser) => ({
     ),
   ),
 })
+
+/** Managed login version of the hosted UI: 1 is Classic, 2 is managed login. */
+export function validateManagedLoginVersion(value: unknown, path: string): 1 | 2 {
+  if (value !== 1 && value !== 2) fail(path, "expected 1 (Classic hosted UI) or 2 (managed login)")
+  return value
+}
+
+const upstreamFields = new Set([
+  "authorizeUrl",
+  "tokenUrl",
+  "userinfoUrl",
+  "clientId",
+  "clientSecret",
+  "scopes",
+])
+/** Upstream OAuth providers by `identity_provider` name; every URL is an absolute http(s) URL. */
+export function validateUpstreamProviders(
+  value: unknown,
+  path: string,
+): Record<string, CognitoUpstreamProvider> {
+  if (!record(value)) fail(path, "expected an object keyed by provider name")
+  for (const [name, provider] of Object.entries(value)) {
+    const at = `${path}.${name}`
+    if (!name || name === "COGNITO") fail(at, "expected a provider name other than COGNITO")
+    if (!record(provider)) fail(at, "expected a provider object")
+    for (const key of Object.keys(provider))
+      if (!upstreamFields.has(key)) fail(`${at}.${key}`, "unknown field")
+    for (const key of ["authorizeUrl", "tokenUrl"])
+      absoluteUrl(provider[key], `${at}.${key}`, ["http:", "https:"])
+    if (provider.userinfoUrl !== undefined)
+      absoluteUrl(provider.userinfoUrl, `${at}.userinfoUrl`, ["http:", "https:"])
+    for (const key of ["clientId", "clientSecret"]) string(provider[key], `${at}.${key}`)
+    if (provider.scopes !== undefined) string(provider.scopes, `${at}.scopes`)
+  }
+  return structuredClone(value) as Record<string, CognitoUpstreamProvider>
+}
+/** Provider admin responses never include the secret. */
+export const redactedUpstreamProviders = (providers: Record<string, CognitoUpstreamProvider>) =>
+  Object.fromEntries(
+    Object.entries(providers).map(([name, { clientSecret, ...provider }]) => [
+      name,
+      { ...provider, hasSecret: clientSecret.length > 0 },
+    ]),
+  )

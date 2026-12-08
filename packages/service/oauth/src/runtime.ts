@@ -142,6 +142,21 @@ export function createRuntime(options: OAuthRuntimeOptions = {}): OAuthRuntime {
           runtime.instance(namespace).rotateSigningKey(input?.retainPrevious !== false),
         )
       },
+      "POST /sessions": ({ namespace, body, request }) => {
+        const api = runtime.instance(namespace)
+        try {
+          const { setCookie, ...session } = api.seedSession(
+            body as { accounts: string[]; active?: string },
+            api.issuer(request),
+          )
+          return Response.json(session, {
+            status: 201,
+            headers: { [api.cookieResponseHeader]: setCookie },
+          })
+        } catch (error) {
+          return Response.json({ error: String(error) }, { status: 400 })
+        }
+      },
       "GET /accounts": ({ namespace }) =>
         Response.json({
           accounts: runtime

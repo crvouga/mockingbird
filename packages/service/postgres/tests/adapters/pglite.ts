@@ -1,5 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { fuzzystrmatch } from "@electric-sql/pglite/contrib/fuzzystrmatch";
+import { pg_stat_statements } from "@electric-sql/pglite/contrib/pg_stat_statements";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { uuid_ossp } from "@electric-sql/pglite/contrib/uuid_ossp";
 import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
@@ -18,7 +19,16 @@ import type { CellValue, ContractDb, ContractStatement, QueryResult, SqlValue } 
  * `PgliteAdapter` resets it to a pristine state on construction.
  */
 
-let shared: Promise<{ db: PGlite; parsers: Record<number, (x: string) => string> }> | null = null;
+/**
+ * The oracle comes in two builds. `default` is shared by the whole suite. `stat-statements` is the
+ * same server started with `pg_stat_statements` in shared_preload_libraries, which PGlite applies
+ * by skipping postgresql.conf (its text search default becomes `simple`, `pg_settings` gains the
+ * extension's settings), so only the files that test the extension use it.
+ */
+export type OracleVariant = "default" | "stat-statements";
+
+type SharedOracle = { db: PGlite; parsers: Record<number, (x: string) => string> };
+const shared: Record<OracleVariant, Promise<SharedOracle> | null> = { default: null, "stat-statements": null };
 
 /**
  * PGlite leaks WASM stack for every statement that raises an error: after roughly 1850 of them in one
@@ -26,19 +36,24 @@ let shared: Promise<{ db: PGlite; parsers: Record<number, (x: string) => string>
  * suite raises thousands, so the shared instance is replaced well before that.
  */
 const ERRORS_PER_INSTANCE = 800;
-let errorsRaised = 0;
+const errorsRaised: Record<OracleVariant, number> = { default: 0, "stat-statements": 0 };
 
-async function getShared(): Promise<{ db: PGlite; parsers: Record<number, (x: string) => string> }> {
-  if (shared && errorsRaised >= ERRORS_PER_INSTANCE) {
-    const retired = shared;
-    shared = null;
-    errorsRaised = 0;
-    void retired.then(({ db }) => db.close()).catch(() => {});
+async function getShared(variant: OracleVariant, raised: () => number): Promise<SharedOracle> {
+  const current = shared[variant];
+  if (current && raised() >= ERRORS_PER_INSTANCE) {
+    shared[variant] = null;
+    errorsRaised[variant] = 0;
+    void current.then(({ db }) => db.close()).catch(() => {});
   }
-  if (!shared) {
-    shared = (async () => {
+  if (!shared[variant]) {
+    shared[variant] = (async () => {
       // These extensions are available but not installed; tests that need one run CREATE EXTENSION.
-      const db = new PGlite({ extensions: { fuzzystrmatch, pgcrypto, pg_trgm, uuid_ossp, vector } });
+      const db = new PGlite({
+        extensions:
+          variant === "stat-statements"
+            ? { pg_stat_statements }
+            : { fuzzystrmatch, pgcrypto, pg_trgm, uuid_ossp, vector },
+      });
       await db.waitReady;
       // PGlite's WASM boot leaks process.exitCode = 99 (electric-sql/pglite#975);
       // clear it so a green `bun test` run exits 0. Bun ignores `= undefined`.
@@ -49,7 +64,7 @@ async function getShared(): Promise<{ db: PGlite; parsers: Record<number, (x: st
       return { db, parsers };
     })();
   }
-  return shared;
+  return shared[variant]!;
 }
 
 /** Drop all user objects and reset session state. */
@@ -114,12 +129,12 @@ interface PgliteError {
 }
 
 export class PgliteAdapter implements ContractDb {
-  private ready: Promise<{ db: PGlite; parsers: Record<number, (x: string) => string> }>;
+  private ready: Promise<SharedOracle>;
   private inTxn = false;
   private closed = false;
 
-  constructor() {
-    this.ready = getShared().then(async (s) => {
+  constructor(private readonly variant: OracleVariant = "default") {
+    this.ready = getShared(variant, () => errorsRaised[variant]).then(async (s) => {
       await resetOracle(s.db);
       return s;
     });
@@ -193,7 +208,7 @@ export class PgliteAdapter implements ContractDb {
       const values = (res.rows as unknown as unknown[][]).map((row) => row.map(toCell));
       return okResult(columns, values, res.affectedRows ?? 0, res.command, this.inTxn);
     } catch (error) {
-      errorsRaised++;
+      errorsRaised[this.variant]++;
       const e = error as PgliteError;
       const message = normalizeErrorMessage(e.message ?? String(error));
       const sqlstate = typeof e.code === "string" && e.code.length === 5 ? e.code : undefined;

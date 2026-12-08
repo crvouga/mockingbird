@@ -43,6 +43,7 @@ export const serveTarget: ServeTarget = {
   banner: () => [
     "AWS SDK endpoint: set COGNITO_ENDPOINT to this URL",
     "admin: POST /__admin/users; GET /__admin/codes?username=…; GET /__admin/outbox lists delivered codes",
-    "hosted UI: GET /oauth2/authorize, POST /oauth2/token; POST /__admin/app-clients registers callback URLs",
+    "hosted UI: GET /oauth2/authorize, /logout, POST /oauth2/token; POST /__admin/app-clients registers callback and sign-out URLs",
+    "managed login / upstream IdPs: POST /__admin/hosted-ui/settings, or fixtures.managedLoginVersion and fixtures.upstreamProviders",
   ],
 }
