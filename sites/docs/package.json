@@ -1,6 +1,5 @@
 {
   "dependencies": {
-    "@astrojs/node": "^11.1.6",
     "@astrojs/react": "7.1.9",
     "@crvouga/mockingbird-service-apple": "workspace:*",
     "@crvouga/mockingbird-service-aws": "workspace:*",
@@ -16,7 +15,6 @@
     "@crvouga/mockingbird-service-suunto": "workspace:*",
     "@crvouga/mockingbird-service-vercel": "workspace:*",
     "@crvouga/mockingbird-ui": "workspace:*",
-    "@crvouga/mockingbird-webhook-collector": "workspace:*",
     "@gravity-ui/icons": "2.23.1",
     "@heroui/react": "3.2.7",
     "@heroui/styles": "3.2.7",
@@ -155,13 +153,15 @@
     "@types/node": "22.20.1",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "wrangler": "4.151.3"
   },
   "name": "@crvouga/mockingbird-docs",
   "private": true,
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
+    "deploy": "wrangler deploy",
     "preview": "astro preview",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "biome check .",

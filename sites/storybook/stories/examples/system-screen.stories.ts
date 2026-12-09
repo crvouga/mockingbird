@@ -164,7 +164,7 @@ const screen =
       })),
       {
         ...(services ? { services: fakeServices(services) } : {}),
-        ...(extra.docs ? { docsUrl: "https://mockingbird.chrisvouga.dev/docs/dev-resources" } : {}),
+        ...(extra.docs ? { docsUrl: "https://mockingbird.codes/docs/dev-resources" } : {}),
       },
     )
     stop = () => harness.destroy()

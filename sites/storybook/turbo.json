@@ -3,11 +3,7 @@
   "extends": ["//"],
   "tasks": {
     "build": {
-      "dependsOn": [
-        "^build",
-        "@crvouga/mockingbird-fleet-cloud#storybook:build",
-        "@crvouga/mockingbird-notifications#storybook:build"
-      ],
+      "dependsOn": ["^build", "@crvouga/mockingbird-notifications#storybook:build"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/**/src/**",

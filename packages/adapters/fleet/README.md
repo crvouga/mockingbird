@@ -44,7 +44,7 @@ A service is named by its package suffix (`stripe` loads `@crvouga/mockingbird-s
 Install only the emulator packages your application uses; none is required, Stripe included.
 The private `@crvouga/mockingbird-adapter-node` implementation is bundled, never installed separately.
 Existing `@crvouga/mockingbird-service-stripe/fleet` imports remain supported with the same API.
-The [Fleets guide](https://mockingbird.chrisvouga.dev/docs/fleets) covers the configuration, the
+The [Fleets guide](https://mockingbird.codes/docs/fleets) covers the configuration, the
 controller's routes and archives.
 
 ## Usage
@@ -142,7 +142,7 @@ Replay with the same seed, safety flags and environment run settings.
 ## One file: `mockingbird.yaml`
 
 `serve --config` takes a fleet configuration in JSON or YAML, or a `mockingbird.yaml`
-declaration: the file Fleet Cloud applies. The same file then runs the fleet on your machine.
+declaration.
 
 ```yaml
 version: 1
@@ -158,13 +158,10 @@ projects:
 
 ```sh
 npx mockingbird-fleet serve --config mockingbird.yaml          # add --fleet <slug> when it declares several
-MOCKINGBIRD_FLEET_URL=https://… MOCKINGBIRD_FLEET_TOKEN=… npx mockingbird-fleet plan
-npx mockingbird-fleet apply            # --prune also deletes what the file no longer declares
 ```
 
-Keys only Fleet Cloud reads (`durability`, `flushIntervalMs`, `webhookOrigins`, `local`, and a
-fleet's `access` and `requestsPerMinute`) are dropped before a local fleet starts. `plan` and
-`apply` take `--file` (default `mockingbird.yaml`), `--url`, `--token-env` and `--json`.
+Cloud-only keys (`durability`, `flushIntervalMs`, `webhookOrigins`, `local`, and a fleet's
+`access` and `requestsPerMinute`) are ignored when starting a local fleet.
 
 ## API
 
@@ -343,12 +340,3 @@ and must pass that to `createRuntime`. No real vendor fetch or production base U
 `GET|PUT /__admin/fleet/services/:name/upstream` changes the selected namespace without replacing
 emulator business state. This control is administrator-only in the Node fleet. The browser host
 assumes its controller is already inside the application's trusted local boundary.
-
-## Expose a local HTTP stack
-
-`mockingbird-fleet expose --config mockingbird.expose.yaml` provisions hosted emulators and
-connects declared localhost ports to public HTTPS URLs with one config. Hosted emulator state
-lives in Cloudflare Durable Objects; local apps remain on your machine. See the
-[Cloudflare hosting guide](../cloudflare/README.md) for the config, deployment status and limits.
-WebSocket upgrades, streaming and raw database protocols are not supported by this initial
-HTTP transport.

@@ -32,7 +32,7 @@ export type SiteShellProps = {
 
 /**
  * Every docs page: the shared AppShell (brand, sections, search, theme) over the page, and the
- * site map below it. The same top bar as the admin, Fleet Cloud and every other surface.
+ * site map below it. The same top bar as the admin and every other surface.
  */
 export function SiteShell({ path, repo, notice, actions, children }: SiteShellProps) {
   const current = currentNav(path)

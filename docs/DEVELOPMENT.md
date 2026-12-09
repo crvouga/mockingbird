@@ -23,7 +23,7 @@ That is the whole onboarding: no secrets, no accounts, nothing self-hosted. `bun
 
 | Layer | Packages | Published |
 | --- | --- | --- |
-| Services | `service-stripe`, `service-junction`, `service-genebygene`, `service-medplum`, `service-postgres`, `service-sqlite`, and every vendor emulator in the [catalog](https://mockingbird.chrisvouga.dev/services) | yes |
+| Services | `service-stripe`, `service-junction`, `service-genebygene`, `service-medplum`, `service-postgres`, `service-sqlite`, and every vendor emulator in the [catalog](https://mockingbird.codes/services) | yes |
 | Runtime | `runtime`: the helpers below marked "runtime", built once and shared by every service | yes |
 | Core | `core` (`FetchAPI`), `service` (Hono dispatch keyed by `operationId`) | runtime |
 | Storage | `sqlite` (`SqliteClient` port, migrate runner, default `@crvouga/mockingbird-service-sqlite`) | runtime |
@@ -37,9 +37,9 @@ That is the whole onboarding: no secrets, no accounts, nothing self-hosted. `bun
 Every piece of UI is a story in one catalog, [`sites/storybook`](../sites/storybook/README.md):
 each emulator's hosted pages (Checkout, sign-in, consent, inboxes, inspectors) drawn by the real
 emulator running in the browser, the Stripe.js Elements, the admin UIs, the example apps, the docs
-site's pages and the reports. The Fleet Cloud dashboard and the notifications harness keep their
-own Storybooks, which the catalog composes. Change UI there: open the story, edit the source, and
-the story re-renders (packages are read from `src/`).
+site's pages and the reports. The notifications harness keeps its own Storybook, which the
+catalog composes. Change UI there: open the story, edit the source, and the story re-renders
+(packages are read from `src/`).
 
 ```sh
 bun run storybook                            # http://localhost:6008 (or a free port, printed), everything composed
@@ -49,7 +49,7 @@ bun run check:storybook                      # every UI source file is in some s
 
 A new page, screen or state gets a story in the same change; `bun run check:storybook` (part of
 `bun run check`) fails on a UI file no story catalogues. The catalog is published with the docs
-site at [`/storybook/`](https://mockingbird.chrisvouga.dev/storybook/).
+site at [`/storybook/`](https://mockingbird.codes/storybook/).
 
 To see a change in the whole running system instead of one story, run the lab's preview:
 
@@ -259,12 +259,12 @@ ordering example's browser dependencies are optimized before its first launch. T
 boundary, keep the dev server running, run `bun run docs:build`, then reload
 `/examples/medical-testing` and open the Example, Notifications and Emulators tabs.
 
-The docs site (`sites/docs`) is hosted by `crvouga/personal` as the service
-`mockingbird-docs` ([cloud infrastructure guide §4](https://www.chrisvouga.dev/llms-cloud.txt)).
-[`sites/docs/Dockerfile`](../sites/docs/Dockerfile) builds the static Astro site and serves it
-with nginx on port 80. Its build context is the repo root, because the site renders every service
-package. On every push to `main`, [`.github/workflows/publish.yml`](../.github/workflows/publish.yml)
-calls `crvouga/personal`'s reusable publish workflow. That workflow pushes `ghcr.io/crvouga/chrisvouga-mockingbird-docs:<sha>`,
-and then `crvouga/personal` deploys that exact image and health-checks it. Railway never builds this repo.
+The docs site (`sites/docs`) is a pure static Astro site deployed directly to Cloudflare Workers
+Static Assets ([`sites/docs/wrangler.jsonc`](../sites/docs/wrangler.jsonc)) at
+`https://mockingbird.codes`. It ships static files only — no Worker compute script, no Durable
+Object, and no database. On every push to `main`,
+[`.github/workflows/publish.yml`](../.github/workflows/publish.yml) builds the site (`bun run docs:build`,
+including `/storybook/`) and deploys `sites/docs/dist` with Wrangler using the repository's
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets.
 
-To check the image locally, run `docker build -f sites/docs/Dockerfile -t mockingbird-docs . && docker run --rm -p 8080:80 mockingbird-docs`.
+To build and preview locally, run `bun run docs:build && bun run --cwd sites/docs preview`.

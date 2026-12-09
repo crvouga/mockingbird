@@ -25,5 +25,4 @@
 @source "../../service/sqlite/benchmarks/**/*.tsx";
 @source "../../service/postgres/src/**/*.tsx";
 @source "../../service/postgres/benchmarks/**/*.tsx";
-@source "../../../sites/fleet/src/**/*.tsx";
 @source "../../../sites/storybook/stories/**/*.tsx";

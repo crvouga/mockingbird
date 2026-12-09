@@ -1,7 +1,7 @@
 /**
- * The published catalog: this Storybook in `storybook-static/`, with the Fleet Cloud and
- * notifications Storybooks (built by their own `storybook:build`, which turbo runs first) copied
- * into `fleet/` and `notifications/`, where `.storybook/main.ts` points its refs.
+ * The published catalog: this Storybook in `storybook-static/`, with the notifications Storybook
+ * (built by its own `storybook:build`, which turbo runs first) copied into `notifications/`,
+ * where `.storybook/main.ts` points its ref.
  */
 import { cpSync, existsSync, rmSync } from "node:fs"
 import { join } from "node:path"
@@ -9,7 +9,6 @@ import { join } from "node:path"
 const root = join(import.meta.dir, "..")
 const out = join(root, "storybook-static")
 const REFS = {
-  fleet: join(root, "../fleet/storybook-static"),
   notifications: join(root, "../../packages/notifications/storybook-static"),
 }
 

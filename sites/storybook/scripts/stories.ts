@@ -20,7 +20,7 @@ export type Entry = {
 }
 
 /** The built docs site, whose pages the "Docs site" stories frame. */
-export const DOCS = join(ROOT, "../docs/dist/client")
+export const DOCS = join(ROOT, "../docs/dist")
 export const hasDocs = () => existsSync(join(DOCS, "index.html"))
 
 async function file(dir: string, path: string): Promise<Response | undefined> {

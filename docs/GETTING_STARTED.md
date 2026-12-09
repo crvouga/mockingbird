@@ -6,7 +6,7 @@ Run the emulators your application depends on as a fleet: one `mockingbird.json`
 
 ## Choose your emulators
 
-Browse the [emulator catalog](https://mockingbird.chrisvouga.dev/services) for your vendors and
+Browse the [emulator catalog](https://mockingbird.codes/services) for your vendors and
 databases. Read each package README and coverage matrix before relying on an operation. HTTP
 emulators expose a Fetch handler; database emulators expose their documented SQL or protocol
 interfaces. Each package declares the vendor surface it implements and its parity evidence.
@@ -15,12 +15,12 @@ interfaces. Each package declares the vendor surface it implements and its parit
 
 The docs star four featured emulators as starting points for common integrations:
 
-- ⭐ [Stripe](https://mockingbird.chrisvouga.dev/services/stripe): payments, billing, and webhooks.
-- ⭐ [PostgreSQL](https://mockingbird.chrisvouga.dev/services/postgres): SQL data and a compatible wire protocol.
-- ⭐ [Amazon S3](https://mockingbird.chrisvouga.dev/services/s3): buckets and object storage.
-- ⭐ [Junction](https://mockingbird.chrisvouga.dev/services/junction): healthcare integrations and lab orders.
+- ⭐ [Stripe](https://mockingbird.codes/services/stripe): payments, billing, and webhooks.
+- ⭐ [PostgreSQL](https://mockingbird.codes/services/postgres): SQL data and a compatible wire protocol.
+- ⭐ [Amazon S3](https://mockingbird.codes/services/s3): buckets and object storage.
+- ⭐ [Junction](https://mockingbird.codes/services/junction): healthcare integrations and lab orders.
 
-Use the [Featured filter](https://mockingbird.chrisvouga.dev/services?featured=1) to find them in the catalog. Stars mark editorial selections; check each emulator's coverage and parity separately.
+Use the [Featured filter](https://mockingbird.codes/services?featured=1) to find them in the catalog. Stars mark editorial selections; check each emulator's coverage and parity separately.
 
 ## Run a fleet
 
@@ -65,7 +65,7 @@ the emulators your app calls: a service is named by its package suffix
    ```
 
    The variable names are your application's own, except `RESEND_BASE_URL`. Each
-   [package README](https://mockingbird.chrisvouga.dev/services) shows the SDK option to set.
+   [package README](https://mockingbird.codes/services) shows the SDK option to set.
 
 5. **Open the dashboard** at `http://127.0.0.1:8790`. The **Emulators** tab is every emulator's
    admin UI: state, clock, faults, request journal and snapshots. The **Notifications** tab shows
@@ -127,7 +127,6 @@ A fleet is the default. Use one of these when it is more than the job needs:
 | One emulator on a port | The app talks to one vendor | [Serve one emulator](#serve-an-emulator-on-a-local-port) |
 | Mounted in your app | The emulator should share your app's origin | [Mount an emulator](#mount-an-emulator-inside-your-app) |
 | A fleet from code | A test runner's global setup should own the fleet | [`startFleet`](FLEETS.md#dashboard) |
-| Hosted | A shared environment needs stable URLs | [Fleet Cloud](../sites/fleet/README.md) |
 | In a container | The fleet ships as one image | [Single-container reference](../packages/examples/fleet-reference/README.md) |
 
 ## Run in-process, in a test

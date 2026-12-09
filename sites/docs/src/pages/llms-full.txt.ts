@@ -26,7 +26,7 @@ export const GET: APIRoute = () => {
     FLEET.serve,
     "```",
     "",
-    "Point each SDK's base URL at `services.<name>.url` from `ready.json`, then open the dashboard: the Emulators tab is every emulator's admin UI, the Notifications tab is every message the app sent. A service is named by its package suffix. Each README below also covers running that emulator alone or in-process. Guide: https://mockingbird.chrisvouga.dev/docs/fleets",
+    "Point each SDK's base URL at `services.<name>.url` from `ready.json`, then open the dashboard: the Emulators tab is every emulator's admin UI, the Notifications tab is every message the app sent. A service is named by its package suffix. Each README below also covers running that emulator alone or in-process. Guide: https://mockingbird.codes/docs/fleets",
     "",
   ]
   for (const service of catalog.services) {

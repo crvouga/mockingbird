@@ -5,8 +5,8 @@ import type { AstroIntegration } from "astro"
 
 /**
  * Publishes the UI catalog (sites/storybook, built first by turbo as a dependency of this site)
- * at `/storybook/`: copied into the client output after `astro build`, next to the pages its
- * "Docs site" stories frame. `server/headers.ts` gives the path its own CSP.
+ * at `/storybook/`: copied into the static output after `astro build`, next to the pages its
+ * "Docs site" stories frame. `integrations/static-headers.ts` gives the path its own CSP in `_headers`.
  */
 export function storybook(repoRoot: string): AstroIntegration {
   const built = join(repoRoot, "sites/storybook/storybook-static")
@@ -20,11 +20,7 @@ export function storybook(repoRoot: string): AstroIntegration {
           )
           return
         }
-        const client = fileURLToPath(dir).replace(/[\\/]server[\\/]?$/, "")
-        const target = join(
-          client.endsWith("client") ? client : join(client, "..", "client"),
-          "storybook",
-        )
+        const target = join(fileURLToPath(dir), "storybook")
         cpSync(built, target, { recursive: true })
         logger.info(`UI catalog published at /storybook/ (${target})`)
       },

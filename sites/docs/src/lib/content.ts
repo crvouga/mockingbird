@@ -31,7 +31,7 @@ export const IDENTITY = {
   guide: `${HOME}/blob/main/docs/DESIGN.md`,
   home: HOME,
   /** Public docs site, including the service catalog at `/services`. */
-  docs: "https://mockingbird.chrisvouga.dev",
+  docs: "https://mockingbird.codes",
 }
 
 /**
@@ -196,10 +196,6 @@ curl -X POST http://127.0.0.1:9000/__admin/fleet/namespaces/default/reset`,
     {
       title: "From code",
       body: "`startFleet(config, { load, dashboard: true })` from `@crvouga/mockingbird-fleet` starts the same fleet inside a test runner's global setup. See [Fleets](docs/FLEETS.md#dashboard).",
-    },
-    {
-      title: "Hosted",
-      body: `[Fleet Cloud](${HOME}/blob/main/sites/fleet/README.md) hosts fleets at stable URLs. \`mockingbird-fleet plan\` and \`apply\` send it a \`mockingbird.yaml\` declaration, and \`serve --config mockingbird.yaml\` runs the same file locally.`,
     },
   ],
 } as const

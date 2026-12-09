@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { sourceManifest } from "../../sites/docs/src/lib/deployment.ts"
 import { checks } from "./checks.ts"
 import { parseArgs, readReports } from "./cli.ts"
-import { catalogHealth, deploymentManifestHealth, webhookReadHealth } from "./docs.ts"
+import { catalogHealth, deploymentManifestHealth } from "./docs.ts"
 import { runHealth, scheduleWindow } from "./github.ts"
 import { command, inspect, request, safeError, type WorkflowRun } from "./io.ts"
 import { latestReleaseTags, type Packument, packageHealth } from "./npm.ts"
@@ -95,7 +95,7 @@ describe("health reports", () => {
   })
 })
 
-test("all seven live tasks are uncached and compose through Turbo independently", () => {
+test("all live health tasks are uncached and compose through Turbo independently", () => {
   const turbo = JSON.parse(readFileSync(new URL("../../turbo.json", import.meta.url), "utf8")) as {
     tasks: Record<string, { cache?: boolean; dependsOn?: string[]; passThroughEnv?: string[] }>
   }
@@ -175,15 +175,6 @@ test("source identity requires a valid matching build manifest", () => {
     { ...manifest, files: 2 },
   ])
     expect(deploymentManifestHealth(live, manifest).status).toBe("fail")
-})
-
-test("optional webhook reads must fail closed; declared but unavailable tokens still fail", () => {
-  expect(webhookReadHealth(401, true).status).toBe("ok")
-  expect(webhookReadHealth(503, false).status).toBe("optional")
-  expect(webhookReadHealth(503, true).status).toBe("fail")
-  expect(webhookReadHealth(503, undefined).status).toBe("unknown")
-  for (const configured of [true, false, undefined])
-    expect(webhookReadHealth(200, configured).status).toBe("fail")
 })
 
 test("vendor access blockers are diagnosed without exposing bodies or hiding mixed drift", () => {

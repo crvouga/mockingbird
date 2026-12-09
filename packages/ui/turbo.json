@@ -21,7 +21,6 @@
         "$TURBO_ROOT$/packages/service/sqlite/benchmarks/**/*.tsx",
         "$TURBO_ROOT$/packages/service/postgres/src/**/*.tsx",
         "$TURBO_ROOT$/packages/service/postgres/benchmarks/**/*.tsx",
-        "$TURBO_ROOT$/sites/fleet/src/**/*.tsx",
         "$TURBO_ROOT$/sites/storybook/stories/**/*.tsx"
       ],
       "outputs": ["dist/**"]

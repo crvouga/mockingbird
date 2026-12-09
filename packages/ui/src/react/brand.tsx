@@ -22,7 +22,7 @@ export function Logo({ size = 24, className }: LogoProps) {
 
 export type BrandProps = {
   /**
-   * The surface's name, shown instead of the Mockingbird lockup: "Emulators", "Fleet Cloud",
+   * The surface's name, shown instead of the Mockingbird lockup: "Emulators",
    * "Notifications", or the emulated product on an emulator's page ("Google sign-in").
    */
   product?: ReactNode

@@ -120,12 +120,11 @@ semantics: keys are partitioned, but scripts, Pub/Sub and time belong to the ser
 The aggregate `/__admin/health` endpoint reports `processReady`, `protocolReady` and `status` per child.
 If any child stops, it returns 503. The control listener defaults to a loopback ephemeral port.
 
-## One file for local and hosted fleets
+## Multi-fleet declarations (`mockingbird.yaml`)
 
-`mockingbird-fleet serve --config` also accepts YAML, and a `mockingbird.yaml` declaration: the
-file [Fleet Cloud](../sites/fleet/README.md#declare-it-mockingbirdyaml) applies. A declaration
-names an organization, its projects and their fleets; each fleet's `services` are the entries
-described on this page.
+`mockingbird-fleet serve --config` also accepts YAML and `mockingbird.yaml` declarations. A
+declaration names an organization, its projects and their fleets; each fleet's `services` are the
+entries described on this page.
 
 ```yaml
 version: 1
@@ -142,11 +141,10 @@ projects:
 ```sh
 mockingbird-fleet serve --config mockingbird.yaml                  # the one declared fleet
 mockingbird-fleet serve --config mockingbird.yaml --fleet acme-staging
-mockingbird-fleet plan    # and `apply`: make Fleet Cloud match the same file
 ```
 
-Locally, the keys only Fleet Cloud reads (`durability`, `flushIntervalMs`, `webhookOrigins`,
-`local`, and a fleet's `access` and `requestsPerMinute`) are dropped before the fleet starts.
+Cloud-only keys (`durability`, `flushIntervalMs`, `webhookOrigins`, `local`, and a fleet's
+`access` and `requestsPerMinute`) are ignored when starting a local fleet.
 A problem in the file is reported with the path of its key before any listener opens.
 
 ## Endpoint discovery
@@ -681,7 +679,7 @@ that bypass its API.
 
 ## Schema, ordering, ingress and container deployment
 
-Set `schemaVersion:1` and `$schema:"https://mockingbird.chrisvouga.dev/schemas/fleet-v1.json"` in fleet
+Set `schemaVersion:1` and `$schema:"https://mockingbird.codes/schemas/fleet-v1.json"` in fleet
 JSON. The published JSON Schema and runtime validator share one source. `composeFleetSchema` admits
 only declared target flags and registered extensions for authoring tools. Runtime config errors
 include precise paths; unknown fields/future versions reject before listeners. Programmatic

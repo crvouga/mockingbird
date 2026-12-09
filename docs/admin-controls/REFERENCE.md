@@ -26,7 +26,7 @@ curl localhost:8787/__admin
   "service": "stripe",
   "namespace": "default",
   "adminPrefix": "/__admin",
-  "docs": "https://mockingbird.chrisvouga.dev/docs/admin-controls"
+  "docs": "https://mockingbird.codes/docs/admin-controls"
 }
 ```
 

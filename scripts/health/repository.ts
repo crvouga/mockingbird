@@ -43,29 +43,37 @@ export async function runRepositoryHealth() {
       "Release grants OIDC and tag permissions, uses no environment or legacy npm token.",
     remedy: "Correct .github/workflows/ci.yml and keep it consistent with npm publishers.",
   })
-  const publish = yamlFile(".github/workflows/publish.yml")
-  const permissions = publish.permissions as Record<string, string> | undefined
-  const jobs = publish.jobs as
-    | Record<
-        string,
-        { uses?: string; with?: Record<string, unknown>; secrets?: Record<string, unknown> }
-      >
-    | undefined
-  const docs = jobs?.mockingbird_docs
+  const publishSource = readFileSync(join(root, ".github/workflows/publish.yml"), "utf8")
+  const wrangler = JSON.parse(readFileSync(join(root, "sites/docs/wrangler.jsonc"), "utf8")) as {
+    name?: string
+    main?: string
+    assets?: { directory?: string }
+    durable_objects?: unknown
+    routes?: Array<{ pattern?: string; custom_domain?: boolean }>
+  }
+  const staticWorker =
+    wrangler.name === "mockingbird-docs" &&
+    wrangler.main === undefined &&
+    wrangler.durable_objects === undefined &&
+    wrangler.assets?.directory === "./dist" &&
+    Boolean(
+      wrangler.routes?.some(
+        (route) => route.pattern === "mockingbird.codes" && route.custom_domain === true,
+      ),
+    )
   const publishing =
-    permissions?.packages === "write" &&
-    docs?.uses === "crvouga/personal/.github/workflows/publish.yml@main" &&
-    docs.with?.service_id === "mockingbird-docs" &&
-    docs.with?.dockerfile === "sites/docs/Dockerfile" &&
-    docs.with?.context === "." &&
-    Boolean(docs.secrets?.DEPLOY_DISPATCH_TOKEN)
+    staticWorker &&
+    publishSource.includes("CLOUDFLARE_API_TOKEN") &&
+    publishSource.includes("CLOUDFLARE_ACCOUNT_ID") &&
+    publishSource.includes("bun run docs:build") &&
+    !publishSource.includes("uses: crvouga/")
   items.push({
     id: "docs-publish-contract",
     status: publishing ? "ok" : "fail",
     message: publishing
-      ? "Docs publish uses the managed fleet workflow and required permissions."
-      : "Docs publish workflow differs from the managed hosting contract.",
-    remedy: "Regenerate the managed workflow through crvouga/personal; do not deploy by hand.",
+      ? "Docs deploy builds static assets and publishes directly to Cloudflare Workers Static Assets (mockingbird.codes)."
+      : "Docs publish workflow or sites/docs/wrangler.jsonc differs from the self-contained static Cloudflare contract.",
+    remedy: "Check .github/workflows/publish.yml and sites/docs/wrangler.jsonc.",
   })
   for (const pkg of discoverPackages().filter((entry) => entry.isPublic)) {
     const manifest = JSON.parse(readFileSync(pkg.manifestPath, "utf8")) as {

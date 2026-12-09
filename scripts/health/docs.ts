@@ -1,8 +1,7 @@
 import { IDENTITY } from "../../sites/docs/src/lib/content.ts"
 import { type DeploymentManifest, sourceManifest } from "../../sites/docs/src/lib/deployment.ts"
 import { discoverPackages, REPO } from "../release/lib.ts"
-import { loadHosting } from "./hosting.ts"
-import { github, INVENTORY_URL, inspect, MAIN_RAW, pool, request } from "./io.ts"
+import { github, inspect, MAIN_RAW, pool, request } from "./io.ts"
 import { type HealthItem, report } from "./report.ts"
 
 export function catalogHealth(expected: string[], body: unknown): HealthItem {
@@ -28,34 +27,6 @@ export function catalogHealth(expected: string[], body: unknown): HealthItem {
   }
 }
 
-export function webhookReadHealth(status: number, configured: boolean | undefined): HealthItem {
-  if (status === 401)
-    return {
-      id: "webhook-read-protection",
-      status: "ok",
-      message: "Unauthenticated event reads are rejected.",
-    }
-  if (status === 503 && configured === false)
-    return {
-      id: "webhook-read-protection",
-      status: "optional",
-      message:
-        "Optional webhook receiver has no read token declared in fleet inventory; reads fail closed.",
-      remedy:
-        "Configure WEBHOOK_READ_TOKEN in crvouga/personal only when enabling deployed webhook parity.",
-    }
-  return {
-    id: "webhook-read-protection",
-    status: status === 503 && configured === undefined ? "unknown" : "fail",
-    message:
-      status === 503
-        ? "Webhook read token is unavailable; deployed receiver configuration must be checked."
-        : `Unexpected unauthenticated read status ${status}.`,
-    remedy:
-      "Check WEBHOOK_READ_TOKEN in the fleet's runtime secret bindings; event reads must never be public.",
-  }
-}
-
 export function deploymentManifestHealth(value: unknown, expected: DeploymentManifest): HealthItem {
   const live = (value ?? {}) as Partial<DeploymentManifest>
   const valid =
@@ -77,51 +48,14 @@ export function deploymentManifestHealth(value: unknown, expected: DeploymentMan
       ? "Live deployment manifest is malformed."
       : live.fingerprint === expected.fingerprint && live.files === expected.files
         ? `Deployed source fingerprint matches main (${live.files} source files).`
-        : "The running docs image was built from different source than current main.",
-    remedy:
-      "Publish main's docs image through the managed publish workflow and check the downstream fleet deployment.",
+        : "The deployed static docs site was built from different source than current main.",
+    remedy: "Run the Deploy docs workflow (.github/workflows/publish.yml) on main.",
   }
 }
 
 export async function runDocsHealth() {
   const items: HealthItem[] = []
-  let base = IDENTITY.docs
-  let webhookConfigured: boolean | undefined
-  items.push(
-    await inspect("fleet-inventory", async () => {
-      const service = await loadHosting()
-      webhookConfigured = Boolean(
-        service.env?.WEBHOOK_READ_TOKEN?.trim() ||
-          service.secrets?.some((secret) => secret.name === "WEBHOOK_READ_TOKEN"),
-      )
-      const problems: string[] = []
-      if (
-        service.github_repo !== REPO ||
-        service.dockerfile !== "sites/docs/Dockerfile" ||
-        service.build_context !== "."
-      )
-        problems.push(
-          "source repository, Dockerfile, or build context differs from the docs publishing contract",
-        )
-      if (!service.health_check || service.port !== 80)
-        problems.push("health checks must be enabled on port 80")
-      if (`https://${service.hostname}` !== IDENTITY.docs)
-        problems.push("public docs URL differs from fleet inventory")
-      if (!problems.length) base = `https://${service.hostname}`
-      return {
-        id: "fleet-inventory",
-        status: problems.length ? "fail" : "ok",
-        message:
-          problems.join("; ") || "Fresh hosting contract and authoritative fleet inventory agree.",
-        url: INVENTORY_URL,
-        ...(problems.length
-          ? {
-              remedy: "Correct the managed hosting configuration in crvouga/personal.",
-            }
-          : {}),
-      }
-    }),
-  )
+  const base = IDENTITY.docs
   const routes = [
     "/",
     "/services",
@@ -172,7 +106,7 @@ export async function runDocsHealth() {
         ...(value.status !== "ok"
           ? {
               remedy:
-                "Compare main's service catalog and the deployed docs image; unmerged local services are not deployed yet.",
+                "Compare main's service catalog and the deployed docs site; unmerged local services are not deployed yet.",
             }
           : {}),
       }
@@ -194,28 +128,8 @@ export async function runDocsHealth() {
           ? "Deployed llms.txt matches current main."
           : "Deployed llms.txt differs from main (stale docs or failed deployment).",
         url: `${base}/llms.txt`,
-        remedy: "Inspect Publish image and the downstream crvouga/personal deployment.",
+        remedy: "Inspect the Deploy docs workflow (.github/workflows/publish.yml).",
       }
-    }),
-  )
-  items.push(
-    await inspect("webhook-runtime", async () => {
-      const response = await request(`${base}/webhook/__admin/health`)
-      const body = (await response.json()) as { status?: string }
-      return {
-        id: "webhook-runtime",
-        status: response.ok && body.status === "ok" ? "ok" : "fail",
-        message: `Webhook collector health HTTP ${response.status}; status ${body.status ?? "missing"}.`,
-        url: `${base}/webhook/__admin/health`,
-      }
-    }),
-  )
-  items.push(
-    await inspect("webhook-read-protection", async () => {
-      // Read no events and send no credentials. A healthy protected collector rejects this request.
-      const response = await request(`${base}/webhook/__admin/events`)
-      await response.body?.cancel()
-      return webhookReadHealth(response.status, webhookConfigured)
     }),
   )
   items.push(
@@ -225,9 +139,8 @@ export async function runDocsHealth() {
         return {
           id: "deployment-revision",
           status: "unknown",
-          message: "The deployed docs image predates the source fingerprint endpoint.",
-          remedy:
-            "Publish this change to main through the managed docs workflow; no shared workflow or new secret is required.",
+          message: "The deployed docs site predates the source fingerprint endpoint.",
+          remedy: "Run the Deploy docs workflow (.github/workflows/publish.yml) on main.",
         }
       if (!response.ok) throw new Error(`Deployment manifest HTTP ${response.status}`)
       const live = (await response.json()) as DeploymentManifest
@@ -241,5 +154,5 @@ export async function runDocsHealth() {
       return deploymentManifestHealth(live, expected)
     }),
   )
-  return report("docs", "Docs deployment and webhook runtime", items)
+  return report("docs", "Static docs deployment (mockingbird.codes)", items)
 }

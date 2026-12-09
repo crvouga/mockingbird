@@ -25,7 +25,6 @@
     "packages/adapters/*",
     "packages/auth/*",
     "sites/docs",
-    "sites/fleet",
     "sites/storybook"
   ],
   "overrides": {
@@ -109,7 +108,6 @@
     "health:github": "bun scripts/health/task.ts github",
     "health:secrets": "bun scripts/health/task.ts secrets",
     "health:docs": "bun scripts/health/task.ts docs",
-    "health:images": "bun scripts/health/task.ts images",
     "health:repository": "bun scripts/health/task.ts repository",
     "health:all": "bun scripts/health/task.ts --summary",
     "performance": "bun scripts/performance/run.ts --check",

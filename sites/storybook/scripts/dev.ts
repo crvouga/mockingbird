@@ -1,10 +1,10 @@
 /**
- * The whole catalog live: this Storybook with the Fleet Cloud and notifications Storybooks it
- * composes, each reloading as its source changes. Ctrl-C stops all three.
+ * The whole catalog live: this Storybook with the notifications Storybook it composes, each
+ * reloading as its source changes. Ctrl-C stops both.
  *
- * The usual ports are 6008 (this one), 6006 (Fleet Cloud) and 6007 (notifications). A port that is
- * taken, by another worktree's catalog for one, is replaced by a free one, so two checkouts never
- * collide; the address printed at the end is the one to open.
+ * The usual ports are 6008 (this one) and 6007 (notifications). A port that is taken, by another
+ * worktree's catalog for one, is replaced by a free one, so two checkouts never collide; the
+ * address printed at the end is the one to open.
  */
 import { createServer } from "node:net"
 import { join } from "node:path"
@@ -28,7 +28,6 @@ const freePort = (preferred: number) =>
     probe.listen(preferred, report)
   })
 
-const fleet = await freePort(6006)
 const notifications = await freePort(6007)
 const catalog = await freePort(6008)
 const storybook = (cwd: string, port: number, env: Record<string, string> = {}) =>
@@ -38,11 +37,9 @@ const storybook = (cwd: string, port: number, env: Record<string, string> = {}) 
     stdio: ["ignore", "inherit", "inherit"],
   })
 const children = [
-  storybook(join(root, "../fleet"), fleet),
   storybook(join(root, "../../packages/notifications"), notifications),
-  // Where the composed Storybooks are, for `.storybook/main.ts`.
+  // Where the composed Storybook is, for `.storybook/main.ts`.
   storybook(root, catalog, {
-    STORYBOOK_FLEET_URL: `http://localhost:${fleet}`,
     STORYBOOK_NOTIFICATIONS_URL: `http://localhost:${notifications}`,
   }),
 ]

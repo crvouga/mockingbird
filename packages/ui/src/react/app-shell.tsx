@@ -13,7 +13,7 @@ export type AppShellNavItem = {
 export type AppShellProps = {
   children?: ReactNode
   /**
-   * The surface's name, the only title in the bar ("Emulators", "Fleet Cloud", "Stripe"). Without
+   * The surface's name, the only title in the bar ("Emulators", "Notifications", "Stripe"). Without
    * it the bar shows the Mockingbird lockup, which only Mockingbird's own site wants.
    */
   product?: ReactNode

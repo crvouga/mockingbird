@@ -327,7 +327,7 @@ const runSeed = async (seed: number | undefined) => {
       console.log(`junction webhook parity: enabled (${webhookReceiverUrl})`)
     } else {
       console.warn(
-        "junction webhook parity: skipped; configure JUNCTION_WEBHOOK_RECEIVER_URL with a deployed receiver URL, then register the webhook URL in the Junction sandbox dashboard using `bun run webhook:register`",
+        "junction webhook parity: skipped; configure JUNCTION_WEBHOOK_RECEIVER_URL with a reachable receiver URL to enable webhook event comparison",
       )
     }
     console.log(

@@ -10,13 +10,13 @@ A catalog of high-fidelity emulators for public third-party APIs and databases.
 
 [![CI](https://github.com/crvouga/mockingbird/actions/workflows/pr.yml/badge.svg)](https://github.com/crvouga/mockingbird/actions/workflows/pr.yml) [![License](https://img.shields.io/badge/license-MIT-2563eb)](#license)
 
-[Catalog](https://mockingbird.chrisvouga.dev/services) · [Quick start](#quick-start) · [Notifications](#notifications) · [Why](docs/WHY.md) · [Design](docs/DESIGN.md) · [Guides](#guides) · [llms.txt](llms.txt)
+[Catalog](https://mockingbird.codes/services) · [Quick start](#quick-start) · [Notifications](#notifications) · [Why](docs/WHY.md) · [Design](docs/DESIGN.md) · [Guides](#guides) · [llms.txt](llms.txt)
 
 </div>
 
 Browse emulators by service, see which operations each one supports, and run it with your existing client. Test stateful workflows with vendor-compatible responses and deterministic controls.
 
-Each emulator is its own npm package. The catalog — names, parity, and what each one covers — is on the [docs site](https://mockingbird.chrisvouga.dev/services).
+Each emulator is its own npm package. The catalog — names, parity, and what each one covers — is on the [docs site](https://mockingbird.codes/services).
 
 ## Quick start
 
@@ -76,7 +76,6 @@ A fleet is the default. These are for when it is more than the job needs:
 - **In-process, in a test.** `createRuntime().fetch(request)` answers the SDK inside the test process, with no port and no server. See the checkout below.
 - **Mounted in your app.** `createRuntime().mount("/api/mock/google")` serves an emulator under your own origin. See [Getting started](docs/GETTING_STARTED.md#mount-an-emulator-inside-your-app).
 - **From code.** `startFleet(config, { load, dashboard: true })` from `@crvouga/mockingbird-fleet` starts the same fleet inside a test runner's global setup. See [Fleets](docs/FLEETS.md#dashboard).
-- **Hosted.** [Fleet Cloud](https://github.com/crvouga/mockingbird/blob/main/sites/fleet/README.md) hosts fleets at stable URLs. `mockingbird-fleet plan` and `apply` send it a `mockingbird.yaml` declaration, and `serve --config mockingbird.yaml` runs the same file locally.
 
 ### In-process, in a test
 
@@ -173,7 +172,7 @@ console.log(order.paymentStatus)   // "succeeded"
 // PostgreSQL + Stripe + your API, without a single network request.
 ```
 
-Every package is self-contained ESM with TypeScript types. Every emulator is isomorphic and runs in Node >= 22, Bun >= 1.2, browsers, and Workers. Browse every emulator, with a live playground, on the [docs site](https://mockingbird.chrisvouga.dev/services).
+Every package is self-contained ESM with TypeScript types. Every emulator is isomorphic and runs in Node >= 22, Bun >= 1.2, browsers, and Workers. Browse every emulator, with a live playground, on the [docs site](https://mockingbird.codes/services).
 
 ## Why Mockingbird
 
@@ -304,7 +303,7 @@ mountNotifications(panel, {
 })
 ```
 
-Start at [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md), or open the [lab ordering example](https://mockingbird.chrisvouga.dev/examples/medical-testing) and its Notifications tab:
+Start at [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md), or open the [lab ordering example](https://mockingbird.codes/examples/medical-testing) and its Notifications tab:
 
 | Page | |
 | --- | --- |

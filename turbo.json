@@ -2,7 +2,7 @@
   "$schema": "https://turbo.build/schema.json",
   "ui": "stream",
   "globalDependencies": ["tsconfig.base.json"],
-  "globalEnv": ["CI", "GITHUB_ACTIONS", "WEBHOOK_DB", "WEBHOOK_READ_TOKEN"],
+  "globalEnv": ["CI", "GITHUB_ACTIONS", "WEBHOOK_READ_TOKEN"],
   "tasks": {
     "generate": {
       "dependsOn": ["^build"],
@@ -141,7 +141,6 @@
         "packages/**/*.ts",
         "packages/**/*.tsx",
         "sites/docs/src/pages/**",
-        "sites/fleet/src/ui/**",
         "sites/storybook/stories/**",
         "!**/node_modules/**",
         "!**/dist/**"
@@ -274,17 +273,6 @@
         "MOCKINGBIRD_HEALTH_INTERACTIVE"
       ]
     },
-    "//#health:images": {
-      "cache": false,
-      "passThroughEnv": [
-        "GH_TOKEN",
-        "GITHUB_TOKEN",
-        "GH_HOST",
-        "GH_CONFIG_DIR",
-        "MOCKINGBIRD_HEALTH_REPORT_DIR",
-        "MOCKINGBIRD_HEALTH_INTERACTIVE"
-      ]
-    },
     "//#health:repository": {
       "cache": false,
       "passThroughEnv": [
@@ -304,7 +292,6 @@
         "//#health:github",
         "//#health:secrets",
         "//#health:docs",
-        "//#health:images",
         "//#health:repository"
       ],
       "passThroughEnv": ["MOCKINGBIRD_HEALTH_REPORT_DIR"]
