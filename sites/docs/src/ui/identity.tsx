@@ -24,7 +24,7 @@ export function Identity() {
       <PageHeader
         eyebrow="Developer documentation / Design system"
         title="Technical by design."
-        description="Clear interfaces for exploring APIs, inspecting state, and understanding emulator coverage. Every Mockingbird surface (this site, the admin, Fleet Cloud, the example apps and the pages emulators serve) is React and HeroUI on one theme."
+        description="Clear interfaces for exploring APIs, inspecting state, and understanding emulator coverage. Every Mockingbird surface (this site, the admin, the example apps and the pages emulators serve) is React and HeroUI on one theme."
       />
       <Card>
         <Card.Content className="flex flex-row items-center gap-5 p-2 sm:p-4">

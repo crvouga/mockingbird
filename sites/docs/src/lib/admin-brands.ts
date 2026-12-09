@@ -5,7 +5,7 @@ import type { Brand } from "./types.ts"
  * embeds its own entry at build time (`scripts/admin-brand.ts`) and serves it at
  * `/__admin/ui/brands.json`, so admin shells never fetch this origin.
  */
-export const DOCS_ORIGIN = "https://mockingbird.chrisvouga.dev"
+export const DOCS_ORIGIN = "https://mockingbird.codes"
 
 /** What `GET /brands.json` returns for one service. Absolute URLs, so the admin does not invent the origin. */
 export interface AdminBrand {

@@ -109,9 +109,6 @@
     "corpus:record": "bun scripts/record-corpus.ts",
     "client-parity": "bun scripts/client-parity.ts",
     "client-parity:live": "JUNCTION_LIVE_PARITY=1 bun scripts/client-parity-live.ts",
-    "webhook:dev": "wrangler dev --config webhook-receiver/wrangler.jsonc",
-    "webhook:deploy": "wrangler deploy --config webhook-receiver/wrangler.jsonc",
-    "webhook:register": "bun scripts/register-webhook.ts",
     "portability": "bun ../../../scripts/portability.ts",
     "pack:check": "bun ../../../scripts/pack-check.ts",
     "verify": "bun src/cli.ts verify"
@@ -122,7 +119,6 @@
     "hono": "4.13.11"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20260929.1",
     "@crvouga/mockingbird-openapi-codegen": "workspace:*",
     "@crvouga/mockingbird-adapter-node": "workspace:*",
     "@crvouga/mockingbird-openapi-metadata": "workspace:*",
@@ -132,7 +128,6 @@
     "@tryvital/vital-node": "3.1.551",
     "fast-check": "4.9.0",
     "svix": "1.41.0",
-    "wrangler": "^4.151.3",
     "@crvouga/mockingbird-core": "workspace:*",
     "@crvouga/mockingbird-sqlite": "workspace:*",
     "@crvouga/mockingbird-openapi": "workspace:*",

@@ -16,9 +16,9 @@ Automated tests get the same data from a JSON API and a small client.
 | Push | Firebase Cloud Messaging | iOS lock screen or Android shade, chosen from the device token's platform; title, body, image, data, badge, sound |
 | Chat | Slack (`chat.postMessage`, `chat.postEphemeral` and incoming webhooks) | Team chat window: a channel list, bot messages with mrkdwn, Block Kit blocks, attachments and reactions |
 
-The [Notifications guide](https://mockingbird.chrisvouga.dev/docs/notifications) on the docs site
+The [Notifications guide](https://mockingbird.codes/docs/notifications) on the docs site
 splits this README into pages, and the
-[lab ordering example](https://mockingbird.chrisvouga.dev/examples/medical-testing) runs it live.
+[lab ordering example](https://mockingbird.codes/examples/medical-testing) runs it live.
 
 The harness only reads. It sends `GET` requests to each emulator's admin routes (`/__admin/outbox`
 or `/__admin/state/...`) and never changes emulator state. The device art is generic: no vendor
@@ -91,7 +91,7 @@ the tab); a harness you serve yourself takes `admin: adminGateway()` from `./ser
 
 ## The UI
 
-`/` shows four devices side by side, in the same Mockingbird UI as the admin and Fleet Cloud
+`/` shows four devices side by side, in the same Mockingbird UI as the admin
 (React and HeroUI, light or dark): a header with the **Live** status and the **Devices** and
 **Timeline** switch, then the filter, the **Namespace** select, **Follow new**, **Sound** and a
 status chip per emulator. Each device has a recipient picker (phone number, push token,

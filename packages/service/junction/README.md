@@ -1118,8 +1118,8 @@ bun run parity -- --warmup 15 --compare 30 --runs 25
 bun run parity -- --mode=empty                   # legacy empty-start differential
 ```
 
-Webhook parity needs a public receiver; see
-[docs/webhook-parity.md](https://github.com/crvouga/mockingbird/blob/main/packages/service/junction/docs/webhook-parity.md).
+Webhook parity is optional and requires setting `JUNCTION_WEBHOOK_RECEIVER_URL` to a reachable
+webhook receiver endpoint.
 
 ## Asynchronous testkit simulation
 

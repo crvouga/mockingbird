@@ -61,8 +61,7 @@
   "dependencies": {
     "@crvouga/mockingbird-notifications": "workspace:*",
     "yaml": "2.9.0",
-    "@crvouga/mockingbird-runtime": "workspace:*",
-    "ws": "8.23.0"
+    "@crvouga/mockingbird-runtime": "workspace:*"
   },
   "devDependencies": {
     "@crvouga/mockingbird-adapter-node": "workspace:*",
@@ -76,7 +75,6 @@
     "@crvouga/mockingbird-core": "workspace:*",
     "@crvouga/mockingbird-service-oauth": "workspace:*",
     "@crvouga/mockingbird-parity": "workspace:*",
-    "@crvouga/mockingbird-service-elevenlabs": "workspace:*",
-    "@types/ws": "8.18.1"
+    "@crvouga/mockingbird-service-elevenlabs": "workspace:*"
   }
 }

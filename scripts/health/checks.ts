@@ -5,7 +5,6 @@
 
 import { runDocsHealth } from "./docs.ts"
 import { runGitHubHealth } from "./github.ts"
-import { runImageHealth } from "./images.ts"
 import { runNpmHealth } from "./npm.ts"
 import { runPublisherHealth } from "./publishers.ts"
 import type { HealthCheck } from "./report.ts"
@@ -37,13 +36,8 @@ export const checks: HealthCheck[] = [
   },
   {
     id: "docs",
-    summary: "Fleet inventory, pages, catalog, content freshness, and webhook runtime",
+    summary: "Static docs pages, catalog, content freshness, and deployment fingerprint",
     run: runDocsHealth,
-  },
-  {
-    id: "images",
-    summary: "GHCR pull, platform, port, and immutable image tag freshness",
-    run: runImageHealth,
   },
   {
     id: "repository",

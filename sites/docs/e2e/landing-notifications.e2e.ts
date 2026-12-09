@@ -8,24 +8,17 @@
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { type Browser, chromium, type Page } from "@playwright/test"
-import { type Subprocess, spawn } from "bun"
+import { startStaticDocsServer } from "./static-server.ts"
 
-const ORIGIN = "https://mockingbird.chrisvouga.dev"
+const ORIGIN = "https://mockingbird.codes"
 
-let server: Subprocess<"ignore", "pipe", "inherit">
+let server: ReturnType<typeof startStaticDocsServer>
 let browser: Browser
 let page: Page
 let local = ""
-let csp = ""
+let headerCsp = ""
+let metaCsp = ""
 const problems: string[] = []
-
-const freePort = (): number => {
-  const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() })
-  const port = probe.port
-  probe.stop(true)
-  if (port === undefined) throw new Error("no free port")
-  return port
-}
 
 /** A landing page with the policy's violations and the console's errors collected. */
 const openLanding = async (viewport: { width: number; height: number }) => {
@@ -50,7 +43,11 @@ const openLanding = async (viewport: { width: number; height: number }) => {
     )
   })
   const response = await opened.goto(`${ORIGIN}/`)
-  return { opened, csp: response?.headers()["content-security-policy"] ?? "" }
+  const meta =
+    (await opened
+      .locator('meta[http-equiv="content-security-policy" i]')
+      .getAttribute("content")) ?? ""
+  return { opened, headerCsp: response?.headers()["content-security-policy"] ?? "", metaCsp: meta }
 }
 
 const demoState = (on: Page) =>
@@ -116,33 +113,18 @@ const violations = (on: Page) =>
   on.evaluate(() => (window as unknown as { __cspViolations: string[] }).__cspViolations)
 
 beforeAll(async () => {
-  const port = freePort()
-  server = spawn(["bun", "server/index.ts"], {
-    cwd: new URL("..", import.meta.url).pathname,
-    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1" },
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "inherit",
-  })
-  local = `http://127.0.0.1:${port}`
-  for (let attempt = 0; ; attempt++) {
-    try {
-      await fetch(`${local}/healthz`)
-      break
-    } catch (error) {
-      if (attempt > 100) throw error
-      await Bun.sleep(100)
-    }
-  }
+  server = startStaticDocsServer()
+  local = server.origin
   browser = await chromium.launch()
   const landing = await openLanding({ width: 1440, height: 900 })
   page = landing.opened
-  csp = landing.csp
+  headerCsp = landing.headerCsp
+  metaCsp = landing.metaCsp
 }, 120_000)
 
 afterAll(async () => {
   await browser?.close()
-  server?.kill()
+  server?.stop()
 })
 
 test("the lab ordering example opens from its own page and delivers an emulated sign-in email", async () => {
@@ -204,10 +186,11 @@ test("switching checkout files keeps the next section in place", async () => {
 })
 
 test("the landing page keeps its strict policy", () => {
-  expect(csp).toContain("script-src 'self'")
-  expect(csp).not.toContain("unsafe-eval")
-  expect(csp).toContain("frame-src 'none'")
-  expect(csp).toContain("connect-src 'self'")
+  expect(headerCsp).toContain("frame-ancestors 'self'")
+  expect(metaCsp).toContain("script-src 'self'")
+  expect(metaCsp).not.toContain("unsafe-eval")
+  expect(metaCsp).toContain("frame-src 'none'")
+  expect(metaCsp).toContain("connect-src 'self'")
 })
 
 test("the demo waits, with its buttons off, until its section is near the viewport", async () => {

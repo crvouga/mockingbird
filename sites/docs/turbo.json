@@ -16,7 +16,6 @@
         "$TURBO_ROOT$/package.json",
         "$TURBO_ROOT$/turbo.json",
         "$TURBO_ROOT$/biome.json",
-        "$TURBO_ROOT$/.dockerignore",
         "$TURBO_ROOT$/packages/service/*/README.md",
         "$TURBO_ROOT$/packages/service/*/DISCOVERY.md",
         "$TURBO_ROOT$/packages/service/*/SUPPORT.md",

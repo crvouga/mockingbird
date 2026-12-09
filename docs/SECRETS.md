@@ -19,6 +19,7 @@ seeing a value (GitHub never returns a secret's value, to anyone):
 | --- | --- | --- |
 | [Parity](../.github/workflows/parity.yml) | the `<SERVICE>_*` keys its live-parity step maps | `bun run parity:remote -- <service…>`, `-- --all` or `-- --tier=warm`; by [tier](TESTING.md#parity-tiers) also on each PR that changes a hot service ([Advisory](../.github/workflows/advisory.yml), non-blocking, not for forks) and weekly for warm services |
 | [Verify](../.github/workflows/verify.yml) | `JUNCTION_API_KEY` | manual (`gh workflow run verify.yml`) |
+| [Deploy docs](../.github/workflows/publish.yml) | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | push to `main` or manual (`gh workflow run publish.yml`) |
 
 ## Live parity
 
@@ -57,7 +58,7 @@ bun run secrets:doctor
 
 This runs the unified npm, publisher, and secrets checks. Use `-- --verbose` to list every
 service's GitHub and optional local credential readiness; values are never printed. The full
-`bun run health` command also checks docs deployment, images, workflows, and infrastructure
+`bun run health` command also checks docs deployment, workflows, and infrastructure
 configuration ([details](DEVELOPMENT.md#infrastructure-health)).
 
 ### Adding or rotating a sandbox key
@@ -219,6 +220,7 @@ what `main` already built and tested. No token, no server.
 | --- | --- | --- |
 | npm Trusted Publisher (OIDC) | each package on npm | CI publish (attached by the local seed) |
 | `GITHUB_TOKEN` | built into GitHub Actions | automatic |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | repo secrets | static docs deployment to Cloudflare Workers Static Assets (`mockingbird.codes`) |
 | `<SERVICE>_*` sandbox keys | repo secrets (+ optionally your `.env.local`) | live parity only |
 | `CLAUDE_CODE_OAUTH_TOKEN` | your `.env.local` (never a repo secret) | `bun github:resolve-issues`: your Claude subscription |
 | Resolve issues GitHub App | its public client id in `.github/resolve-issues-app.json`; no private key or client secret is kept | `bun github:resolve-issues`: mints a token per run for this repo only (`setup` creates it) |

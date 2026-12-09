@@ -10,7 +10,7 @@ const root = join(import.meta.dir, "..")
 test("a service's brand ships with its logo inlined, so the admin chip needs no network", () => {
   const brand = adminBrandFor(join(root, "packages/service/stripe"))
   expect(brand?.vendor).toBe("Stripe")
-  expect(brand?.guide).toBe("https://mockingbird.chrisvouga.dev/services/stripe")
+  expect(brand?.guide).toBe("https://mockingbird.codes/services/stripe")
   expect(brand?.logo).toMatch(/^data:image\/[a-z+.-]+;base64,/)
   const catalog = JSON.parse(readFileSync(join(root, "sites/docs/src/data/brands.json"), "utf8"))
   const bytes = readFileSync(join(root, "sites/docs/public", catalog.stripe.logo))

@@ -34,7 +34,7 @@ describe("metaDescription", () => {
   })
 })
 
-const client = join(import.meta.dir, "../dist/client")
+const client = join(import.meta.dir, "../dist")
 const decode = (html: string) =>
   html
     .replace(/&quot;/g, '"')

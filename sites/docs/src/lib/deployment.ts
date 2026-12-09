@@ -9,7 +9,6 @@ const ROOT_FILES = [
   "turbo.json",
   "tsconfig.base.json",
   "biome.json",
-  ".dockerignore",
   "llms.txt",
 ]
 const ARTIFACTS = new Set([
@@ -21,7 +20,6 @@ const ARTIFACTS = new Set([
   ".cache",
   "coverage",
   "__pycache__",
-  ".webhook-events",
   "playwright-report",
   "test-results",
 ])
@@ -34,7 +32,7 @@ export type DeploymentManifest = {
   files: number
 }
 
-/** One source selection for the Docker build and the remote Git tree comparison. */
+/** One source selection for the static build and the remote Git tree comparison. */
 export function isSourceInput(path: string): boolean {
   const parts = path.split("/")
   if (parts.some((part) => ARTIFACTS.has(part))) return false

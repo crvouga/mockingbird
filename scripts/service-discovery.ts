@@ -197,7 +197,7 @@ function fleetEntry(
 
 /** The recommended way to run the emulator, first in the file an agent reads. */
 function fleetSection(packageName: string, entry: string): string {
-  const GUIDE = "https://mockingbird.chrisvouga.dev/docs/fleets"
+  const GUIDE = "https://mockingbird.codes/docs/fleets"
   return `
 ## Run it in a fleet
 
@@ -232,7 +232,7 @@ emulator alone or in-process.
 
 /** The shared controls, in the one file an agent reads without leaving \`node_modules\`. */
 function adminControlsSection(): string {
-  const GUIDE = "https://mockingbird.chrisvouga.dev/docs/admin-controls"
+  const GUIDE = "https://mockingbird.codes/docs/admin-controls"
   return `
 ## Admin controls
 

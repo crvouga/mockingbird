@@ -39,7 +39,7 @@ corner stays empty.
 
 ## Color
 
-Every Mockingbird UI (this site, the admin, Fleet Cloud, the example apps and the pages
+Every Mockingbird UI (this site, the admin, the example apps and the pages
 emulators serve) is React and [HeroUI v3](https://heroui.com) on one theme,
 `packages/ui/src/tokens.css`, so they read as one product. Style with its tokens, never raw
 colors:

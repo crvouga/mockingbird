@@ -7,9 +7,9 @@ the screen you are changing, change the source, and watch it re-render (packages
 `src/`, not `dist/`, so there is no build step in the loop).
 
 ```sh
-bun run --cwd sites/storybook dev        # http://localhost:6008, with Fleet Cloud (6006) and notifications (6007) composed in; taken ports are replaced by free ones
+bun run --cwd sites/storybook dev        # http://localhost:6008, with notifications (6007) composed in; taken ports are replaced by free ones
 bun run --cwd sites/storybook storybook  # only this catalog
-bun run --cwd sites/storybook build      # storybook-static/, refs copied into fleet/ and notifications/
+bun run --cwd sites/storybook build      # storybook-static/, ref copied into notifications/
 bun run --cwd sites/storybook verify     # every story must render and play without an error
 bun run --cwd sites/storybook screenshots -- --only emulators-stripe   # PNGs in .tmp/screenshots
 ```
@@ -19,9 +19,8 @@ Published with the docs site at `/storybook/` (the docs build copies `storybook-
 
 ## Composition
 
-The Fleet Cloud dashboard (`sites/fleet`) and the notifications harness (`packages/notifications`)
-keep their own Storybooks, because each styles the whole page. This one composes them as refs,
-so the published catalog shows all three in one sidebar.
+The notifications harness (`packages/notifications`) keeps its own Storybook, because it styles
+the whole page. This one composes it as a ref, so the published catalog shows both in one sidebar.
 
 ## Writing a story
 

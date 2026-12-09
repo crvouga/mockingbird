@@ -79,7 +79,7 @@ export const hasAdminKey = (headers: Headers, adminKey: string): boolean => {
 /** Selects the isolated namespace a request reads and writes. */
 export const NAMESPACE_HEADER = CONTROL_HEADERS.namespace
 /** Where the admin controls are documented, for people and agents. */
-export const ADMIN_DOCS_URL = "https://mockingbird.chrisvouga.dev/docs/admin-controls"
+export const ADMIN_DOCS_URL = "https://mockingbird.codes/docs/admin-controls"
 
 /**
  * The guide's page for each control, with the shared routes (by first path segment) and the

@@ -199,7 +199,7 @@ describe("admin ui", () => {
     expect(html).toContain("prefers-color-scheme")
     expect(html).toContain("data-mockingbird-admin")
     expect(html).toContain('"brandsUrl":"/__admin/ui/brands.json"')
-    expect(html).not.toContain("mockingbird.chrisvouga.dev/brands.json")
+    expect(html).not.toContain("mockingbird.codes/brands.json")
     expect(html.includes('data-admin-ui-library="heroui"')).toBe(true)
     expect(html).not.toContain("https://stripe.com")
     expect((await call(runtime, "GET", "/__admin/ui/")).status).toBe(200)
@@ -250,7 +250,7 @@ describe("admin ui", () => {
     expect(html).toContain('id="admin-root"')
     expect(html).toContain("MockingbirdAdmin.mount(")
     expect(html).toContain('"brandsUrl":"/__admin/ui/brands.json"')
-    expect(html).not.toContain("mockingbird.chrisvouga.dev/brands.json")
+    expect(html).not.toContain("mockingbird.codes/brands.json")
     expect(html).not.toContain("https://stripe.com")
     expect(html).not.toContain("https://docs.stripe.com")
     // All runtime dependencies are bundled; the document works with an in-process fetch.
@@ -267,7 +267,7 @@ describe("admin ui", () => {
       vendor: "Stripe",
       website: "https://stripe.com",
       docs: "https://docs.stripe.com/api",
-      guide: "https://mockingbird.chrisvouga.dev/services/stripe",
+      guide: "https://mockingbird.codes/services/stripe",
       logo: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
       color: "#635BFF",
       description: "Payments.",

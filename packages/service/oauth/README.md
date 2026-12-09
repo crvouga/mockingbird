@@ -348,7 +348,7 @@ Provider references for the edge cases: [Apple first-use profile data](https://d
 
 ## Interactive application example
 
-The [OAuth service page](https://mockingbird.chrisvouga.dev/services/oauth#example-google-login)
+The [OAuth service page](https://mockingbird.codes/services/oauth#example-google-login)
 includes complete in-process Google-style, Apple-style, Microsoft-style, and GitHub-style login
 profiles.
 Launch the example app, select a seeded account or create one, approve consent, and return to

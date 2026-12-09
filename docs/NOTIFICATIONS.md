@@ -21,7 +21,7 @@ The harness only reads. It sends `GET` requests to each emulator's admin routes 
 
 ## Try it
 
-The [lab ordering example](https://mockingbird.chrisvouga.dev/examples/medical-testing) mounts the harness as its **Notifications** tab. Place an order and the payment receipt, the results-ready text and the push alert arrive on the devices, with nothing running outside the browser tab.
+The [lab ordering example](https://mockingbird.codes/examples/medical-testing) mounts the harness as its **Notifications** tab. Place an order and the payment receipt, the results-ready text and the push alert arrive on the devices, with nothing running outside the browser tab.
 
 ## Channels
 
