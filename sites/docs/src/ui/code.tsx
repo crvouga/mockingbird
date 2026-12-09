@@ -34,6 +34,7 @@ export function CodeFrame({
   icon,
   badge,
   copy = true,
+  wrap = false,
   className,
   children,
   ariaLabel,
@@ -45,6 +46,8 @@ export function CodeFrame({
   /** Right of the label: a StatusChip or Chip ("Declare", "Fleet"). */
   badge?: ReactNode
   copy?: boolean
+  /** Wrap long lines instead of scrolling: for short commands shown beside other content. */
+  wrap?: boolean
   className?: string
   /** Under the code, inside the frame: a result line, a footer. */
   children?: ReactNode
@@ -69,7 +72,10 @@ export function CodeFrame({
           ) : null}
         </figcaption>
       ) : null}
-      <div className={CODE_BODY_CLASS} dangerouslySetInnerHTML={{ __html: html }} />
+      <div
+        className={wrap ? `${CODE_BODY_CLASS} [&_pre]:whitespace-pre-wrap` : CODE_BODY_CLASS}
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
       {children}
     </figure>
   )
