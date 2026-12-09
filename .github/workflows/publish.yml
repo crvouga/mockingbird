@@ -1,45 +1,59 @@
-# Managed by OpenTofu github_repository_file.
-name: Publish image
+# Deploy the static docs site directly to Cloudflare Workers Static Assets (mockingbird.codes).
+# Pure static assets only: no Worker compute script, no Durable Object, no database, no external infra repo.
+name: Deploy docs
 
 on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
-  packages: write
 
-# Queue publishes per branch instead of running them in parallel; never cancel
-# an in-flight publish so a deploy dispatch is not cut off halfway.
+# Queue deploys per branch so an in-flight publish is never interrupted mid-upload.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  HUSKY: "0"
+
 jobs:
+  deploy:
+    name: Deploy static docs to Cloudflare
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
 
-  mockingbird_docs:
-    uses: crvouga/personal/.github/workflows/publish.yml@main
-    secrets:
-      DEPLOY_DISPATCH_TOKEN: ${{ secrets.DEPLOY_DISPATCH_TOKEN }}
-      CALLER_GITHUB_TOKEN: ${{ github.token }}
-    with:
-      service_id: mockingbird-docs
-      dockerfile: sites/docs/Dockerfile
-      context: .
-      image_owner: crvouga
-      image_prefix: chrisvouga
-      infra_github_repo: crvouga/personal
+      - uses: ./.github/actions/setup
 
-  mockingbird_fleet:
-    uses: crvouga/personal/.github/workflows/publish.yml@main
-    secrets:
-      DEPLOY_DISPATCH_TOKEN: ${{ secrets.DEPLOY_DISPATCH_TOKEN }}
-      CALLER_GITHUB_TOKEN: ${{ github.token }}
-    with:
-      service_id: mockingbird-fleet
-      dockerfile: sites/fleet/Dockerfile
-      context: .
-      image_owner: crvouga
-      image_prefix: chrisvouga
-      infra_github_repo: crvouga/personal
+      - name: Build static docs site
+        run: bun run docs:build
+
+      - name: Validate static asset limits
+        run: |
+          dir="sites/docs/dist"
+          [ -d "$dir" ] || { echo "::error::Missing build output at $dir"; exit 1; }
+          [ -f "$dir/_headers" ] || { echo "::error::Missing $dir/_headers"; exit 1; }
+          [ -f "$dir/_redirects" ] || { echo "::error::Missing $dir/_redirects"; exit 1; }
+          oversized=$(find "$dir" -type f -size +26214400c)
+          if [ -n "$oversized" ]; then
+            echo "::error::Files exceed Cloudflare's 25 MiB static asset limit:"
+            echo "$oversized"
+            exit 1
+          fi
+          count=$(find "$dir" -type f | wc -l)
+          if [ "$count" -gt 20000 ]; then
+            echo "::error::$count files exceed Cloudflare's 20,000 static asset limit"
+            exit 1
+          fi
+          echo "Validated $count static assets in $dir"
+
+      - name: Deploy to Cloudflare Workers Static Assets
+        working-directory: sites/docs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bun run deploy

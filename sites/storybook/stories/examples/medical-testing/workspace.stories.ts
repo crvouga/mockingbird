@@ -31,7 +31,7 @@ let unmount: (() => void) | undefined
  * URL that only the docs site itself may fetch (`src/adapters/admin.ts`). Here it is answered with
  * an empty catalog, so the admin falls back to each emulator's own name.
  */
-const BRANDS = "https://mockingbird.chrisvouga.dev/brands.json"
+const BRANDS = "https://mockingbird.codes/brands.json"
 const network = window.fetch.bind(window)
 window.fetch = Object.assign(
   (input: RequestInfo | URL, init?: RequestInit) =>

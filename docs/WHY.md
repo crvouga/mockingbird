@@ -50,7 +50,7 @@ property-based tests driven by each contract (details in [TESTING.md](TESTING.md
 Every service declares its own parity in `package.json` as `mockingbird.parity`: a short
 statement of the vendor surface it keeps in step. The docs site, `llms.txt` and `catalog.json`
 show that statement, generated from that one field. The current list is the
-[services catalog](https://mockingbird.chrisvouga.dev/services).
+[services catalog](https://mockingbird.codes/services).
 
 ## Docs that cannot drift
 

@@ -1,6 +1,6 @@
 import { type ComposableAdminApi, composeAdminRoutes } from "@crvouga/mockingbird-admin-ui/compose"
 
-const ADMIN_BRANDS_URL = "https://mockingbird.chrisvouga.dev/brands.json"
+const ADMIN_BRANDS_URL = "https://mockingbird.codes/brands.json"
 
 /** One independently usable admin API. Its UI is supplied by the composed facade. */
 export type MockAdmin = {

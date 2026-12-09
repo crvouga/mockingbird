@@ -1,12 +1,13 @@
 import { fileURLToPath } from "node:url"
-import node from "@astrojs/node"
 import react from "@astrojs/react"
 import tailwindcss from "@tailwindcss/vite"
 import { defineConfig } from "astro/config"
 import { catalog } from "./integrations/catalog/index.ts"
 import { deployment } from "./integrations/deployment.ts"
+import { staticHeaders } from "./integrations/static-headers.ts"
 import { storybook } from "./integrations/storybook.ts"
-import { PAGE_CSP_DIRECTIVES } from "./server/headers.ts"
+import { IDENTITY } from "./src/lib/content.ts"
+import { DOCS_REDIRECTS, PAGE_CSP_DIRECTIVES } from "./src/lib/headers.ts"
 
 const docsRoot = fileURLToPath(new URL(".", import.meta.url))
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url))
@@ -19,14 +20,14 @@ const pinDocsPort =
   Number.isInteger(reservedDocsPort) && reservedDocsPort > 0 && reservedDocsPort < 65536
 
 export default defineConfig({
-  // staticHeaders sends each prerendered page's hashed CSP as a header instead of a <meta>, which
-  // is what lets it carry frame-ancestors. server/index.ts adds the other security headers.
-  adapter: node({ mode: "standalone", staticHeaders: true }),
+  site: IDENTITY.docs,
+  output: "static",
+  build: { format: "file" },
   security: {
     csp: {
       directives: [...PAGE_CSP_DIRECTIVES],
-      // Shiki highlights with style="" attributes, which cannot be hashed. server/headers.ts also
-      // swaps the <style> hashes for 'unsafe-inline', since live examples add styles at runtime.
+      // Shiki highlights with style="" attributes, which cannot be hashed. integrations/static-headers.ts
+      // also swaps the <style> hashes for 'unsafe-inline', since live examples add styles at runtime.
       // No `style-src` resource is listed, so Astro keeps its default, 'self'.
       styleDirective: {
         resources: [{ resource: "'unsafe-inline'", kind: "attribute" }],
@@ -35,10 +36,7 @@ export default defineConfig({
   },
   // integrations/catalog/markdown.ts renders every document and highlights it itself.
   markdown: { syntaxHighlight: false },
-  redirects: {
-    "/docs/infrastructure-mocks": "/docs/infrastructure-emulators",
-    "/docs/infrastructure-mocks.md": "/docs/infrastructure-emulators.md",
-  },
+  redirects: { ...DOCS_REDIRECTS },
   trailingSlash: "ignore",
   devToolbar: { enabled: false },
   prefetch: { prefetchAll: true, defaultStrategy: "hover" },
@@ -61,6 +59,7 @@ export default defineConfig({
     },
     catalog({ repoRoot, docsRoot }),
     storybook(repoRoot),
+    staticHeaders(),
     // React islands render the shared Mockingbird components (@crvouga/mockingbird-ui/react).
     react(),
   ],

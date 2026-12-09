@@ -8,7 +8,7 @@ export const MOCKINGBIRD = {
   /** The project mark: the black bird emoji, drawn natively (no image to load). */
   icon: "🐦‍⬛",
   tagline: "Local emulators. Real API contracts.",
-  docs: "https://mockingbird.chrisvouga.dev",
+  docs: "https://mockingbird.codes",
   repo: "https://github.com/crvouga/mockingbird",
 } as const
 

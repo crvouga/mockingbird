@@ -4,7 +4,7 @@ import { join, relative, sep } from "node:path"
 import { Glob } from "bun"
 
 // The test task depends on the build, so the prerendered pages are on disk.
-const client = join(import.meta.dir, "../dist/client")
+const client = join(import.meta.dir, "../dist")
 
 const pages = [...new Glob("**/*.html").scanSync(client)].map((file) => {
   const html = readFileSync(join(client, file), "utf8")
@@ -39,6 +39,6 @@ test("a page served at two addresses names one of them canonical", () => {
 
 test("/docs/why defers to /why, the page the header and footer link", () => {
   const docsWhy = pages.find((p) => p.path === "/docs/why")
-  expect(docsWhy?.canonical).toBe("https://mockingbird.chrisvouga.dev/why")
-  expect(docsWhy?.ogUrl).toBe("https://mockingbird.chrisvouga.dev/why")
+  expect(docsWhy?.canonical).toBe("https://mockingbird.codes/why")
+  expect(docsWhy?.ogUrl).toBe("https://mockingbird.codes/why")
 })

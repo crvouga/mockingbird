@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://mockingbird.chrisvouga.dev/schemas/fleet-v1.json",
+  "$id": "https://mockingbird.codes/schemas/fleet-v1.json",
   "title": "Mockingbird fleet configuration v1",
   "type": "object",
   "required": ["services"],
   "additionalProperties": false,
   "properties": {
     "$schema": {
-      "const": "https://mockingbird.chrisvouga.dev/schemas/fleet-v1.json"
+      "const": "https://mockingbird.codes/schemas/fleet-v1.json"
     },
     "schemaVersion": {
       "const": 1

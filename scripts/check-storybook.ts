@@ -1,12 +1,12 @@
 /**
  * Every piece of UI is in the catalog. A source file draws UI when it is a docs-site page or
- * layout, a React component of the admin UI, a Fleet Cloud or notifications UI module, or code that
+ * layout, a React component of the admin UI, a notifications UI module, or code that
  * writes an HTML document or answers `text/html`. Each must be catalogued:
  *
  *   - named in a story's `parameters.sources` (sites/storybook/stories), or
  *   - imported by a story file directly, or
- *   - for the Fleet Cloud and notifications Storybooks, which mount their whole UI, reached through
- *     their stories' imports.
+ *   - for the notifications Storybook, which mounts its whole UI, reached through
+ *     its stories' imports.
  *
  * Files that match the signal without drawing anything a person sees are listed in NOT_UI with
  * the reason. Run: bun run check:storybook
@@ -41,7 +41,6 @@ const NOT_UI: Record<string, string> = {
   "packages/service/vercel-blob/src/state.ts": "a table of file extensions and content types",
   "packages/notifications/src/ui/browser.ts":
     "the harness page's entry script; mounts the dashboard its Harness/Dashboard stories draw",
-  "sites/fleet/src/ui/app.ts": "the dashboard's entry script; mounts the router its stories draw",
   "packages/service/sqlite/benchmarks/durability-browser.ts":
     "a dev-only benchmark page served with sql.js WebAssembly beside it; run it with bun",
 }
@@ -90,7 +89,6 @@ const candidates = [
   ),
   ...walk(join(root, "sites/docs/src/pages")).filter((path) => path.endsWith(".astro")),
   join(root, "sites/docs/src/layouts/Base.astro"),
-  ...walk(join(root, "sites/fleet/src/ui")).filter((path) => /\.tsx?$/.test(path) && !isTest(path)),
   ...walk(join(root, "packages/notifications/src/ui")).filter(
     (path) => /\.ts$/.test(path) && !isTest(path),
   ),
@@ -142,7 +140,6 @@ for (const file of hubFiles) {
 
 /** The Storybooks that mount a whole app: everything their stories reach inside the package. */
 for (const [stories, scope] of [
-  ["sites/fleet/src/ui/stories", "sites/fleet/src"],
   ["packages/notifications/stories", "packages/notifications/src"],
 ] as const) {
   const queue = walk(join(root, stories)).filter((path) => path.endsWith(".ts"))

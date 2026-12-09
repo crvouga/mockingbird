@@ -4,9 +4,10 @@ The Mockingbird documentation site: a static [Astro](https://astro.build) build 
 hand-maintained. Everything a page shows comes from the service packages at build time.
 
 ```bash
-bun docs            # build the services (turbo, cached), then start the dev server
-bun run docs:build  # static build into sites/docs/dist
+bun docs                    # build the services (turbo, cached), then start the dev server
+bun run docs:build          # static build into sites/docs/dist (with _headers and _redirects)
 bun run docs:preview
+bun run --cwd sites/docs deploy  # deploy dist/ to Cloudflare Workers Static Assets (mockingbird.codes)
 ```
 
 ## Where each thing comes from

@@ -42,7 +42,7 @@ import { initialResource, resourceFor, resourceReducer } from "./resource.js"
 const LIVE_REFRESH_MS = 1_500
 
 /** The admin controls guide. Each control has a page of its own under it. */
-const GUIDE = "https://mockingbird.chrisvouga.dev/docs/admin-controls"
+const GUIDE = "https://mockingbird.codes/docs/admin-controls"
 
 /* -------------------------------------------------------------------------------------------------
  * Chrome: where overlays render, transient notices, and confirmations.

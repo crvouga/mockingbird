@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "mockingbird-docs",
+  "compatibility_date": "2026-12-09",
+  "workers_dev": true,
+  "assets": {
+    "directory": "./dist",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  },
+  "routes": [
+    { "pattern": "mockingbird.codes", "custom_domain": true },
+    { "pattern": "www.mockingbird.codes", "custom_domain": true }
+  ]
+}

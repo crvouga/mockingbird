@@ -10,7 +10,7 @@ import {
   sourceManifest,
 } from "../src/lib/deployment.ts"
 
-test("Docker source identity matches Git blob identities without git metadata or runtime files", () => {
+test("static build source identity matches Git blob identities without git metadata or runtime files", () => {
   const root = mkdtempSync(join(tmpdir(), "mockingbird-deployment-test-"))
   const sources = [
     ["sites/docs/src/pages/index.astro", "<h1>Docs</h1>\n"],

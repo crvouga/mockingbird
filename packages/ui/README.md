@@ -10,7 +10,7 @@ npm install @crvouga/mockingbird-ui
 
 ## Usage
 
-The design system: every Mockingbird UI (the admin, the System harness, Fleet Cloud, the notifications harness, the docs site, the example apps and the pages emulators serve) is React and [HeroUI v3](https://heroui.com/docs/react/getting-started), themed once here, so they all read as one product. Only a page that imitates another product (Stripe Checkout, a vendor's own screen) breaks from it.
+The design system: every Mockingbird UI (the admin, the System harness, the notifications harness, the docs site, the example apps and the pages emulators serve) is React and [HeroUI v3](https://heroui.com/docs/react/getting-started), themed once here, so they all read as one product. Only a page that imitates another product (Stripe Checkout, a vendor's own screen) breaks from it.
 
 The rules:
 
@@ -72,8 +72,8 @@ import { Button } from "@heroui/react"
 
 function App() {
   return (
-    <AppShell product="Fleet Cloud" nav={[{ label: "Fleets", href: "/", current: true }]} actions={<ThemeSwitch />}>
-      <PageHeader title="Fleets" actions={<Button onPress={() => {}}>New fleet</Button>} />
+    <AppShell product="Emulators" nav={[{ label: "Overview", href: "/", current: true }]} actions={<ThemeSwitch />}>
+      <PageHeader title="Emulators" actions={<Button onPress={() => {}}>Reset</Button>} />
       <StatusChip status="ok">Running</StatusChip>
     </AppShell>
   )

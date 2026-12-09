@@ -44,7 +44,7 @@ const description = metaDescription(copy)
 const fullTitle = title
   ? `${title} · Mockingbird`
   : "Mockingbird · Stateful emulators for the APIs you depend on"
-const path = Astro.url.pathname.replace(/\/$/, "") || "/"
+const path = Astro.url.pathname.replace(/(?:\/index)?\.html$/, "").replace(/\/$/, "") || "/"
 // Crawlers need absolute URLs, and the same page must not be shared under two addresses.
 const canonical = new URL(canonicalPath ?? path, IDENTITY.docs).href
 const socialImage = new URL(SOCIAL_CARD.href, IDENTITY.docs).href

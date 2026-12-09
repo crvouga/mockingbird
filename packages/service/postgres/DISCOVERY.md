@@ -30,7 +30,7 @@ npx mockingbird-fleet serve --config mockingbird.json --dashboard --ready-file r
 Read this emulator's URL from `services.<name>.url` in `ready.json` and point the client at it.
 `adminBase` in the same file is the fleet controller, which resets, snapshots and restores every
 emulator in one call, and `dashboard` is one page with every HTTP emulator's admin UI and the
-notifications the application sent. The guide: <https://mockingbird.chrisvouga.dev/docs/fleets>. The README covers running this
+notifications the application sent. The guide: <https://mockingbird.codes/docs/fleets>. The README covers running this
 emulator alone or in-process.
 
 ## Capability and behavior sources

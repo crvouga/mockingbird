@@ -19,7 +19,7 @@ import type { AdminTarget } from "./discovery.js"
 import type { AdminGatewayFactory } from "./harness.js"
 
 /** Where the admin UI reads each vendor's logo and links from, as every emulator's own admin does. */
-export const ADMIN_BRANDS_URL = "https://mockingbird.chrisvouga.dev/brands.json"
+export const ADMIN_BRANDS_URL = "https://mockingbird.codes/brands.json"
 
 const PREFIX = "/admin"
 const KEY_HEADER = "x-mockingbird-admin-key"

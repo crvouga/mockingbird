@@ -3,10 +3,9 @@ import type { InlineConfig } from "vite"
 import { REPO_ROOT, sourceEntries } from "./workspace.js"
 
 /**
- * The UI catalog. Its own stories live in `stories/`; the Fleet Cloud dashboard and the
- * notifications harness keep their own Storybooks (each styles the whole page) and are composed
- * in as refs: side by side under `storybook dev`, and copied into `fleet/` and `notifications/`
- * next to this one by `bun run build`.
+ * The UI catalog. Its own stories live in `stories/`; the notifications harness keeps its own
+ * Storybook (it styles the whole page) and is composed in as a ref: side by side under
+ * `storybook dev`, and copied into `notifications/` next to this one by `bun run build`.
  */
 const config: StorybookConfig = {
   framework: { name: "@storybook/html-vite", options: {} },
@@ -18,18 +17,13 @@ const config: StorybookConfig = {
   refs: (_config, { configType }) =>
     configType === "DEVELOPMENT"
       ? {
-          // `scripts/dev.ts` says where it started them; the ports move when the usual are taken.
-          fleet: {
-            title: "Fleet Cloud dashboard",
-            url: process.env.STORYBOOK_FLEET_URL ?? "http://localhost:6006",
-          },
+          // `scripts/dev.ts` says where it started it; the port moves when the usual is taken.
           notifications: {
             title: "Notifications harness",
             url: process.env.STORYBOOK_NOTIFICATIONS_URL ?? "http://localhost:6007",
           },
         }
       : {
-          fleet: { title: "Fleet Cloud dashboard", url: "./fleet" },
           notifications: { title: "Notifications harness", url: "./notifications" },
         },
   viteFinal: (vite) => {

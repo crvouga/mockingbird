@@ -10,44 +10,21 @@
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { type Browser, chromium, type Page } from "@playwright/test"
-import { type Subprocess, spawn } from "bun"
+import { startStaticDocsServer } from "./static-server.ts"
 
 /** The admin UI loads brand marks from here, so the page has to be served from it too. */
-const ORIGIN = "https://mockingbird.chrisvouga.dev"
+const ORIGIN = "https://mockingbird.codes"
 
-let server: Subprocess<"ignore", "pipe", "inherit">
+let server: ReturnType<typeof startStaticDocsServer>
 let browser: Browser
 let page: Page
-let csp = ""
+let headerCsp = ""
+let metaCsp = ""
 const problems: string[] = []
 
-const freePort = (): number => {
-  const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() })
-  const port = probe.port
-  probe.stop(true)
-  if (port === undefined) throw new Error("no free port")
-  return port
-}
-
 beforeAll(async () => {
-  const port = freePort()
-  server = spawn(["bun", "server/index.ts"], {
-    cwd: new URL("..", import.meta.url).pathname,
-    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1" },
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "inherit",
-  })
-  const local = `http://127.0.0.1:${port}`
-  for (let attempt = 0; ; attempt++) {
-    try {
-      await fetch(`${local}/healthz`)
-      break
-    } catch (error) {
-      if (attempt > 100) throw error
-      await Bun.sleep(100)
-    }
-  }
+  server = startStaticDocsServer()
+  const local = server.origin
   browser = await chromium.launch()
   page = await browser.newPage({ viewport: { width: 1500, height: 950 } })
   await page.route(`${ORIGIN}/**`, async (route) => {
@@ -69,14 +46,17 @@ beforeAll(async () => {
     )
   })
   const response = await page.goto(`${ORIGIN}/examples/medical-testing`)
-  csp = response?.headers()["content-security-policy"] ?? ""
+  headerCsp = response?.headers()["content-security-policy"] ?? ""
+  metaCsp =
+    (await page.locator('meta[http-equiv="content-security-policy" i]').getAttribute("content")) ??
+    ""
   await page.locator("[data-example-open]").first().click()
   await panel("app").getByTestId("sign-in-email").waitFor({ timeout: 60_000 })
 }, 120_000)
 
 afterAll(async () => {
   await browser?.close()
-  server?.kill()
+  server?.stop()
 })
 
 /**
@@ -99,8 +79,9 @@ const violations = () =>
   page.evaluate(() => (window as unknown as { __cspViolations: string[] }).__cspViolations)
 
 test("the page is served with a policy that forbids evaluating strings", () => {
-  expect(csp).toContain("script-src 'self'")
-  expect(csp).not.toContain("unsafe-eval")
+  expect(headerCsp).toContain("frame-ancestors 'self'")
+  expect(metaCsp).toContain("script-src 'self'")
+  expect(metaCsp).not.toContain("unsafe-eval")
 })
 
 test("the example opens on the lab workspace, with Emulators and Notifications beside it", async () => {
