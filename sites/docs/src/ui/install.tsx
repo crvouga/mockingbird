@@ -64,7 +64,7 @@ export function Install({ commands }: { commands: InstallCommand[] }) {
                 $
               </span>
               <div
-                className={`min-w-0 flex-1 [&_pre]:pl-2! ${CODE_BODY_CLASS}`}
+                className={`min-w-0 flex-1 [&_pre]:pl-2! [&_pre]:whitespace-pre-wrap ${CODE_BODY_CLASS}`}
                 dangerouslySetInnerHTML={{ __html: html }}
               />
               <CopyButton copy={command} label="Copy command" />

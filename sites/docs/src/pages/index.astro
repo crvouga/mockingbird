@@ -8,7 +8,6 @@ import {
   ADMIN_CONTROLS,
   AGENTS,
   CONTRACT,
-  FEATURES,
   FLEET,
   HEADLINE,
   NOTIFICATIONS,
@@ -75,21 +74,24 @@ const categories = catalog.categories.map((category) => ({
 ---
 
 <Base>
-  <Hero lead={HEADLINE.lead} accent={HEADLINE.accent} description="Run stateful API and database emulators with your existing SDKs. Check supported operations and control test state." />
+  <Hero
+    lead={HEADLINE.lead}
+    accent={HEADLINE.accent}
+    description="Run stateful API and database emulators with your existing SDKs. Check supported operations and control test state."
+    config={{ file: FLEET.configFile, configHtml: fleetConfigHtml, serveHtml: fleetServeHtml }}
+  />
   <Stats services={totals.services} ops={totals.opsSupported} />
 
-  <Section id="quick-start" title="Run a fleet" description="List your emulators in mockingbird.json and start them on separate ports with one command. The fleet controller resets, snapshots, and namespaces them together. Its dashboard shows emulator state and notifications.">
+  <Section id="quick-start" title="Run a fleet" description="One mockingbird.json starts every emulator on its own port, with one controller to reset, snapshot and namespace them together and one dashboard for their state and notifications.">
     <div class="mb-4 max-w-4xl"><Install pkg={FLEET.packages.join(" ")} /></div>
-    <CodePanels
-      panels={[
-        { label: "Declare", file: FLEET.configFile, icon: "file", html: fleetConfigHtml, ariaLabel: "Fleet configuration" },
-        { label: "Start", file: "terminal", icon: "terminal", html: fleetServeHtml, ariaLabel: "Start the fleet" },
-        { label: "Control", file: "terminal", icon: "terminal", html: fleetControlHtml, ariaLabel: "Control the fleet" },
-      ]}
-    />
-    <FleetSteps steps={FLEET.steps.map((step) => ({ title: step.title, html: inline(step.body) }))} />
-    <FeatureGrid features={FLEET.benefits.map((b) => ({ title: b.title, html: inline(b.body) }))} />
-    <div class="mt-5 flex flex-wrap gap-2.5">
+    <div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-2 lg:gap-10">
+      <FleetSteps steps={FLEET.steps.map((step) => ({ title: step.title, html: inline(step.body) }))} />
+      <CodePanels
+        columns={1}
+        panels={[{ label: "Control", file: "terminal", icon: "terminal", html: fleetControlHtml, ariaLabel: "Control the fleet" }]}
+      />
+    </div>
+    <div class="mt-2 flex flex-wrap gap-2.5">
       <ButtonLink href="/docs/fleets" arrow>Fleets guide</ButtonLink>
     </div>
   </Section>
@@ -118,10 +120,6 @@ const categories = catalog.categories.map((category) => ({
     <BeforeAfter services={figureServices} />
   </Section>
 
-  <Section title="Runtime behavior">
-    <FeatureGrid features={FEATURES.map((f) => ({ title: f.title, html: inline(f.body) }))} />
-  </Section>
-
   <Section id="admin-controls" title="Admin controls" description={{ html: inline(ADMIN_CONTROLS.intro) }}>
     <div class="mb-7"><ControlDirectory /></div>
     <CodePanels panels={carriers} />
@@ -142,13 +140,6 @@ const categories = catalog.categories.map((category) => ({
     <NotificationsDemo />
     <Devices channels={NOTIFICATIONS.channels} />
     <CodePanels panels={notificationCarriers} />
-    <FeatureGrid
-      features={NOTIFICATIONS.topics.map((topic) => ({
-        title: topic.title,
-        html: inline(topic.body),
-        href: `/docs/notifications/${guideSlug(topic.page)}`,
-      }))}
-    />
     <Callout icon="play" title="Watch a real app send them">
       Place a test order in the lab ordering example to see the receipt, SMS and push in its Notifications tab.
       <Fragment slot="actions">

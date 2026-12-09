@@ -12,23 +12,45 @@ export function Hero({
   lead,
   accent,
   description,
+  config,
 }: {
   lead: string
   accent: string
   description: string
+  config: { file: string; configHtml: string; serveHtml: string }
 }) {
   return (
-    <section className="max-w-2xl pt-4 pb-6 md:pt-8">
-      <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">
-        {lead} {accent}
-      </h1>
-      <p className="mt-3 max-w-[60ch] text-base leading-relaxed text-muted">{description}</p>
-      <div className="mt-5 flex flex-wrap gap-2.5">
-        <ButtonLink href="/docs/getting-started" variant="primary" arrow>
-          Get started
-        </ButtonLink>
-        <ButtonLink href="/services">Browse emulators</ButtonLink>
+    <section className="grid grid-cols-1 items-center gap-8 pt-4 pb-8 md:pt-8 lg:grid-cols-2 lg:gap-12">
+      <div className="min-w-0">
+        <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">
+          {lead} {accent}
+        </h1>
+        <p className="mt-3 max-w-[60ch] text-base leading-relaxed text-muted">{description}</p>
+        <div className="mt-5 flex flex-wrap gap-2.5">
+          <ButtonLink href="/docs/getting-started" variant="primary" arrow>
+            Get started
+          </ButtonLink>
+          <ButtonLink href="/services">Browse emulators</ButtonLink>
+        </div>
       </div>
+      <CodeFrame
+        ariaLabel="A fleet configuration and the command that starts it"
+        icon="file"
+        label={config.file}
+        badge={
+          <Chip color="accent" variant="soft" size="sm">
+            <Chip.Label>Fleet</Chip.Label>
+          </Chip>
+        }
+        html={config.configHtml}
+      >
+        <div className="flex items-center gap-2 border-y border-separator px-3 py-2 font-mono text-xs text-muted">
+          <Icon name="terminal" className="size-3.5" /> terminal
+        </div>
+        <div className="[&_pre]:m-0 [&_pre]:whitespace-pre-wrap [&_pre]:overflow-x-auto [&_pre]:bg-transparent! [&_pre]:p-3 [&_pre]:font-mono [&_pre]:text-[13px] [&_pre]:leading-relaxed">
+          <Html html={config.serveHtml} as="div" />
+        </div>
+      </CodeFrame>
     </section>
   )
 }
@@ -53,11 +75,13 @@ export function Stats({ services, ops }: { services: number; ops: number }) {
 /** Code panels side by side (stacked on a narrow screen). */
 export function CodePanels({
   panels,
+  columns = 3,
 }: {
   panels: { label: string; file: string; icon: IconName; html: string; ariaLabel: string }[]
+  columns?: 1 | 3
 }) {
   return (
-    <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+    <div className={`mb-4 grid grid-cols-1 gap-4 ${columns === 3 ? "lg:grid-cols-3" : ""}`.trim()}>
       {panels.map((panel) => (
         <CodeFrame
           key={panel.ariaLabel}
@@ -70,6 +94,7 @@ export function CodePanels({
             </Chip>
           }
           html={panel.html}
+          wrap
         />
       ))}
     </div>
@@ -122,7 +147,7 @@ export function Callout({
 
 export function FleetSteps({ steps }: { steps: { title: string; html: string }[] }) {
   return (
-    <ol className="my-6 grid list-decimal gap-2 pl-5 text-sm leading-relaxed text-muted marker:text-muted">
+    <ol className="m-0 grid list-decimal gap-2 pl-5 text-sm leading-relaxed text-muted marker:text-muted">
       {steps.map((step) => (
         <li key={step.title}>
           <strong className="text-foreground">{step.title}.</strong>{" "}
