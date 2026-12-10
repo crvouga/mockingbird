@@ -52,7 +52,7 @@ export async function runRepositoryHealth() {
     routes?: Array<{ pattern?: string; custom_domain?: boolean }>
   }
   const staticWorker =
-    wrangler.name === "mockingbird-docs" &&
+    wrangler.name === "mockingbird" &&
     wrangler.main === undefined &&
     wrangler.durable_objects === undefined &&
     wrangler.assets?.directory === "./dist" &&
