@@ -26,7 +26,7 @@ const ARTIFACTS = new Set([
 export type SourceFile = { path: string; sha: string }
 export type DeploymentManifest = {
   schemaVersion: 1
-  service: "mockingbird-docs"
+  service: "mockingbird"
   algorithm: "sha256-git-blobs-v1"
   fingerprint: string
   files: number
@@ -63,7 +63,7 @@ export function sourceManifest(files: SourceFile[]): DeploymentManifest {
     .digest("hex")
   return {
     schemaVersion: 1,
-    service: "mockingbird-docs",
+    service: "mockingbird",
     algorithm: "sha256-git-blobs-v1",
     fingerprint,
     files: selected.length,
