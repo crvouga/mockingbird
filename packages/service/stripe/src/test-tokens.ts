@@ -27,6 +27,10 @@ export type DeclineOutcome = {
   message: string
   advice_code: string | null
   network_decline_code: string | null
+  /** The request field the error points at (`cvc` for an incorrect security code). */
+  param?: string
+  /** Radar blocked the payment before it reached the network (`outcome.type: "blocked"`). */
+  blocked?: true
 }
 
 export type ChargeOutcome =
@@ -103,7 +107,58 @@ export const AUTHENTICATION_REQUIRED = declined(
   null,
 )
 
-type TestCard = { details: CardDetails; outcome: ChargeOutcome; dispute?: boolean }
+// Stripe's testing docs list these decline codes; messages are Stripe's customer-facing text
+// (best guess where the docs do not print it). Advice and network codes are not documented for
+// these cards, so they are left out rather than invented.
+const issuerDecline = (
+  code: string,
+  declineCode: string,
+  message: string,
+  extra: Partial<DeclineOutcome> = {},
+): DeclineOutcome => ({
+  kind: "card_error",
+  code,
+  decline_code: declineCode,
+  message,
+  advice_code: null,
+  network_decline_code: null,
+  ...extra,
+})
+
+export const INCORRECT_CVC = issuerDecline(
+  "incorrect_cvc",
+  "incorrect_cvc",
+  "Your card's security code is incorrect.",
+  { param: "cvc" },
+)
+export const PROCESSING_ERROR = issuerDecline(
+  "processing_error",
+  "processing_error",
+  "An error occurred while processing your card. Try again in a little bit.",
+)
+export const LOST_CARD = issuerDecline("card_declined", "lost_card", "Your card was declined.")
+export const STOLEN_CARD = issuerDecline("card_declined", "stolen_card", "Your card was declined.")
+export const VELOCITY_LIMIT_EXCEEDED = issuerDecline(
+  "card_declined",
+  "card_velocity_exceeded",
+  "Your card was declined for making repeated attempts too frequently or exceeding its amount limit.",
+)
+/** Radar's block of a highest-risk card: `card_declined` / `fraudulent`, never sent to the network. */
+export const RADAR_BLOCK = issuerDecline("card_declined", "fraudulent", "Your card was declined.", {
+  blocked: true,
+})
+
+type TestCard = {
+  details: CardDetails
+  outcome: ChargeOutcome
+  dispute?: boolean
+  /**
+   * Stripe validates the card when it is attached to a Customer: cards that simulate issuer
+   * declines cannot be attached ("You can't attach cards that simulate issuer declines to a
+   * Customer object", docs.stripe.com/testing#declined-payments).
+   */
+  declinesOnAttach?: true
+}
 
 const VISA = card("visa", "4242", "424242")
 
@@ -123,6 +178,41 @@ const CARDS: Record<string, TestCard> = {
     outcome: INSUFFICIENT_FUNDS,
   },
   tok_chargeDeclinedExpiredCard: { details: card("visa", "0069", "400000"), outcome: EXPIRED_CARD },
+  tok_chargeDeclinedIncorrectCvc: {
+    details: card("visa", "0127", "400000"),
+    outcome: INCORRECT_CVC,
+    declinesOnAttach: true,
+  },
+  tok_chargeDeclinedProcessingError: {
+    details: card("visa", "0119", "400000"),
+    outcome: PROCESSING_ERROR,
+    declinesOnAttach: true,
+  },
+  tok_visa_chargeDeclinedLostCard: {
+    details: card("visa", "9987", "400000"),
+    outcome: LOST_CARD,
+    declinesOnAttach: true,
+  },
+  tok_visa_chargeDeclinedStolenCard: {
+    details: card("visa", "9979", "400000"),
+    outcome: STOLEN_CARD,
+    declinesOnAttach: true,
+  },
+  tok_visa_chargeDeclinedVelocityLimitExceeded: {
+    details: card("visa", "6975", "400000"),
+    outcome: VELOCITY_LIMIT_EXCEEDED,
+    declinesOnAttach: true,
+  },
+  /** Radar always blocks it (risk level `highest`); attaching succeeds, every charge declines. */
+  tok_visa_chargeDeclinedFraudulent: {
+    details: card("visa", "0019", "410000"),
+    outcome: RADAR_BLOCK,
+  },
+  /**
+   * Risk level `highest`: blocked by Radar's default `Block if :risk_level: = 'highest'` rule,
+   * which the emulator treats as always enabled. Not a `tok_` (no documented token).
+   */
+  stripeRiskLevelHighest: { details: card("visa", "4954", "400000"), outcome: RADAR_BLOCK },
   /** Attaches to a customer, then every charge declines. */
   tok_chargeCustomerFail: { details: card("visa", "0341", "400000"), outcome: GENERIC_DECLINE },
   tok_threeDSecure2Required: {
@@ -202,6 +292,18 @@ const PAYMENT_METHOD_ALIASES: Record<string, string> = {
   pm_card_chargeDeclinedInsufficientFunds: "tok_chargeDeclinedInsufficientFunds",
   pm_card_visa_chargeDeclinedInsufficientFunds: "tok_chargeDeclinedInsufficientFunds",
   pm_card_chargeDeclinedExpiredCard: "tok_chargeDeclinedExpiredCard",
+  pm_card_chargeDeclinedIncorrectCvc: "tok_chargeDeclinedIncorrectCvc",
+  pm_card_chargeDeclinedProcessingError: "tok_chargeDeclinedProcessingError",
+  pm_card_visa_chargeDeclinedLostCard: "tok_visa_chargeDeclinedLostCard",
+  pm_card_chargeDeclinedLostCard: "tok_visa_chargeDeclinedLostCard",
+  pm_card_visa_chargeDeclinedStolenCard: "tok_visa_chargeDeclinedStolenCard",
+  pm_card_chargeDeclinedStolenCard: "tok_visa_chargeDeclinedStolenCard",
+  pm_card_visa_chargeDeclinedVelocityLimitExceeded: "tok_visa_chargeDeclinedVelocityLimitExceeded",
+  pm_card_chargeDeclinedVelocityLimitExceeded: "tok_visa_chargeDeclinedVelocityLimitExceeded",
+  pm_card_chargeDeclinedFraudulent: "tok_visa_chargeDeclinedFraudulent",
+  pm_card_visa_chargeDeclinedFraudulent: "tok_visa_chargeDeclinedFraudulent",
+  pm_card_radarBlock: "tok_visa_chargeDeclinedFraudulent",
+  pm_card_riskLevelHighest: "stripeRiskLevelHighest",
   pm_card_chargeCustomerFail: "tok_chargeCustomerFail",
   pm_card_authenticationRequired: "tok_threeDSecureRequired",
   pm_card_authenticationRequiredOnSetup: "tok_authenticationRequiredOnSetup",
@@ -227,6 +329,13 @@ const CARD_NUMBERS: Record<string, string> = {
   "4000000000000002": "tok_chargeDeclined",
   "4000000000009995": "tok_chargeDeclinedInsufficientFunds",
   "4000000000000069": "tok_chargeDeclinedExpiredCard",
+  "4000000000000127": "tok_chargeDeclinedIncorrectCvc",
+  "4000000000000119": "tok_chargeDeclinedProcessingError",
+  "4000000000009987": "tok_visa_chargeDeclinedLostCard",
+  "4000000000009979": "tok_visa_chargeDeclinedStolenCard",
+  "4000000000006975": "tok_visa_chargeDeclinedVelocityLimitExceeded",
+  "4100000000000019": "tok_visa_chargeDeclinedFraudulent",
+  "4000000000004954": "stripeRiskLevelHighest",
   "4000000000000341": "tok_chargeCustomerFail",
   "4000002500003155": "tok_threeDSecure2Required",
   "4000002760003184": "tok_threeDSecureRequired",
@@ -322,6 +431,8 @@ const TOKEN_ALIASES: ReadonlyMap<string, string> = new Map([
   ["tok_mockingbird_card_3220", "tok_authenticationRequired"],
   ["tok_threeDSecure2Required", "stripeThreeDSecure2Required"],
   ["tok_authenticationRequired", "tok_threeDSecureRequired"],
+  ["tok_visa_chargeDeclinedIncorrectCvc", "tok_chargeDeclinedIncorrectCvc"],
+  ["tok_visa_chargeDeclinedProcessingError", "tok_chargeDeclinedProcessingError"],
 ])
 
 /** Token id for a magic payment method id, card token, or card number; undefined if unknown. */
@@ -355,6 +466,14 @@ export const authenticationFor = (
   (!outcome.optional || request === "any" || request === "challenge")
     ? outcome
     : undefined
+
+/** The decline a card answers when it is attached to a Customer, if it cannot be attached. */
+export const attachDeclineFor = (token: string | null | undefined): DeclineOutcome | undefined => {
+  const entry = token === null || token === undefined ? undefined : CARDS[token]
+  return entry?.declinesOnAttach === true && entry.outcome.kind === "card_error"
+    ? entry.outcome
+    : undefined
+}
 
 export const disputesOnCharge = (token: string | null): boolean =>
   token !== null && CARDS[token]?.dispute === true

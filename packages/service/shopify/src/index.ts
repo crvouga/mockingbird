@@ -16,7 +16,7 @@ import type { Hono } from "hono"
 import { document, type SupportedOperationId } from "./generated/openapi.js"
 import { type GraphContext, ShopifyGraph, type ShopifyTopic } from "./graph.js"
 import { shopifySchema } from "./schema.js"
-import { type Settings, ShopifyState } from "./state.js"
+import { type ProductSeed, type Settings, ShopifyState } from "./state.js"
 
 export type { FetchAPI } from "@crvouga/mockingbird-core"
 export type { SqliteClient } from "@crvouga/mockingbird-sqlite"
@@ -26,6 +26,7 @@ export type { ShopifyTopic } from "./graph.js"
 export { gid, parseGid, restFulfillment, restOrder, restTopic } from "./graph.js"
 export { SHOPIFY_SDL, shopifySchema } from "./schema.js"
 export type {
+  AccessTokenGrant,
   Address,
   DraftOrderRecord,
   FulfillmentRecord,
@@ -34,12 +35,14 @@ export type {
   MutationFailure,
   OrderRecord,
   ProductRecord,
+  ProductSeed,
   Settings,
   TrackingInfo,
   VariantRecord,
+  VariantSeed,
   WebhookSubscriptionRecord,
 } from "./state.js"
-export { DEFAULT_SETTINGS, ShopifyState } from "./state.js"
+export { DEFAULT_SETTINGS, handleOf, ShopifyState } from "./state.js"
 
 export const SHOPIFY_NAMESPACE = "shopify"
 
@@ -55,10 +58,14 @@ export const THROTTLE_STATUS = { maximumAvailable: 2000, restoreRate: 100 } as c
 
 export type ShopifyAPIOptions = APIOptions & {
   settings?: Partial<Settings>
+  /** Products (with nested variants) seeded after the fixed catalogue, again on every reset. */
+  products?: readonly ProductSeed[]
   /** Called for every webhook the store would send; the runtime delivers it. */
   onWebhook?: (topic: ShopifyTopic, body: Record<string, unknown>) => void
   /** Called after webhook subscriptions change. */
   onSubscriptionsChanged?: () => void
+  /** Called with every token the client credentials grant issues (the runtime routes it). */
+  onAccessTokenIssued?: (token: string) => void
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -69,6 +76,18 @@ export const shopifyTimestamp = (ms: number): string =>
   `${new Date(ms).toISOString().slice(0, 19)}Z`
 
 const INVALID_TOKEN = "[API] Invalid API key or access token (unrecognized login or wrong password)"
+
+/** The grant `POST /admin/oauth/access_token` accepts. */
+export const CLIENT_CREDENTIALS_GRANT = "client_credentials"
+
+const oauthError = (status: number, error: string, description: string) =>
+  jsonRes(status, { error, error_description: description })
+
+/** Lower-case hex SHA-256 of a string. */
+const sha256Hex = async (value: string): Promise<string> => {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("")
+}
 
 /**
  * Stateful emulator of the Shopify Admin GraphQL API.
@@ -86,6 +105,8 @@ export class ShopifyAPI implements FetchAPI {
   private readonly now: () => number
   private readonly onWebhook: ShopifyAPIOptions["onWebhook"]
   private readonly onSubscriptionsChanged: ShopifyAPIOptions["onSubscriptionsChanged"]
+  private readonly namespace: string
+  private readonly onAccessTokenIssued: ShopifyAPIOptions["onAccessTokenIssued"]
 
   constructor(options: ShopifyAPIOptions = {}) {
     const sqlite = bootSqlite(options.sqlite)
@@ -93,11 +114,14 @@ export class ShopifyAPI implements FetchAPI {
     this.now = options.now ?? (() => Date.now())
     this.onWebhook = options.onWebhook
     this.onSubscriptionsChanged = options.onSubscriptionsChanged
-    this.state = new ShopifyState(sqlite, namespace, options.settings)
+    this.namespace = namespace
+    this.onAccessTokenIssued = options.onAccessTokenIssued
+    this.state = new ShopifyState(sqlite, namespace, options.settings, options.products)
     this.service = createService({
       document,
       handlers: defineOperations<SupportedOperationId>({
         AdminGraphql: (context) => this.graphql(context),
+        OAuthAccessToken: (context) => this.accessToken(context),
       }),
       sqlite,
       namespace,
@@ -107,12 +131,11 @@ export class ShopifyAPI implements FetchAPI {
         throw error
       },
       before: (context) => {
-        const token = accessTokenOf(context.request)
-        const allowed = this.state.current().accessTokens
-        if (!token || (allowed.length > 0 && !allowed.includes(token))) {
-          return jsonRes(401, { errors: INVALID_TOKEN })
-        }
-        return undefined
+        // The token endpoint authenticates with client credentials in its body instead.
+        if (context.operation.operationId === "OAuthAccessToken") return undefined
+        return this.authorized(accessTokenOf(context.request))
+          ? undefined
+          : jsonRes(401, { errors: INVALID_TOKEN })
       },
     })
     this.app = this.service.app
@@ -126,6 +149,65 @@ export class ShopifyAPI implements FetchAPI {
   async reset(): Promise<void> {
     await this.service.reset()
     this.state.ensureSeeded()
+  }
+
+  /**
+   * A token issued by the client credentials grant is valid until it expires on the namespace
+   * clock; any other token is checked against `settings.accessTokens` (empty accepts any).
+   */
+  private authorized(token: string | undefined): boolean {
+    if (!token) return false
+    const grant = this.state.accessTokenGrants.get(token)
+    if (grant) return this.now() < grant.expiresAt
+    const allowed = this.state.current().accessTokens
+    return allowed.length === 0 || allowed.includes(token)
+  }
+
+  /**
+   * `POST /admin/oauth/access_token` with the client credentials grant, form-encoded or JSON.
+   * Errors use OAuth's `{error, error_description}`.
+   */
+  private async accessToken(context: OperationContext): Promise<Response> {
+    const body =
+      context.body.kind === "form" || (context.body.kind === "json" && isRecord(context.body.value))
+        ? (context.body.value as Record<string, unknown>)
+        : {}
+    const field = (name: string) => (typeof body[name] === "string" ? (body[name] as string) : "")
+    if (field("grant_type") !== CLIENT_CREDENTIALS_GRANT) {
+      return oauthError(
+        400,
+        "unsupported_grant_type",
+        "The Mockingbird emulator supports only grant_type=client_credentials on this endpoint",
+      )
+    }
+    if (body.client_assertion !== undefined || body.client_assertion_type !== undefined) {
+      return oauthError(
+        400,
+        "invalid_request",
+        "The Mockingbird emulator does not support client assertion authentication; send client_secret",
+      )
+    }
+    const settings = this.state.current()
+    const clientId = field("client_id")
+    const clientSecret = field("client_secret")
+    const matches = (given: string, configured: string | null) =>
+      given !== "" && (configured === null || given === configured)
+    if (!matches(clientId, settings.clientId) || !matches(clientSecret, settings.clientSecret)) {
+      return oauthError(401, "invalid_client", "Client authentication failed")
+    }
+    const issuedAt = this.now()
+    const ordinal = this.state.nextId("accessToken")
+    const token = `shpat_${(await sha256Hex(`${this.namespace}:${clientId}:${ordinal}`)).slice(0, 32)}`
+    const scope = settings.scopes.join(",")
+    this.state.accessTokenGrants.insert(token, {
+      token,
+      clientId,
+      scope,
+      issuedAt,
+      expiresAt: issuedAt + settings.tokenTtlSeconds * 1000,
+    })
+    this.onAccessTokenIssued?.(token)
+    return jsonRes(200, { access_token: token, scope, expires_in: settings.tokenTtlSeconds })
   }
 
   timestamp(): string {

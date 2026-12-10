@@ -184,6 +184,9 @@ export const DEFAULT_SETTINGS: Settings = {
   promoCodeCreatesReferral: false,
 }
 
+/** Promo codes compare case-insensitively (see {@link FirstPromoterState.promoCode}). */
+export const promoCodeKey = (code: string): string => code.toLowerCase()
+
 export type PromoterLookup = "id" | "cust_id" | "auth_token" | "ref_token" | "promo_code" | "email"
 
 const PROMOTER_ID_BASE = 4_800_000
@@ -199,7 +202,8 @@ export class FirstPromoterState {
   readonly batches: Collection<CommissionBatch>
   readonly commissionTasks: Collection<CommissionTask>
   readonly sales: Collection<SaleRecord>
-  readonly promoCodes: Collection<{ promoter_campaign_id: number }>
+  /** Seeded promo codes, keyed by {@link promoCodeKey} (case-folded); `code` keeps the seeded case. */
+  readonly promoCodes: Collection<{ promoter_campaign_id: number; code?: string }>
 
   constructor(
     sqlite: SqliteClient,
@@ -267,11 +271,27 @@ export class FirstPromoterState {
     return opaqueToken(`auth_token:${promoter.id}`, 32)
   }
 
+  /**
+   * Seed a promo code for a promoter campaign enrolment. Codes are unique case-insensitively:
+   * seeding `save20` after `SAVE20` replaces it (#970).
+   */
+  seedPromoCode(code: string, promoterCampaignId: number): void {
+    this.promoCodes.insert(promoCodeKey(code), { promoter_campaign_id: promoterCampaignId, code })
+  }
+
+  /**
+   * A seeded promo code, matched case-insensitively. Best guess from a reporter's live observation
+   * (#970); FirstPromoter's v2 docs do not state how promo codes compare.
+   */
+  promoCode(code: string): { promoter_campaign_id: number; code?: string } | undefined {
+    return this.promoCodes.get(promoCodeKey(code))
+  }
+
   /** `GET /v2/company/promoters/{value}?find_by=…` */
   find(value: string, by: PromoterLookup): PromoterRecord | undefined {
     if (by === "id") return /^\d+$/.test(value) ? this.byId(Number(value)) : undefined
     if (by === "promo_code") {
-      const code = this.promoCodes.get(value)
+      const code = this.promoCode(value)
       if (!code) return undefined
       return this.all().find((p) => p.campaigns.some((c) => c.id === code.promoter_campaign_id))
     }

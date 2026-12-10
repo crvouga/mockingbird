@@ -35,7 +35,7 @@ paths:
         or ForgotPassword. See the TriggerRules admin path item and package README.
       x-mockingbird:
         supported: true
-        parity: { enabled: true, safe: false, reason: "PreSignUp and UserMigration rule outcomes are a best guess from AWS docs, not oracle-verified." }
+        parity: { enabled: true, safe: false, reason: "PreSignUp and UserMigration rule outcomes are a best guess from AWS docs, not oracle-verified. ID tokens carry the user's standard and custom:* attributes as claims (email_verified/phone_number_verified as booleans) and generated subs are UUID v4, from the AWS ID-token docs, not oracle-verified." }
       parameters:
         - name: X-Amz-Target
           in: header

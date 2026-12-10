@@ -4,6 +4,7 @@ import {
   mergeRecordMetadata,
   recordOf,
   requestScope,
+  requireLiveCustomer,
   requireParam,
   type Services,
   stringOf,
@@ -11,6 +12,7 @@ import {
 import { paginate } from "./list.js"
 import { bodyParams, queryParams } from "./params.js"
 import {
+  assertAttachable,
   attachPaymentMethod,
   DETACH_UNATTACHED,
   newPaymentMethod,
@@ -20,6 +22,7 @@ import {
 } from "./payments.js"
 import { renderPaymentMethod } from "./render.js"
 import type { PaymentMethodRecord } from "./state.js"
+import { isMagicPaymentMethod, testInstrument } from "./test-tokens.js"
 
 export const paymentMethodHandlers = (services: Services): Record<string, OperationHandler> => ({
   GetPaymentMethods: async (context) => {
@@ -86,8 +89,18 @@ export const paymentMethodHandlers = (services: Services): Record<string, Operat
   PostPaymentMethodsPaymentMethodAttach: async (context) => {
     const scope = requestScope(services, context)
     const params = bodyParams(context)
-    const current = resolvePaymentMethod(scope, context.params.payment_method ?? "")
+    const id = context.params.payment_method ?? ""
     const customer = requireParam(params, "customer")
+    // A magic id that cannot be attached fails before it is cloned, so no `pm_` is stored.
+    if (isMagicPaymentMethod(id)) {
+      requireLiveCustomer(scope, customer)
+      assertAttachable(testInstrument(id))
+    }
+    const current = resolvePaymentMethod(scope, id)
+    if (current.customer === null) {
+      requireLiveCustomer(scope, customer)
+      assertAttachable(current.token)
+    }
     return jsonResponse(200, renderPaymentMethod(attachPaymentMethod(scope, current, customer)))
   },
   PostPaymentMethodsPaymentMethodDetach: async (context) => {

@@ -277,10 +277,19 @@ exact vendor errors, account-specific permissions, proration and billing transit
 - Successful and failed invoice purchases emit `INVOICE_PAYMENT_SUCCESS` and
   `INVOICE_PAYMENT_FAILED` alongside `PAYMENT_SUCCESS` and `PAYMENT_FAILED`, with `objectType: "INVOICE"`, `objectId` equal to the invoice ID, and the account ID. Pending payments emit only
   `PAYMENT_PENDING`. Events use both the in-process hook and registered tenant callbacks.
-  `POST /1.0/kb/accounts/{accountId}/invoicePayments` pays full unpaid invoice balances up to
-  `targetDate` (today by default), returning 201, or 204 when none are due. Custom `paymentAmount`
-  and `pluginProperty` return `UNSUPPORTED_INVOICE_PAYMENT`. Successful admin retries also emit
-  the invoice success event.
+  `POST /1.0/kb/accounts/{accountId}/invoicePayments` pays unpaid invoice balances up to
+  `targetDate` (today by default), returning 201, or 204 when none are due (Kill Bill docs).
+  Following the Kill Bill 0.24.16 `payAllInvoices` source (issue #972; **best guess, not
+  oracle-verified**): invoices are paid oldest first (by target date, then invoice number);
+  `paymentAmount` caps the total paid, so the last invoice reached is paid partially and later ones
+  not at all; with `externalPayment=true` an amount above what is owed becomes account credit (a
+  `CREDIT_ADJ`/`CBA_ADJ` credit invoice). A `paymentAmount` that is not a number or is not above 0
+  is refused with 400 `INVALID_PAYMENT_AMOUNT`, an emulator validation rather than an observed
+  Kill Bill error. Each repeatable `pluginProperty=key=value` (key before the first `=`, value the
+  rest) is recorded as `pluginProperties` on every payment transaction it creates, visible in the
+  emulator state (`GET /__admin/billing`); the emulator runs no payment plugins, and
+  `PaymentTransactionJson.properties` stays `null` as without `withPluginInfo`. Successful admin
+  retries also emit the invoice success event.
 
 Unknown account, subscription and invoice IDs retain their existing 404 error envelopes;
 tenant isolation applies to these operations.
@@ -306,6 +315,13 @@ callback and the test clock) on 2026-11-13, issues #737–#742, unless a line sa
 - `GET /1.0/kb/accounts/{id}/bundles?externalKey=` returns only that key's bundles (`[]` when none),
   `bundlesFilter=` only the listed bundle ids, and `GET /1.0/kb/bundles?externalKey=` the tenant's
   bundles with the key, or 404 `SubscriptionApiException` 1084 "Could not find a bundle matching key …".
+- `PUT /1.0/kb/bundles/{bundleId}/renameKey` with `{"bundleId","externalKey"}` sets the bundle's
+  key and answers 204 (issue #971, Kill Bill docs and 0.24.16 source). An id the tenant does not
+  hold is 404 `ObjectDoesNotExist` "Object id=… type=BUNDLE doesn't exist!" (Kill Bill resolves the
+  bundle's account first); a missing `externalKey` is 400 `IllegalArgumentException`. A key another
+  bundle of the tenant holds is refused with 400 naming Kill Bill's unique index
+  `bundles_external_key` and the key is unchanged: **best guess, not oracle-verified** (Kill Bill
+  surfaces this as a database constraint error whose exact status and body were not observed).
 - Custom fields on accounts, subscriptions and invoices: `POST …/customFields [{name, value}]` (201,
   Location the list), `GET` (`CustomFieldJson` list), `PUT [{customFieldId, value}]` and
   `DELETE ?customField=` (204). Each field sends `CUSTOM_FIELD_CREATION` / `_DELETION` (objectType

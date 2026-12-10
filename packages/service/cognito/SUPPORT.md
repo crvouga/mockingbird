@@ -8,7 +8,7 @@ Generated from `openapi.yaml`; do not edit by hand.
 
 | operationId | route | emulator | parity | notes |
 | --- | --- | --- | --- | --- |
-| `CognitoRpc` | `POST /` | ✅ supported | ⚠️ unsafe (opt-in) | PreSignUp and UserMigration rule outcomes are a best guess from AWS docs, not oracle-verified. |
+| `CognitoRpc` | `POST /` | ✅ supported | ⚠️ unsafe (opt-in) | PreSignUp and UserMigration rule outcomes are a best guess from AWS docs, not oracle-verified. ID tokens carry the user's standard and custom:* attributes as claims (email_verified/phone_number_verified as booleans) and generated subs are UUID v4, from the AWS ID-token docs, not oracle-verified. |
 | `Discovery` | `GET /{poolId}/.well-known/openid-configuration` | ✅ supported | ❌ disabled | Namespace-scoped local issuer metadata with configured public origin/prefix. |
 | `Jwks` | `GET /{poolId}/.well-known/jwks.json` | ✅ supported | ❌ disabled | Namespace-scoped RS256 keys; one key signs ID tokens and another signs access tokens as in Cognito; portable snapshots retain the current pair and two prior pairs. |
 | `HostedAuthorize` | `GET /oauth2/authorize` | ✅ supported | ❌ disabled | Best guess from the Cognito docs, not oracle-verified (only Classic stripping prompt before the IdP redirect is oracle-observed); browser redirect flow with an emulator-rendered account picker. |

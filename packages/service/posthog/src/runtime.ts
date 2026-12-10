@@ -13,7 +13,7 @@ import {
 import type { SqliteClient } from "@crvouga/mockingbird-sqlite"
 import { requestToken } from "./body.js"
 import { ACME_FLAG_STATE } from "./flag-state-fixture.js"
-import { adminView, type FlagSpec, flagDetail, parseFlagSpec } from "./flags.js"
+import { adminView, type FlagSpec, flagDetail, normalizeFlagSpecs, parseFlagSpec } from "./flags.js"
 import { document } from "./generated/openapi.js"
 import { exportFlags, parseFlagImport } from "./import.js"
 import { POSTHOG_NAMESPACE, PostHogAPI } from "./index.js"
@@ -298,6 +298,8 @@ const adminRoutes = (
  */
 export const createRuntime = (options: PostHogRuntimeOptions = {}): PostHogRuntime => {
   const tokens = new WeakMap<Request, string>()
+  // Validate boot flags now, not when the first namespace is created or a flag is evaluated.
+  const flags = options.flags ? normalizeFlagSpecs(options.flags) : undefined
   const runtime = createServiceRuntime<PostHogAPI>({
     name: POSTHOG_NAMESPACE,
     document,
@@ -316,7 +318,7 @@ export const createRuntime = (options: PostHogRuntimeOptions = {}): PostHogRunti
         namespace,
         adminPrefix,
         now: clock.now,
-        ...(options.flags ? { flags: options.flags } : {}),
+        ...(flags ? { flags } : {}),
         ...(options.settings ? { settings: options.settings } : {}),
       }),
     describe: () => ({ flagsImportedFrom: ACME_FLAG_STATE.generatedAt ?? null }),

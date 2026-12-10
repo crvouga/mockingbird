@@ -104,6 +104,7 @@
     "@crvouga/mockingbird-service-paddle": "workspace:*",
     "@crvouga/mockingbird-service-payload-cms": "workspace:*",
     "@crvouga/mockingbird-service-persona": "workspace:*",
+    "@crvouga/mockingbird-service-pgbouncer": "workspace:*",
     "@crvouga/mockingbird-service-pharmetika": "workspace:*",
     "@crvouga/mockingbird-service-plane": "workspace:*",
     "@crvouga/mockingbird-service-postgres": "workspace:*",

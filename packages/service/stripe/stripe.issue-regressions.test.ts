@@ -327,3 +327,128 @@ test("raw card numbers preserve their existing off-session results", async () =>
     else expect(result.body.status).toBe("succeeded")
   }
 })
+
+test("issuer-decline test PaymentMethods cannot be attached and store nothing (#975)", async () => {
+  const call = harness()
+  const { body: customer } = await call("/v1/customers", {})
+  const cases = [
+    ["chargeDeclinedIncorrectCvc", "incorrect_cvc", "incorrect_cvc", "cvc"],
+    ["chargeDeclinedProcessingError", "processing_error", "processing_error", undefined],
+    ["visa_chargeDeclinedLostCard", "card_declined", "lost_card", undefined],
+    ["chargeDeclinedLostCard", "card_declined", "lost_card", undefined],
+    ["visa_chargeDeclinedStolenCard", "card_declined", "stolen_card", undefined],
+    ["chargeDeclinedStolenCard", "card_declined", "stolen_card", undefined],
+    [
+      "visa_chargeDeclinedVelocityLimitExceeded",
+      "card_declined",
+      "card_velocity_exceeded",
+      undefined,
+    ],
+    ["chargeDeclinedVelocityLimitExceeded", "card_declined", "card_velocity_exceeded", undefined],
+  ] as const
+  for (const [name, code, decline_code, param] of cases) {
+    const result = await call(`/v1/payment_methods/pm_card_${name}/attach`, {
+      customer: customer.id,
+    })
+    expect(result).toMatchObject({
+      status: 402,
+      body: { error: { type: "card_error", code, decline_code } },
+    })
+    expect(result.body.error.param).toBe(param)
+  }
+  expect(
+    (
+      await call(`/v1/payment_methods/pm_card_chargeDeclinedIncorrectCvc/attach`, {
+        customer: customer.id,
+      })
+    ).body.error.message,
+  ).toBe("Your card's security code is incorrect.")
+  expect((await call(`/v1/payment_methods?customer=${customer.id}&type=card`)).body.data).toEqual(
+    [],
+  )
+  // A token-created card is refused the same way and stays unattached.
+  const { body: lost } = await call("/v1/payment_methods", {
+    type: "card",
+    "card[token]": "tok_visa_chargeDeclinedLostCard",
+  })
+  expect(
+    (await call(`/v1/payment_methods/${lost.id}/attach`, { customer: customer.id })).body.error
+      .decline_code,
+  ).toBe("lost_card")
+  expect((await call(`/v1/payment_methods/${lost.id}`)).body.customer).toBeNull()
+  // An unknown customer is still a 404, not a decline.
+  expect(
+    (await call("/v1/payment_methods/pm_card_chargeDeclinedLostCard/attach", { customer: "cus_x" }))
+      .status,
+  ).toBe(404)
+  // A SetupIntent cannot save one either.
+  const { body: setup } = await call("/v1/setup_intents", {
+    customer: customer.id,
+    payment_method: "pm_card_chargeDeclinedIncorrectCvc",
+    confirm: "true",
+  })
+  expect(setup.error).toMatchObject({ code: "incorrect_cvc", param: "cvc" })
+})
+
+test("Radar-blocked test PaymentMethods attach, then every payment declines as fraudulent (#975)", async () => {
+  const call = harness()
+  const { body: customer } = await call("/v1/customers", {})
+  for (const [name, last4] of [
+    ["chargeDeclinedFraudulent", "0019"],
+    ["radarBlock", "0019"],
+    ["riskLevelHighest", "4954"],
+  ] as const) {
+    const attached = await call(`/v1/payment_methods/pm_card_${name}/attach`, {
+      customer: customer.id,
+    })
+    expect(attached).toMatchObject({
+      status: 200,
+      body: { customer: customer.id, card: { last4 } },
+    })
+    const { body: intent } = await call("/v1/payment_intents", {
+      customer: customer.id,
+      payment_method: attached.body.id,
+      amount: "2000",
+      currency: "usd",
+    })
+    const declined = await call(`/v1/payment_intents/${intent.id}/confirm`, {})
+    expect(declined).toMatchObject({
+      status: 402,
+      body: {
+        error: {
+          type: "card_error",
+          code: "card_declined",
+          decline_code: "fraudulent",
+          message: "Your card was declined.",
+          payment_intent: { status: "requires_payment_method" },
+        },
+      },
+    })
+    const { body: charge } = await call(`/v1/charges/${declined.body.error.charge}`)
+    expect(charge.outcome).toMatchObject({
+      type: "blocked",
+      risk_level: "highest",
+      network_status: "not_sent_to_network",
+    })
+  }
+})
+
+test("issuer-decline test cards decline the payment with Stripe's documented codes (#975)", async () => {
+  const call = harness()
+  for (const [name, code, decline_code] of [
+    ["chargeDeclinedIncorrectCvc", "incorrect_cvc", "incorrect_cvc"],
+    ["chargeDeclinedProcessingError", "processing_error", "processing_error"],
+    ["visa_chargeDeclinedLostCard", "card_declined", "lost_card"],
+    ["visa_chargeDeclinedStolenCard", "card_declined", "stolen_card"],
+    ["visa_chargeDeclinedVelocityLimitExceeded", "card_declined", "card_velocity_exceeded"],
+  ] as const) {
+    expect(
+      await call("/v1/payment_intents", {
+        amount: "500",
+        currency: "usd",
+        payment_method: `pm_card_${name}`,
+        confirm: "true",
+      }),
+    ).toMatchObject({ status: 402, body: { error: { type: "card_error", code, decline_code } } })
+  }
+})

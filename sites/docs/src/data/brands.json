@@ -1186,6 +1186,19 @@
     "logo": "/brands/persona.png",
     "logoSource": "favicon-service"
   },
+  "pgbouncer": {
+    "vendor": "PgBouncer",
+    "website": "https://www.pgbouncer.org",
+    "docs": "https://www.pgbouncer.org/config.html",
+    "description": null,
+    "input": {
+      "website": "https://www.pgbouncer.org",
+      "docs": "https://www.pgbouncer.org/config.html"
+    },
+    "color": null,
+    "logo": "/brands/pgbouncer.svg",
+    "logoSource": "site"
+  },
   "pharmetika": {
     "vendor": "Pharmetika",
     "website": "https://pharmetika.com",

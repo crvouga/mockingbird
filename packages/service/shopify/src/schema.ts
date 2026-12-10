@@ -103,6 +103,18 @@ export const SHOPIFY_SDL = /* GraphQL */ `
     DRAFT
   }
 
+  enum ProductSortKeys {
+    CREATED_AT
+    ID
+    INVENTORY_TOTAL
+    PRODUCT_TYPE
+    PUBLISHED_AT
+    RELEVANCE
+    TITLE
+    UPDATED_AT
+    VENDOR
+  }
+
   enum MetafieldOwnerType {
     ORDER
     DRAFTORDER
@@ -225,8 +237,20 @@ export const SHOPIFY_SDL = /* GraphQL */ `
     handle: String!
     status: ProductStatus!
     vendor: String!
+    variants(first: Int, after: String, last: Int, before: String, reverse: Boolean): ProductVariantConnection!
     metafield(namespace: String, key: String!): Metafield
     metafields(first: Int, after: String, namespace: String): MetafieldConnection!
+  }
+
+  type ProductEdge {
+    cursor: String!
+    node: Product!
+  }
+
+  type ProductConnection {
+    edges: [ProductEdge!]!
+    nodes: [Product!]!
+    pageInfo: PageInfo!
   }
 
   type ProductVariant {
@@ -648,6 +672,16 @@ export const SHOPIFY_SDL = /* GraphQL */ `
       reverse: Boolean
     ): MetafieldDefinitionConnection!
     draftOrder(id: ID!): DraftOrder
+    product(id: ID!): Product
+    products(
+      first: Int
+      after: String
+      last: Int
+      before: String
+      query: String
+      sortKey: ProductSortKeys = ID
+      reverse: Boolean
+    ): ProductConnection!
     productVariant(id: ID!): ProductVariant
     productVariants(
       first: Int

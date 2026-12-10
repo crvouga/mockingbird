@@ -13,6 +13,7 @@ import {
   KillBillState,
   type Payment,
   type PaymentMethod,
+  type PluginProperty,
   type Subscription,
   type Tenant,
   type Transaction,
@@ -29,6 +30,7 @@ export type {
   InvoiceItem,
   Payment,
   PaymentMethod,
+  PluginProperty,
   QueuedBusEvent,
   QueuedNotification,
   Subscription,
@@ -111,6 +113,17 @@ const tagMeta = (tagDefinitionId: string) => {
   return name === undefined ? null : JSON.stringify({ tagDefinitionName: name })
 }
 const money = (value: unknown) => Math.round((Number(value) + Number.EPSILON) * 100) / 100
+/**
+ * Kill Bill's `pluginProperty=key=value` query parameters (repeatable): the key is what precedes the
+ * first `=`, the value the rest (null when there is no `=`).
+ */
+const pluginPropertiesOf = (url: URL): PluginProperty[] =>
+  url.searchParams.getAll("pluginProperty").map((raw) => {
+    const at = raw.indexOf("=")
+    return at < 0
+      ? { key: raw, value: null, isUpdatable: false }
+      : { key: raw.slice(0, at), value: raw.slice(at + 1), isUpdatable: false }
+  })
 const object = (value: unknown): Input =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Input) : {}
 const isoDate = (ms: number) => new Date(ms).toISOString().slice(0, 10)
@@ -432,7 +445,7 @@ export class KillBillAPI {
     )
   }
   /** Kill Bill 0.24.16's 404 for an id it does not hold ("Object id=… type=ACCOUNT doesn't exist!"). */
-  private objectDoesNotExist(type: "ACCOUNT" | "SUBSCRIPTION" | "INVOICE", id: string) {
+  private objectDoesNotExist(type: "ACCOUNT" | "SUBSCRIPTION" | "INVOICE" | "BUNDLE", id: string) {
     return this.javaException(
       404,
       "org.killbill.billing.util.callcontext.InternalCallContextFactory$ObjectDoesNotExist",
@@ -1717,6 +1730,7 @@ export class KillBillAPI {
     invoiceId?: string,
     paymentMethodId?: string,
     external = false,
+    pluginProperties: PluginProperty[] = [],
   ) {
     const account = this.account(accountId, tenantId)
     if (!account) return undefined
@@ -1780,6 +1794,7 @@ export class KillBillAPI {
       paymentAttempts: [],
     }
     const transaction = this.transaction(payment, type, amount, status, transactionExternalKey)
+    if (pluginProperties.length > 0) transaction.pluginProperties = pluginProperties
     payment.transactions = [transaction]
     payment.paymentAttempts = [
       {
@@ -2816,6 +2831,41 @@ export class KillBillAPI {
       ...(url.searchParams.has("requestedDate") ? { requested: true } : {}),
     }
   }
+  /**
+   * PUT /1.0/kb/bundles/{bundleId}/renameKey (issue #971): 204 and the bundle answers to the new key.
+   * Kill Bill 0.24.16 resolves the bundle's account first, so an unknown id is ObjectDoesNotExist
+   * (404, type=BUNDLE). A key another bundle of the tenant holds breaks Kill Bill's unique index
+   * `bundles_external_key`; the emulator answers 400 naming that index (best guess, not
+   * oracle-verified) and leaves the key unchanged.
+   */
+  private renameBundleKey(bundleId: string, body: Input, tenantId: string) {
+    const bundle = this.state.bundles.get(bundleId)
+    if (!bundle || !this.account(bundle.accountId, tenantId))
+      return this.objectDoesNotExist("BUNDLE", bundleId)
+    const externalKey = body.externalKey
+    if (typeof externalKey !== "string" || externalKey === "")
+      return this.javaException(
+        400,
+        "java.lang.IllegalArgumentException",
+        null,
+        "BundleJson externalKey needs to be set",
+      )
+    const taken = this.state.bundles.list({
+      where: (row) =>
+        row.bundleId !== bundleId &&
+        row.externalKey === externalKey &&
+        this.account(row.accountId, tenantId) !== undefined,
+    })
+    if (taken.length > 0)
+      return this.javaException(
+        400,
+        "org.skife.jdbi.v2.exceptions.UnableToExecuteStatementException",
+        null,
+        `java.sql.SQLIntegrityConstraintViolationException: Duplicate entry '${externalKey}' for key 'bundles_external_key'`,
+      )
+    this.state.bundles.insert(bundleId, { ...bundle, externalKey })
+    return this.empty()
+  }
   /** Kill Bill 0.24.16 BundleJson for the account's bundles, optionally only those keyed `externalKey`. */
   private bundlesJson(accountId: string, externalKey: string | null) {
     return this.state.bundles
@@ -3827,13 +3877,30 @@ export class KillBillAPI {
         },
       )
     }
+    // Kill Bill 0.24.16 BundleResource.renameExternalKey -> SubscriptionApi.updateExternalKey (#971).
+    if (
+      parts[0] === "bundles" &&
+      parts[2] === "renameKey" &&
+      parts.length === 3 &&
+      request.method === "PUT"
+    )
+      return this.renameBundleKey(parts[1] as string, body, tenantId)
     if (accountId && parts[2] === "invoicePayments" && request.method === "POST") {
-      if (url.searchParams.has("paymentAmount") || url.searchParams.has("pluginProperty"))
+      // Kill Bill 0.24.16 AccountResource.payAllInvoices (#972): paymentAmount caps the total paid.
+      const rawAmount = url.searchParams.get("paymentAmount")
+      const requestedAmount = rawAmount === null ? undefined : Number(rawAmount)
+      if (
+        rawAmount !== null &&
+        (!/^\s*[+-]?(\d+\.?\d*|\.\d+)\s*$/.test(rawAmount) ||
+          !Number.isFinite(requestedAmount) ||
+          (requestedAmount as number) <= 0)
+      )
         return this.problem(
           400,
-          "UNSUPPORTED_INVOICE_PAYMENT",
-          "Emulator account payments support full balances without plugin properties only",
+          "INVALID_PAYMENT_AMOUNT",
+          `paymentAmount must be a positive number, got '${rawAmount}'`,
         )
+      const pluginProperties = pluginPropertiesOf(url)
       const targetDate = url.searchParams.get("targetDate") ?? isoDate(this.now())
       if (
         !/^\d{4}-\d{2}-\d{2}$/.test(targetDate) ||
@@ -3841,31 +3908,62 @@ export class KillBillAPI {
         isoDate(Date.parse(targetDate)) !== targetDate
       )
         return this.problem(400, "INVALID_DATE", "targetDate must be a valid YYYY-MM-DD date")
-      const unpaid = this.state.invoices.list({
-        where: (invoice) =>
-          invoice.accountId === accountId &&
-          invoice.status !== "VOID" &&
-          this.owed(invoice) > 0 &&
-          invoice.targetDate <= targetDate,
-      })
+      // Oldest first: Kill Bill orders invoices by target date (INVOICE_MODEL_DAO_COMPARATOR); ties
+      // by invoice number (best guess, not oracle-verified).
+      const unpaid = this.state.invoices
+        .list({
+          where: (invoice) =>
+            invoice.accountId === accountId &&
+            invoice.status !== "VOID" &&
+            this.owed(invoice) > 0 &&
+            invoice.targetDate <= targetDate,
+        })
+        .map(({ value }) => value)
+        .sort(
+          (a, b) =>
+            a.targetDate.localeCompare(b.targetDate) ||
+            Number(a.invoiceNumber) - Number(b.invoiceNumber),
+        )
       if (unpaid.length === 0) return this.empty()
       const external = url.searchParams.get("externalPayment") === "true"
       const methodId = external
         ? this.externalPaymentMethod(accountId).paymentMethodId
         : (url.searchParams.get("paymentMethodId") ??
           this.defaultPaymentMethod(accountId)?.paymentMethodId)
-      for (const { value: invoice } of unpaid) {
+      let remaining =
+        requestedAmount === undefined ? Number.POSITIVE_INFINITY : money(requestedAmount as number)
+      let paid = 0
+      for (const invoice of unpaid) {
+        if (remaining <= 0) break
         const owed = this.state.invoices.get(invoice.invoiceId)?.balance ?? 0
-        if (owed > 0)
-          await this.pay(
-            accountId,
-            tenantId,
-            { amount: owed, transactionType: "PURCHASE" },
-            invoice.invoiceId,
-            methodId,
-            external,
-          )
+        const amount = money(Math.min(owed, remaining))
+        if (amount <= 0) continue
+        await this.pay(
+          accountId,
+          tenantId,
+          { amount, transactionType: "PURCHASE" },
+          invoice.invoiceId,
+          methodId,
+          external,
+          pluginProperties,
+        )
+        paid += 1
+        remaining = money(remaining - amount)
       }
+      // Kill Bill 0.24.16 turns what an external paymentAmount leaves over into account credit
+      // (invoiceApi.insertCredits); a payment-method payment leaves it unspent.
+      if (external && Number.isFinite(remaining) && remaining > 0)
+        await this.createInvoice(
+          accountId,
+          tenantId,
+          [
+            { itemType: "CREDIT_ADJ", amount: -remaining },
+            { itemType: "CBA_ADJ", amount: remaining, description: "Adjustment (account credit)" },
+          ],
+          "Credit",
+          { status: "COMMITTED", useCredit: false },
+        )
+      if (paid === 0) return this.empty()
       return this.empty(201, {
         location: this.location(request, `/1.0/kb/accounts/${accountId}/invoices`),
       })

@@ -484,6 +484,31 @@ Challenge transitions, lookup and error details are a best guess, not oracle-ver
 emulator uses its built-in challenge completion endpoint and existing intent webhooks.
 [Stripe's testing cards](https://docs.stripe.com/testing#authentication-and-setup)
 
+### Decline and fraud test cards
+
+- Issuer declines: `pm_card_chargeDeclinedIncorrectCvc` (`incorrect_cvc`, `param: cvc`),
+  `pm_card_chargeDeclinedProcessingError` (`processing_error`),
+  `pm_card_visa_chargeDeclinedLostCard` (`card_declined` / `lost_card`),
+  `pm_card_visa_chargeDeclinedStolenCard` (`stolen_card`) and
+  `pm_card_visa_chargeDeclinedVelocityLimitExceeded` (`card_velocity_exceeded`), with their
+  `tok_*` tokens and card numbers (`4000000000000127`, `…0119`, `…9987`, `…9979`, `…6975`). The
+  `pm_card_chargeDeclined{LostCard,StolenCard,VelocityLimitExceeded}` spellings are accepted too.
+  `POST /v1/payment_methods/{id}/attach` answers 402 `card_error` with the card's decline and
+  stores nothing; a SetupIntent cannot save them; a payment with them declines the same way.
+- Radar blocks: `pm_card_chargeDeclinedFraudulent`, `pm_card_radarBlock` (`4100000000000019`) and
+  `pm_card_riskLevelHighest` (`4000000000004954`, as if Radar's default highest-risk block rule is
+  on) attach normally. Every payment then declines 402 `card_declined` / `fraudulent`, and the
+  charge has `outcome.type: "blocked"`, `risk_level: "highest"`.
+- The older generic decline cards (`pm_card_chargeDeclined`, `…InsufficientFunds`,
+  `…ExpiredCard`) still attach and decline on payment, as before.
+
+The codes and attach refusal follow Stripe's testing docs and were not verified live by us. The
+docs list no decline code for `incorrect_cvc` and `processing_error`; the emulator repeats the
+error code there, as it already does for `expired_card`. Messages other than "Your card was
+declined." and the blocked charge's `outcome` fields are a best guess.
+[Stripe's declined-payment cards](https://docs.stripe.com/testing#declined-payments),
+[Radar test cards](https://docs.stripe.com/radar/testing)
+
 ### Idempotency
 
 POSTs with `Idempotency-Key` go through the shared `IdempotencyStore`, scoped per account: a

@@ -776,3 +776,368 @@ describe("Shopify order identifiers (issue #933)", () => {
     })
   })
 })
+
+const TOKEN_URL = `${SHOP}/admin/oauth/access_token`
+const GRAPHQL_URL = `${SHOP}/admin/api/2026-10/graphql.json`
+
+/** POST the token endpoint form-encoded (as Shopify's docs show) or as JSON. */
+const requestToken = (
+  runtime: ReturnType<typeof createRuntime>,
+  fields: Record<string, string>,
+  as: "form" | "json" = "form",
+) =>
+  runtime.fetch(
+    new Request(TOKEN_URL, {
+      method: "POST",
+      headers: {
+        "content-type": as === "form" ? "application/x-www-form-urlencoded" : "application/json",
+        accept: "application/json",
+      },
+      body: as === "form" ? new URLSearchParams(fields).toString() : JSON.stringify(fields),
+    }),
+  )
+
+const graphqlWith = (
+  runtime: ReturnType<typeof createRuntime>,
+  token: string,
+  query: string,
+  variables: Record<string, unknown> = {},
+) =>
+  runtime.fetch(
+    new Request(GRAPHQL_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-shopify-access-token": token },
+      body: JSON.stringify({ query, variables }),
+    }),
+  )
+
+const putSettings = (runtime: ReturnType<typeof createRuntime>, body: unknown) =>
+  runtime.fetch(
+    new Request(`${SHOP}/__admin/settings`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  )
+
+const GRANT = { grant_type: "client_credentials", client_id: "app-id", client_secret: "app-secret" }
+
+describe("Shopify client credentials grant (issue #973)", () => {
+  test("1. configured credentials get a token that authenticates Admin GraphQL", async () => {
+    const runtime = createRuntime({
+      clock: createClock(() => NOW),
+      settings: {
+        accessTokens: ["shpat_fixed_only"],
+        clientId: "app-id",
+        clientSecret: "app-secret",
+        scopes: ["read_products", "read_orders"],
+      },
+    })
+    for (const as of ["form", "json"] as const) {
+      const response = await requestToken(runtime, GRANT, as)
+      expect(response.status).toBe(200)
+      const body = (await response.json()) as Record<string, unknown>
+      expect(body).toEqual({
+        access_token: expect.stringMatching(/^shpat_[0-9a-f]{32}$/),
+        scope: "read_products,read_orders",
+        expires_in: 86399,
+      })
+      // Accepted even though settings.accessTokens is an allow-list without it.
+      const graphql = await graphqlWith(runtime, body.access_token as string, "{ shop { name } }")
+      expect(graphql.status).toBe(200)
+      expect(await graphql.json()).toMatchObject({
+        data: { shop: { name: DEFAULT_SETTINGS.shopName } },
+      })
+    }
+    // Existing fixed tokens keep working; unknown ones still fail.
+    expect((await graphqlWith(runtime, "shpat_fixed_only", "{ shop { name } }")).status).toBe(200)
+    expect((await graphqlWith(runtime, "shpat_unknown", "{ shop { name } }")).status).toBe(401)
+  })
+
+  test("1b. with no credentials configured any non-empty pair is accepted", async () => {
+    const runtime = createRuntime({ clock: createClock(() => NOW) })
+    const response = await requestToken(runtime, {
+      grant_type: "client_credentials",
+      client_id: "anything",
+      client_secret: "goes",
+    })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({
+      scope: DEFAULT_SETTINGS.scopes.join(","),
+      expires_in: 86399,
+    })
+    const empty = await requestToken(runtime, { grant_type: "client_credentials", client_id: "x" })
+    expect(empty.status).toBe(401)
+    expect(await empty.json()).toMatchObject({ error: "invalid_client" })
+  })
+
+  test("2. a missing or other grant_type is unsupported_grant_type", async () => {
+    const runtime = createRuntime({ clock: createClock(() => NOW) })
+    for (const grant_type of [undefined, "authorization_code", "refresh_token"]) {
+      const { grant_type: _, ...rest } = GRANT
+      const response = await requestToken(runtime, grant_type ? { ...rest, grant_type } : rest)
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ error: "unsupported_grant_type" })
+    }
+    const assertion = await requestToken(runtime, {
+      grant_type: "client_credentials",
+      client_id: "app-id",
+      client_assertion_type: "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+      client_assertion: "a.b.c",
+    })
+    expect(assertion.status).toBe(400)
+    expect(await assertion.json()).toMatchObject({ error: "invalid_request" })
+    expect(runtime.instance("default").state.accessTokenGrants.count()).toBe(0)
+  })
+
+  test("3. a client_id or client_secret mismatch is invalid_client", async () => {
+    const runtime = createRuntime({ clock: createClock(() => NOW) })
+    expect(
+      (
+        await putSettings(runtime, {
+          clientId: "app-id",
+          clientSecret: "app-secret",
+          tokenTtlSeconds: 60,
+        })
+      ).status,
+    ).toBe(200)
+    for (const mismatch of [{ client_id: "other" }, { client_secret: "wrong" }]) {
+      const response = await requestToken(runtime, { ...GRANT, ...mismatch })
+      expect(response.status).toBe(401)
+      expect(await response.json()).toMatchObject({ error: "invalid_client" })
+    }
+    expect(runtime.instance("default").state.accessTokenGrants.count()).toBe(0)
+    expect((await putSettings(runtime, { tokenTtlSeconds: 0 })).status).toBe(400)
+    expect((await putSettings(runtime, { clientSecret: "" })).status).toBe(400)
+  })
+
+  test("4. the token expires after expires_in on the namespace clock", async () => {
+    const runtime = createRuntime({
+      clock: createClock(() => NOW),
+      settings: { tokenTtlSeconds: 60 },
+    })
+    const issued = (await (await requestToken(runtime, GRANT)).json()) as {
+      access_token: string
+      expires_in: number
+    }
+    expect(issued.expires_in).toBe(60)
+    const advance = (by: string) =>
+      runtime.fetch(
+        new Request(`${SHOP}/__admin/clock`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ advance: by }),
+        }),
+      )
+    await advance("59s")
+    expect((await graphqlWith(runtime, issued.access_token, "{ shop { name } }")).status).toBe(200)
+    await advance("1s")
+    const expired = await graphqlWith(runtime, issued.access_token, "{ shop { name } }")
+    expect(expired.status).toBe(401)
+    expect(await expired.json()).toEqual({
+      errors: "[API] Invalid API key or access token (unrecognized login or wrong password)",
+    })
+  })
+
+  test("a token issued inside a namespace routes there by itself", async () => {
+    const runtime = createRuntime({ clock: createClock(() => NOW) })
+    const response = await runtime.fetch(
+      new Request(TOKEN_URL, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          "x-mockingbird-namespace": "tenant-a",
+        },
+        body: new URLSearchParams(GRANT).toString(),
+      }),
+    )
+    const { access_token } = (await response.json()) as { access_token: string }
+    expect(runtime.instance("tenant-a").state.accessTokenGrants.has(access_token)).toBe(true)
+    expect((await graphqlWith(runtime, access_token, "{ shop { name } }")).status).toBe(200)
+  })
+})
+
+const PRODUCTS_QUERY = `query Products($first: Int, $after: String, $query: String, $sortKey: ProductSortKeys, $reverse: Boolean) {
+  products(first: $first, after: $after, query: $query, sortKey: $sortKey, reverse: $reverse) {
+    nodes { id title status handle variants(first: 10) { nodes { id title sku price inventoryQuantity } } }
+    edges { cursor node { id } }
+    pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
+  }
+}`
+
+type ProductsPage = {
+  data?: {
+    products: {
+      nodes: Array<{
+        id: string
+        title: string
+        status: string
+        handle: string
+        variants: { nodes: Array<Record<string, unknown>> }
+      }>
+      edges: Array<{ cursor: string; node: { id: string } }>
+      pageInfo: {
+        hasNextPage: boolean
+        hasPreviousPage: boolean
+        startCursor: string | null
+        endCursor: string | null
+      }
+    }
+  }
+  errors?: Array<{ message: string; extensions?: { code?: string } }>
+}
+
+const SEEDED = [
+  {
+    title: "Seeded Hoodie",
+    status: "DRAFT" as const,
+    variants: [
+      { title: "Large", sku: "SEED-HOOD-L", price: "55.00", inventoryQuantity: 3 },
+      { title: "X-Large", sku: "SEED-HOOD-XL", price: "57.00", inventoryQuantity: 0 },
+    ],
+  },
+]
+
+describe("Shopify products connection (issue #974)", () => {
+  const products = async (
+    runtime: ReturnType<typeof createRuntime>,
+    variables: Record<string, unknown>,
+  ) => (await (await graphqlWith(runtime, TOKEN, PRODUCTS_QUERY, variables)).json()) as ProductsPage
+
+  test("1. products(first: 1) returns one product with nested variants and pageInfo", async () => {
+    const runtime = createRuntime({ clock: createClock(() => NOW), products: SEEDED })
+    const page = await products(runtime, { first: 1 })
+    expect(page.errors).toBeUndefined()
+    expect(page.data?.products.nodes).toEqual([
+      {
+        id: "gid://shopify/Product/7000000001",
+        title: "Mockingbird Tee",
+        status: "ACTIVE",
+        handle: "mockingbird-tee",
+        variants: {
+          nodes: [
+            {
+              id: TEE_S,
+              title: "Small",
+              sku: "MB-TEE-S",
+              price: "25.00",
+              inventoryQuantity: 40,
+            },
+            {
+              id: "gid://shopify/ProductVariant/41000000002",
+              title: "Medium",
+              sku: "MB-TEE-M",
+              price: "25.00",
+              inventoryQuantity: 25,
+            },
+          ],
+        },
+      },
+    ])
+    const { pageInfo, edges } = page.data?.products ?? { pageInfo: undefined, edges: [] }
+    expect(pageInfo).toMatchObject({ hasNextPage: true, hasPreviousPage: false })
+    expect(pageInfo?.endCursor).toBe(edges[0]?.cursor)
+  })
+
+  test("2. after: endCursor pages to the end; an unrecognized cursor is BAD_REQUEST", async () => {
+    const runtime = createRuntime({ clock: createClock(() => NOW), products: SEEDED })
+    const seen: string[] = []
+    let after: string | null = null
+    for (let guard = 0; guard < 10; guard++) {
+      const page: ProductsPage = await products(runtime, { first: 1, ...(after ? { after } : {}) })
+      const connection = page.data?.products
+      seen.push(...(connection?.nodes.map((node) => node.title) ?? []))
+      expect(connection?.pageInfo.hasPreviousPage).toBe(after !== null)
+      if (!connection?.pageInfo.hasNextPage) break
+      after = connection.pageInfo.endCursor
+    }
+    expect(seen).toEqual(["Mockingbird Tee", "Mockingbird Mug", "Seeded Hoodie"])
+    const seeded = await products(runtime, { first: 5, query: "title:hoodie" })
+    expect(seeded.data?.products.nodes[0]?.variants.nodes).toMatchObject([
+      { title: "Large", sku: "SEED-HOOD-L", price: "55.00", inventoryQuantity: 3 },
+      { title: "X-Large", sku: "SEED-HOOD-XL", price: "57.00", inventoryQuantity: 0 },
+    ])
+    for (const cursor of ["not-a-cursor", btoa("{}")]) {
+      const bad = await products(runtime, { first: 1, after: cursor })
+      expect(bad.data).toBeNull()
+      expect(bad.errors?.[0]?.extensions?.code).toBe("BAD_REQUEST")
+    }
+    // A cursor from an id-sorted page cannot continue a TITLE-sorted one.
+    const byId = await products(runtime, { first: 1 })
+    const mixed = await products(runtime, {
+      first: 1,
+      sortKey: "TITLE",
+      after: byId.data?.products.pageInfo.endCursor,
+    })
+    expect(mixed.errors?.[0]?.extensions?.code).toBe("BAD_REQUEST")
+  })
+
+  test("3. status: and title filters return only matches; unsupported syntax errors", async () => {
+    const runtime = createRuntime({ clock: createClock(() => NOW), products: SEEDED })
+    const titles = async (query: string) =>
+      (await products(runtime, { first: 10, query })).data?.products.nodes.map((n) => n.title)
+    expect(await titles("status:active")).toEqual(["Mockingbird Tee", "Mockingbird Mug"])
+    expect(await titles("status:draft")).toEqual(["Seeded Hoodie"])
+    expect(await titles("status:active,draft")).toHaveLength(3)
+    expect(await titles("mug")).toEqual(["Mockingbird Mug"])
+    expect(await titles('title:"Mockingbird Tee"')).toEqual(["Mockingbird Tee"])
+    expect(await titles("sku:SEED-HOOD-XL")).toEqual(["Seeded Hoodie"])
+    expect(await titles("mockingbird AND status:active")).toEqual([
+      "Mockingbird Tee",
+      "Mockingbird Mug",
+    ])
+    for (const query of ["tee OR mug", "-status:draft", "tag:sale", "updated_at:>2020"]) {
+      const page = await products(runtime, { first: 10, query })
+      expect(page.data).toBeNull()
+      expect(page.errors?.[0]?.extensions?.code).toBe("MOCKINGBIRD_UNSUPPORTED")
+    }
+  })
+
+  test("sortKey TITLE and reverse page consistently; unsupported sort keys error", async () => {
+    const runtime = createRuntime({ clock: createClock(() => NOW), products: SEEDED })
+    const first = await products(runtime, { first: 2, sortKey: "TITLE", reverse: true })
+    expect(first.data?.products.nodes.map((n) => n.title)).toEqual([
+      "Seeded Hoodie",
+      "Mockingbird Tee",
+    ])
+    const rest = await products(runtime, {
+      first: 2,
+      sortKey: "TITLE",
+      reverse: true,
+      after: first.data?.products.pageInfo.endCursor,
+    })
+    expect(rest.data?.products.nodes.map((n) => n.title)).toEqual(["Mockingbird Mug"])
+    expect(rest.data?.products.pageInfo.hasNextPage).toBe(false)
+    const created = await products(runtime, { first: 1, sortKey: "CREATED_AT" })
+    expect(created.errors?.[0]?.extensions?.code).toBe("MOCKINGBIRD_UNSUPPORTED")
+  })
+
+  test("POST /__admin/products seeds a product with nested variants", async () => {
+    const runtime = createRuntime({ clock: createClock(() => NOW) })
+    const seed = (body: unknown) =>
+      runtime.fetch(
+        new Request(`${SHOP}/__admin/products`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      )
+    const created = await seed({
+      title: "Admin Cap",
+      vendor: "Caps Co",
+      variants: [{ sku: "CAP-1", price: "9.99", inventoryQuantity: 7 }],
+    })
+    expect(created.status).toBe(201)
+    expect(await created.json()).toMatchObject({
+      product: { id: "7000000003", title: "Admin Cap", handle: "admin-cap", status: "ACTIVE" },
+      variants: [{ id: "41000000004", title: "Default Title", sku: "CAP-1", price: "9.99" }],
+    })
+    const page = await products(runtime, { first: 5, query: "vendor:'Caps Co'" })
+    expect(page.data?.products.nodes).toMatchObject([
+      { title: "Admin Cap", variants: { nodes: [{ sku: "CAP-1", inventoryQuantity: 7 }] } },
+    ])
+    expect((await seed({ id: "7000000001", title: "Dup" })).status).toBe(409)
+    expect((await seed({ title: "" })).status).toBe(400)
+    expect((await seed({ title: "Bad", status: "LIVE" })).status).toBe(400)
+  })
+})

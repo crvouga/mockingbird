@@ -791,7 +791,7 @@ export class FirstPromoterAPI implements FetchAPI {
       return promoter && enrolment ? { promoter, enrolment, tid: null } : undefined
     }
     if (typeof body.promo_code === "string" && this.state.current().promoCodeCreatesReferral) {
-      const code = this.state.promoCodes.get(body.promo_code)
+      const code = this.state.promoCode(body.promo_code)
       const owner = code ? this.commissions.enrolment(code.promoter_campaign_id) : undefined
       const promoter = live(owner?.promoter)
       return promoter && owner ? { promoter, enrolment: owner.entry, tid: null } : undefined
@@ -848,7 +848,7 @@ export class FirstPromoterAPI implements FetchAPI {
       return missing()
     if (
       typeof body.promo_code === "string" &&
-      this.state.promoCodes.get(body.promo_code)?.promoter_campaign_id !== enrolment.id
+      this.state.promoCode(body.promo_code)?.promoter_campaign_id !== enrolment.id
     )
       return missing()
     const saleAmount = Number(body.amount)

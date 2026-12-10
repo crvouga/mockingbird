@@ -393,6 +393,25 @@ paths:
       responses:
         "200": { description: "The tenant's bundles with that external key" }
         "404": { description: "SubscriptionApiException 1084, no bundle with that key" }
+  /1.0/kb/bundles/{bundleId}/renameKey:
+    parameters: [{ name: bundleId, in: path, required: true, schema: { type: string } }]
+    put:
+      operationId: RenameBundleKey
+      description: Sets a new external key on the bundle (Kill Bill 0.24.16 BundleResource.renameExternalKey). A key another bundle of the tenant holds answers 400 naming the unique index bundles_external_key (best guess, not oracle-verified).
+      x-mockingbird: { supported: true, reason: "From Kill Bill docs and 0.24.16 source; duplicate-key 400 is a best guess, not oracle-verified", parity: { enabled: true, safe: false } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                bundleId: { type: string }
+                externalKey: { type: string }
+      responses:
+        "204": { description: Bundle external key renamed }
+        "400": { description: "Missing externalKey, or the key is held by another bundle (bundles_external_key)" }
+        "404": { description: "ObjectDoesNotExist, no bundle with that id in the tenant" }
   /1.0/kb/accounts/{accountId}/customFields:
     parameters: [{ name: accountId, in: path, required: true, schema: { type: string } }]
     get:
@@ -853,16 +872,18 @@ paths:
     parameters: [{ name: accountId, in: path, required: true, schema: { type: string } }]
     post:
       operationId: PayAccountInvoices
-      description: Best guess, not oracle-verified; pays full outstanding balances and emits invoice payment events. Partial paymentAmount and pluginProperty options are explicitly unsupported.
-      x-mockingbird: { supported: true, reason: "Best guess, not oracle-verified; full balances only; paymentAmount and pluginProperty explicitly unsupported", parity: { enabled: true, safe: false } }
+      description: Pays unpaid invoices oldest first (Kill Bill 0.24.16 AccountResource.payAllInvoices source). paymentAmount caps the total, the last invoice paid partially; an external payment's leftover becomes account credit. pluginProperty values are recorded on each payment transaction. Best guess, not oracle-verified.
+      x-mockingbird: { supported: true, reason: "Best guess, not oracle-verified; from Kill Bill 0.24.16 source and docs", parity: { enabled: true, safe: false } }
       parameters:
         - { name: targetDate, in: query, schema: { type: string, format: date } }
         - { name: externalPayment, in: query, schema: { type: boolean } }
         - { name: paymentMethodId, in: query, schema: { type: string } }
+        - { name: paymentAmount, in: query, description: "Total amount to pay across invoices (default the total balance)", schema: { type: string } }
+        - { name: pluginProperty, in: query, description: "key=value, repeatable", schema: { type: array, items: { type: string } }, style: form, explode: true }
       responses:
         "201": { description: Payments attempted; Location points to account invoices }
         "204": { description: No outstanding invoices }
-        "400": { description: Invalid payment method, date, or unsupported payment options }
+        "400": { description: Invalid payment method, date, or paymentAmount (not a number, or not above 0) }
         "404": { description: Account not found }
   /1.0/kb/subscriptions/{subscriptionId}:
     parameters: [{ name: subscriptionId, in: path, required: true, schema: { type: string } }]

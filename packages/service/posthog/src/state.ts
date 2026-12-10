@@ -131,9 +131,10 @@ export class PostHogState {
       name: spec.name ?? existing?.name ?? "",
       active: spec.active ?? true,
       deleted: false,
-      default: spec.default,
-      payload: spec.payload,
-      overrides: spec.overrides,
+      // Defaults mirror the admin route so a partial spec can never reach evaluation (#969).
+      default: spec.default ?? null,
+      payload: spec.payload ?? null,
+      overrides: spec.overrides ?? [],
       ...(spec.filters ? { filters: spec.filters } : {}),
       ...(spec.rolloutPercentage != null ? { rolloutPercentage: spec.rolloutPercentage } : {}),
       version: (existing?.version ?? 0) + 1,
