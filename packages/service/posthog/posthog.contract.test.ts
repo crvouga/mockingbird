@@ -269,3 +269,56 @@ describe("contract: presets, journal, admin errors", () => {
     }
   })
 })
+
+describe("boot flags (#969)", () => {
+  const evaluate = (runtime: ReturnType<typeof createRuntime>) =>
+    runtime.fetch(
+      new Request(`${HOST}/flags/?v=2`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token: "phc_x", distinct_id: "u1" }),
+      }),
+    )
+
+  test("a FlagSpec without overrides or payload boots and evaluates", async () => {
+    const runtime = createRuntime({
+      flags: {
+        sample_flag: { default: true },
+        variant_flag: { default: "test", payload: '{"a":1}' },
+      },
+    })
+    const response = await evaluate(runtime)
+    expect(response.status).toBe(200)
+    const { flags } = (await response.json()) as {
+      flags: Record<
+        string,
+        { enabled: boolean; variant: string | null; metadata: { payload?: string } }
+      >
+    }
+    expect(flags.sample_flag?.enabled).toBe(true)
+    expect(flags.sample_flag?.metadata.payload).toBeUndefined()
+    expect(flags.variant_flag?.variant).toBe("test")
+    expect(flags.variant_flag?.metadata.payload).toBe('{"a":1}')
+  })
+
+  test("a spec with only overrides is absent for everyone else", async () => {
+    const runtime = createRuntime({
+      flags: { only_u2: { overrides: [{ distinct_id: "u2", value: true }] } },
+    })
+    const { flags } = (await (await evaluate(runtime)).json()) as { flags: Record<string, unknown> }
+    expect(flags.only_u2).toBeUndefined()
+  })
+
+  test("invalid boot flag shapes are rejected eagerly with a clear error", () => {
+    const bad = (spec: unknown) => () => createRuntime({ flags: { broken: spec } as never })
+    expect(bad({ default: true, overrides: "nope" })).toThrow(/broken: overrides must be a list/)
+    expect(bad({ default: true, overrides: [{ value: true }] })).toThrow(
+      /broken: each override needs distinct_id or email/,
+    )
+    expect(bad({ default: 42 })).toThrow(/broken: default must be/)
+    expect(bad({ default: true, payload: { a: 1 } })).toThrow(
+      /broken: payload must be a JSON string/,
+    )
+    expect(bad("yes")).toThrow(/broken: expected an object/)
+  })
+})

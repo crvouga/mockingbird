@@ -132,9 +132,54 @@ const codeDeliveryDetails = (user: CognitoUser) => {
     AttributeName: ATTRIBUTE_FOR[medium],
   }
 }
+/**
+ * A user's attributes as the API lists them: `sub` once, first, from `user.sub`; a stored `sub`
+ * attribute (a seed may carry one) never repeats it.
+ */
+const listedAttributes = (user: CognitoUser): CognitoAttribute[] => [
+  { Name: "sub", Value: user.sub },
+  ...user.attributes.filter((attribute) => attribute.Name !== "sub"),
+]
+/**
+ * Claims an ID token sets itself; a user attribute of the same name never overrides one.
+ * https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-the-id-token.html
+ */
+const RESERVED_ID_CLAIMS = new Set([
+  "sub",
+  "iss",
+  "aud",
+  "exp",
+  "iat",
+  "nbf",
+  "jti",
+  "auth_time",
+  "token_use",
+  "nonce",
+  "at_hash",
+  "origin_jti",
+  "event_id",
+  "identities",
+  "username",
+  "client_id",
+  "scope",
+])
+/** Attributes the ID token types as booleans; every other attribute is a string claim. */
+const BOOLEAN_CLAIMS = new Set(["email_verified", "phone_number_verified"])
+/**
+ * The user's attributes as top-level ID-token claims (standard and `custom:*`), with the
+ * `*_verified` flags as booleans. Reserved and `cognito:*` claim names are left to the token.
+ */
+const attributeClaims = (user: CognitoUser): Record<string, unknown> => {
+  const claims: Record<string, unknown> = {}
+  for (const { Name, Value } of user.attributes) {
+    if (Value === undefined || RESERVED_ID_CLAIMS.has(Name) || Name.startsWith("cognito:")) continue
+    claims[Name] = BOOLEAN_CLAIMS.has(Name) ? Value === "true" : Value
+  }
+  return claims
+}
 /** A user as ListUsers and AdminCreateUser return it; AttributesToGet narrows the attributes. */
 const publicUser = (user: CognitoUser, attributesToGet?: unknown) => {
-  const attributes = [{ Name: "sub", Value: user.sub }, ...user.attributes]
+  const attributes = listedAttributes(user)
   return {
     Username: user.username,
     Attributes: Array.isArray(attributesToGet)
@@ -985,10 +1030,11 @@ export class CognitoAPI {
       scope: oauth.scope ?? "aws.cognito.signin.user.admin",
     })
     const id = await signer.sign({
+      // Attributes go first, so the token's own claims below always win.
+      ...attributeClaims(user),
+      email_verified: attr(user, "email_verified") === "true",
       ...common,
       "cognito:username": user.username,
-      email: attr(user, "email"),
-      email_verified: attr(user, "email_verified") === "true",
       ...(identities.length ? { identities } : {}),
       ...(oauth.nonce !== undefined ? { nonce: oauth.nonce } : {}),
       aud: clientId,
@@ -1321,7 +1367,7 @@ export class CognitoAPI {
       if (!user) return this.error("NotAuthorizedException", "Access Token has been revoked")
       return this.response({
         Username: user.username,
-        UserAttributes: [{ Name: "sub", Value: user.sub }, ...user.attributes],
+        UserAttributes: listedAttributes(user),
       })
     }
     if (target === "ChangePassword") {

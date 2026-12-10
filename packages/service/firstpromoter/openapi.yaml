@@ -252,6 +252,7 @@ paths:
       operationId: GetPromoter
       x-mockingbird:
         supported: true
+        reason: "`find_by=promo_code` matches case-insensitively: best guess from a reporter's live observation (#970), not in the vendor docs and not oracle-verified by us."
         parity:
           enabled: true
           safe: true

@@ -187,12 +187,24 @@ export const adminView = (flag: FlagRecord) => ({
   updated_at: flag.updated_at,
 })
 
-/** Body of `PUT /__admin/flags/:key`, validated. */
+/**
+ * A flag definition: the validated body of `PUT /__admin/flags/:key`, and what
+ * `createRuntime({ flags })` / `new PostHogAPI({ flags })` boot with. Omitted fields default
+ * like the admin route: `default` → `null` (absent), `payload` → `null`, `overrides` → `[]`.
+ */
 export type FlagSpec = {
   filters?: Record<string, unknown>
   rolloutPercentage?: number | null
   name?: string
   active?: boolean
+  default?: FlagValue | null
+  /** The JSON **string** sent as `metadata.payload` (see {@link payloadString}). */
+  payload?: string | null
+  overrides?: FlagOverride[]
+}
+
+/** A {@link FlagSpec} with every defaultable field filled in. */
+export type NormalizedFlagSpec = FlagSpec & {
   default: FlagValue | null
   payload: string | null
   overrides: FlagOverride[]
@@ -202,7 +214,7 @@ const isValue = (value: unknown): value is FlagValue =>
   typeof value === "boolean" || (typeof value === "string" && value.length > 0)
 
 /** Parse `{default?, payload?, overrides?, active?, name?}`; a string is the error. */
-export const parseFlagSpec = (body: unknown): FlagSpec | string => {
+export const parseFlagSpec = (body: unknown): NormalizedFlagSpec | string => {
   if (body === undefined) return { default: null, payload: null, overrides: [] }
   if (!isRecord(body)) return "expected a JSON object"
   const value = body.default ?? body.value
@@ -244,6 +256,84 @@ export const parseFlagSpec = (body: unknown): FlagSpec | string => {
     payload: payloadString(body.payload),
     overrides,
   }
+}
+
+const isPayload = (value: unknown): value is string | null | undefined =>
+  value === undefined || value === null || typeof value === "string"
+
+/**
+ * Check and fill in a programmatic {@link FlagSpec} (boot `flags`). Unlike
+ * {@link parseFlagSpec} (which takes admin JSON with raw payload values), payloads here are
+ * already JSON strings and overrides use the typed shape. A string is the error.
+ */
+export const normalizeFlagSpec = (spec: unknown): NormalizedFlagSpec | string => {
+  if (!isRecord(spec)) return "expected an object {default?, payload?, overrides?, …}"
+  if (spec.default !== undefined && spec.default !== null && !isValue(spec.default)) {
+    return "default must be true, false, a variant string, or null (absent)"
+  }
+  if (!isPayload(spec.payload)) {
+    return "payload must be a JSON string or null (use payloadString(value))"
+  }
+  const overrides: FlagOverride[] = []
+  if (spec.overrides !== undefined) {
+    if (!Array.isArray(spec.overrides)) return "overrides must be a list"
+    for (const each of spec.overrides) {
+      if (!isRecord(each)) return "each override is {distinct_id?|email?, value, payload?}"
+      if (each.distinct_id === undefined && each.email === undefined) {
+        return "each override needs distinct_id or email"
+      }
+      if (each.distinct_id !== undefined && typeof each.distinct_id !== "string") {
+        return "override distinct_id must be a string"
+      }
+      if (each.email !== undefined && typeof each.email !== "string") {
+        return "override email must be a string"
+      }
+      if (!isValue(each.value)) return "override value must be true, false or a variant string"
+      if (!isPayload(each.payload)) {
+        return "override payload must be a JSON string or null (use payloadString(value))"
+      }
+      overrides.push({
+        ...(each.distinct_id !== undefined ? { distinct_id: each.distinct_id } : {}),
+        ...(each.email !== undefined ? { email: each.email } : {}),
+        value: each.value,
+        ...(each.payload !== undefined ? { payload: each.payload } : {}),
+      })
+    }
+  }
+  if (spec.active !== undefined && typeof spec.active !== "boolean") return "active must be boolean"
+  if (spec.name !== undefined && typeof spec.name !== "string") return "name must be a string"
+  if (
+    spec.rolloutPercentage !== undefined &&
+    spec.rolloutPercentage !== null &&
+    typeof spec.rolloutPercentage !== "number"
+  ) {
+    return "rolloutPercentage must be a number or null"
+  }
+  if (spec.filters !== undefined) {
+    if (!isRecord(spec.filters)) return "filters must be an object"
+    const error = validateFilters(spec.filters)
+    if (error) return error
+  }
+  return {
+    ...(spec as FlagSpec),
+    default: (spec.default ?? null) as FlagValue | null,
+    payload: spec.payload ?? null,
+    overrides,
+  }
+}
+
+/** Normalize every boot flag, throwing a `TypeError` naming the first invalid key. */
+export const normalizeFlagSpecs = (
+  specs: Record<string, FlagSpec>,
+): Record<string, NormalizedFlagSpec> => {
+  if (!isRecord(specs)) throw new TypeError("posthog flags: expected {<key>: FlagSpec}")
+  const out: Record<string, NormalizedFlagSpec> = Object.create(null)
+  for (const [key, spec] of Object.entries(specs)) {
+    const normalized = normalizeFlagSpec(spec)
+    if (typeof normalized === "string") throw new TypeError(`posthog flags: ${key}: ${normalized}`)
+    out[key] = normalized
+  }
+  return out
 }
 
 // ---- The management API's `filters` shape (read by management clients) ----
@@ -313,7 +403,7 @@ export const restView = (flag: FlagRecord) => {
 }
 
 /** Keep the management definition intact so it can be read back and evaluated. */
-export const fromFilters = (filters: unknown): FlagSpec => ({
+export const fromFilters = (filters: unknown): NormalizedFlagSpec => ({
   ...(isRecord(filters) ? { filters } : {}),
   default: false,
   payload: null,

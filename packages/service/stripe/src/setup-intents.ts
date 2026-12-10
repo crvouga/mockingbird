@@ -17,7 +17,7 @@ import { paymentMethodFromParams, requestThreeDSecure } from "./payment-intents.
 import { attachPaymentMethod } from "./payments.js"
 import { renderPaymentMethod, renderSetupIntent } from "./render.js"
 import { type PaymentMethodRecord, type SetupIntentRecord, seconds } from "./state.js"
-import { authenticationFor, chargeOutcomeFor } from "./test-tokens.js"
+import { attachDeclineFor, authenticationFor, chargeOutcomeFor } from "./test-tokens.js"
 
 const requireSetupIntent = (scope: RequestScope, id: string) => {
   const intent = scope.account.setupIntents.get(id)
@@ -41,12 +41,14 @@ export const confirmSetup = (
   const authentication = authenticationFor(outcome, intent.request_three_d_secure)
   // A card that declines every charge still attaches (`tok_chargeCustomerFail`); insufficient
   // funds only shows up when money moves. Generic declines and expired cards fail the setup.
+  // Cards that simulate issuer declines (lost, stolen, incorrect CVC, …) cannot be saved either.
   const decline =
-    outcome.kind === "card_error" &&
+    attachDeclineFor(method.token) ??
+    (outcome.kind === "card_error" &&
     method.token !== "tok_chargeCustomerFail" &&
     (outcome.decline_code === "generic_decline" || outcome.decline_code === "expired_card")
       ? outcome
-      : authentication?.lookupFailure
+      : authentication?.lookupFailure)
   if (decline !== undefined) {
     const rendered = renderPaymentMethod(method)
     const failed: SetupIntentRecord = {
@@ -58,6 +60,7 @@ export const confirmSetup = (
         decline_code: decline.decline_code,
         doc_url: `https://stripe.com/docs/error-codes/${decline.code.replace(/_/g, "-")}`,
         message: decline.message,
+        ...(decline.param ? { param: decline.param } : {}),
         payment_method: rendered,
         payment_method_type: "card",
         type: "card_error",
@@ -67,6 +70,7 @@ export const confirmSetup = (
     const renderedIntent = renderSetupIntent(failed)
     scope.emit("setup_intent.setup_failed", renderedIntent)
     throw cardError(decline.message, decline.code, decline.decline_code, {
+      ...(decline.param ? { param: decline.param } : {}),
       payment_method: rendered,
       setup_intent: renderedIntent,
     })

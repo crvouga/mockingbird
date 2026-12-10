@@ -48,6 +48,45 @@ describe("FirstPromoter promoter lookup by find_by", () => {
     )
   })
 
+  // #970: reporter-observed live behavior (best guess; the vendor docs say nothing about case).
+  test("promo_code matching is case-insensitive; re-seeding a code in another case replaces it", async () => {
+    const { json } = harness()
+    const first = (await json(
+      "/__admin/promoters",
+      { email: "case@example.test" },
+      201,
+    )) as Promoter
+    const second = (await json(
+      "/__admin/promoters",
+      { email: "case2@example.test" },
+      201,
+    )) as Promoter
+    await json(
+      "/__admin/promo-codes",
+      { promo_code: "SAVE20", promoter_campaign_id: first.promoter_campaigns[0]?.id },
+      201,
+    )
+    for (const query of ["SAVE20", "save20", "Save20"]) {
+      const found = (await json(`/v2/company/promoters/${query}?find_by=promo_code`)) as Promoter
+      expect(found.id).toBe(first.id)
+    }
+    await json(
+      "/__admin/promo-codes",
+      { promo_code: "save20", promoter_campaign_id: second.promoter_campaigns[0]?.id },
+      201,
+    )
+    const replaced = (await json("/v2/company/promoters/SAVE20?find_by=promo_code")) as Promoter
+    expect(replaced.id).toBe(second.id)
+  })
+
+  test("ref_token lookup stays case-sensitive", async () => {
+    const { json } = harness()
+    await json("/__admin/promoters", { email: "tok@example.test", ref_token: "nate91" }, 201)
+    expect(await json("/v2/company/promoters/NATE91?find_by=ref_token", undefined, 404)).toEqual({
+      message: "Promoter not found",
+    })
+  })
+
   test("auth_token finds the promoter by the token the admin routes expose", async () => {
     const { json } = harness()
     const promoter = (await json(

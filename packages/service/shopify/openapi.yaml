@@ -6,7 +6,9 @@ info:
     draftOrderCreate + draftOrderComplete, order(id) and orderByIdentifier with requiresShipping,
     read-only fulfillmentOrders and fulfillments { trackingInfo deliveredAt }, productVariants,
     metafieldsSet, metafieldDefinitions and metafieldDefinitionCreate for ORDER definitions of
-    type id, webhookSubscriptionCreate, webhookSubscriptionDelete and webhookSubscriptions.
+    type id, webhookSubscriptionCreate, webhookSubscriptionDelete and webhookSubscriptions,
+    products with nested variants, and the client credentials grant at
+    `POST /admin/oauth/access_token`.
     GraphQL documents are executed with the reference `graphql` implementation against a hand-authored subset of
     Shopify's schema (with Shopify's own type, field, enum and input names), so selection sets,
     aliases, variables and validation errors behave like the real API.
@@ -18,6 +20,53 @@ info:
 servers:
   - url: https://mockingbird-test.myshopify.com
 paths:
+  /admin/oauth/access_token:
+    post:
+      operationId: OAuthAccessToken
+      description: |
+        The client credentials grant: exchanges the app's `client_id` and `client_secret`
+        (form-encoded or JSON) for an access token that authenticates Admin API requests through
+        `X-Shopify-Access-Token` until `expires_in` elapses. Errors are OAuth
+        `{error, error_description}`.
+      security: []
+      x-mockingbird:
+        supported: true
+        reason: >-
+          Best guess from Shopify's client credentials grant docs (not live-verified): 400
+          unsupported_grant_type, 401 invalid_client, expires_in 86399 by default. Client
+          assertion authentication answers an explicit emulator-limitation error. See
+          [Shopify README](README.md#client-credentials-grant).
+        parity:
+          enabled: false
+          reason: The parity store authenticates with a fixed Admin API access token, not app client credentials
+      requestBody:
+        required: false
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/AccessTokenRequest"
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccessTokenRequest"
+      responses:
+        "200":
+          description: An access token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessToken"
+        "400":
+          description: An unsupported grant or authentication method
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+        "401":
+          description: The client credentials do not match the app
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
   /admin/api/{version}/graphql.json:
     post:
       operationId: AdminGraphql
@@ -77,6 +126,36 @@ components:
       in: header
       name: X-Shopify-Access-Token
   schemas:
+    AccessTokenRequest:
+      type: object
+      properties:
+        grant_type:
+          type: string
+          description: Must be `client_credentials`.
+        client_id:
+          type: string
+        client_secret:
+          type: string
+    AccessToken:
+      type: object
+      required: [access_token, scope, expires_in]
+      properties:
+        access_token:
+          type: string
+        scope:
+          type: string
+          description: Comma-separated access scopes the token carries.
+        expires_in:
+          type: integer
+          description: Seconds until the token expires.
+    OAuthError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+        error_description:
+          type: string
     GraphqlRequest:
       type: object
       required: [query]

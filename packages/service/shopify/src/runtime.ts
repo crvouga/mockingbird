@@ -25,7 +25,14 @@ import {
   updateFulfillment,
 } from "./graph.js"
 import { accessTokenOf, SHOPIFY_NAMESPACE, ShopifyAPI, shopifyTimestamp } from "./index.js"
-import type { MutationFailure, Settings, TrackingInfo } from "./state.js"
+import type {
+  MutationFailure,
+  ProductRecord,
+  ProductSeed,
+  Settings,
+  TrackingInfo,
+  VariantSeed,
+} from "./state.js"
 
 /** `X-Shopify-Hmac-Sha256`: base64 HMAC-SHA256 of the raw body under the app's client secret. */
 export const signWebhook = (secret: string, body: string): Promise<string> =>
@@ -86,7 +93,13 @@ export type ShopifyRuntimeOptions = {
   /** Admin controls to boot with: clock, latency, faults, seed, a starting snapshot. */
   adminControls?: MockControls
   onLog?: (entry: RequestLog) => void
+  /**
+   * Store settings to boot every namespace with, including the client credentials grant:
+   * `clientId`, `clientSecret`, `tokenTtlSeconds`, `scopes`.
+   */
   settings?: Partial<Settings>
+  /** Products with nested variants, seeded in every namespace after the fixed catalogue. */
+  products?: readonly ProductSeed[]
   /** Webhook delivery: retry schedule and the transport receivers are called with. */
   webhooks?: {
     retryDelaysMs?: readonly number[]
@@ -134,6 +147,100 @@ const FULFILLMENT_DISPLAY_STATUSES = [
   "READY_FOR_PICKUP",
 ]
 
+const PRODUCT_STATUSES: ReadonlyArray<ProductRecord["status"]> = ["ACTIVE", "ARCHIVED", "DRAFT"]
+
+/** A seed's optional id: a number, a numeric string or a gid of `type`. */
+const numericId = (value: unknown, type: string, field: string): string | undefined | Error => {
+  if (value === undefined) return undefined
+  const id = typeof value === "number" ? String(value) : idParam(value, type)
+  return /^[1-9]\d*$/.test(id)
+    ? id
+    : new Error(`${field}: numeric id or gid://shopify/${type}/<id>`)
+}
+
+/** Validate `POST /__admin/products`'s body into a seed, or say what is wrong. */
+const productSeedOf = (body: unknown): ProductSeed | string => {
+  if (!isRecord(body)) return "expected a JSON object"
+  if (typeof body.title !== "string" || body.title.trim() === "") return "title: non-empty string"
+  const seed: ProductSeed = { title: body.title }
+  const id = numericId(body.id, "Product", "id")
+  if (id instanceof Error) return id.message
+  if (id !== undefined) seed.id = id
+  for (const key of ["handle", "vendor"] as const) {
+    if (body[key] === undefined) continue
+    if (typeof body[key] !== "string" || body[key] === "") return `${key}: non-empty string`
+    seed[key] = body[key] as string
+  }
+  if (body.status !== undefined) {
+    if (!PRODUCT_STATUSES.includes(body.status as ProductRecord["status"])) {
+      return `status: one of ${PRODUCT_STATUSES.join(", ")}`
+    }
+    seed.status = body.status as ProductRecord["status"]
+  }
+  if (body.variants !== undefined) {
+    if (!Array.isArray(body.variants)) return "variants: array of objects"
+    const variants: VariantSeed[] = []
+    for (const raw of body.variants) {
+      if (!isRecord(raw)) return "variants: array of objects"
+      const variant: VariantSeed = {}
+      const variantId = numericId(raw.id, "ProductVariant", "variants[].id")
+      if (variantId instanceof Error) return variantId.message
+      if (variantId !== undefined) variant.id = variantId
+      if (raw.title !== undefined) {
+        if (typeof raw.title !== "string" || raw.title === "")
+          return "variants[].title: non-empty string"
+        variant.title = raw.title
+      }
+      for (const key of ["sku", "barcode"] as const) {
+        if (raw[key] === undefined) continue
+        if (raw[key] !== null && typeof raw[key] !== "string")
+          return `variants[].${key}: string or null`
+        variant[key] = raw[key] as string | null
+      }
+      if (raw.price !== undefined) {
+        const price = typeof raw.price === "number" ? raw.price.toFixed(2) : raw.price
+        if (typeof price !== "string" || !/^\d+(\.\d+)?$/.test(price)) {
+          return "variants[].price: decimal string"
+        }
+        variant.price = price
+      }
+      if (raw.inventoryQuantity !== undefined) {
+        if (!Number.isInteger(raw.inventoryQuantity)) return "variants[].inventoryQuantity: integer"
+        variant.inventoryQuantity = raw.inventoryQuantity as number
+      }
+      variants.push(variant)
+    }
+    seed.variants = variants
+  }
+  return seed
+}
+
+/** Validate the client credentials keys of `PUT /__admin/settings`. */
+const grantSettingsOf = (body: Record<string, unknown>): Partial<Settings> | string => {
+  const patch: Partial<Settings> = {}
+  for (const key of ["clientId", "clientSecret"] as const) {
+    if (body[key] === undefined) continue
+    if (body[key] !== null && (typeof body[key] !== "string" || body[key] === "")) {
+      return `${key}: non-empty string or null (null accepts any non-empty value)`
+    }
+    patch[key] = body[key] as string | null
+  }
+  if (body.tokenTtlSeconds !== undefined) {
+    const ttl = body.tokenTtlSeconds
+    if (typeof ttl !== "number" || !Number.isInteger(ttl) || ttl <= 0) {
+      return "tokenTtlSeconds: positive integer"
+    }
+    patch.tokenTtlSeconds = ttl
+  }
+  if (body.scopes !== undefined) {
+    if (!Array.isArray(body.scopes) || body.scopes.some((s) => typeof s !== "string" || s === "")) {
+      return "scopes: non-empty string[]"
+    }
+    patch.scopes = body.scopes as string[]
+  }
+  return patch
+}
+
 const CANCEL_REASONS = ["CUSTOMER", "DECLINED", "FRAUD", "INVENTORY", "STAFF", "OTHER"]
 
 const adminRoutes = (runtime: ServiceRuntime<ShopifyAPI>): AdminRoutes => {
@@ -156,7 +263,17 @@ const adminRoutes = (runtime: ServiceRuntime<ShopifyAPI>): AdminRoutes => {
         }
         patch[key] = body[key] as string
       }
-      return json(200, runtime.instance(namespace).state.update(patch))
+      const grant = grantSettingsOf(body)
+      if (typeof grant === "string") return adminError(400, grant)
+      return json(200, runtime.instance(namespace).state.update({ ...patch, ...grant }))
+    },
+    "POST /products": ({ namespace, body }) => {
+      const seed = productSeedOf(body)
+      if (typeof seed === "string") return adminError(400, seed)
+      const api = runtime.instance(namespace)
+      const result = api.state.addProduct(seed, at(namespace))
+      if (typeof result === "string") return adminError(409, result)
+      return json(201, result)
     },
     "GET /orders/:id": ({ namespace, params }) => {
       const api = runtime.instance(namespace)
@@ -312,6 +429,9 @@ export const createRuntime = (options: ShopifyRuntimeOptions = {}): ShopifyRunti
         namespace,
         now: clock.now,
         ...(options.settings ? { settings: options.settings } : {}),
+        ...(options.products ? { products: options.products } : {}),
+        // A suite that asked for the token inside a namespace reaches it with the token alone.
+        onAccessTokenIssued: (token) => runtime.credentials.set(token, publicNamespace),
         onSubscriptionsChanged: () => sync(publicNamespace, api),
         onWebhook: (topic, body) => {
           sync(publicNamespace, api)

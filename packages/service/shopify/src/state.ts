@@ -146,7 +146,10 @@ export type MutationFailure =
   | { kind: "throttled" }
 
 export type Settings = {
-  /** Accepted `X-Shopify-Access-Token` values; empty accepts any non-empty token. */
+  /**
+   * Accepted `X-Shopify-Access-Token` values; empty accepts any non-empty token. Tokens issued by
+   * `POST /admin/oauth/access_token` are accepted until they expire, whatever this list holds.
+   */
   accessTokens: string[]
   /** The app's client secret: the HMAC key of `X-Shopify-Hmac-Sha256`. */
   apiSecret: string
@@ -155,6 +158,17 @@ export type Settings = {
   currency: string
   /** Owner of the app-reserved metafield namespace (`app--<appId>`). */
   appId: string
+  /**
+   * The client credentials grant's `client_id`; `null` accepts any non-empty value. Kept apart
+   * from `apiSecret` so configuring a grant never changes webhook signatures.
+   */
+  clientId: string | null
+  /** The client credentials grant's `client_secret`; `null` accepts any non-empty value. */
+  clientSecret: string | null
+  /** `expires_in` of a client credentials token, in seconds on the namespace clock. */
+  tokenTtlSeconds: number
+  /** The access scopes a client credentials token reports in `scope` (comma-joined). */
+  scopes: string[]
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -164,6 +178,44 @@ export const DEFAULT_SETTINGS: Settings = {
   shopDomain: "mockingbird-test.myshopify.com",
   currency: "USD",
   appId: "1000001",
+  clientId: null,
+  clientSecret: null,
+  tokenTtlSeconds: 86_399,
+  scopes: ["read_orders", "write_orders", "read_products", "write_products"],
+}
+
+/** An access token issued by the client credentials grant. */
+export type AccessTokenGrant = {
+  token: string
+  clientId: string
+  scope: string
+  /** Epoch milliseconds on the namespace clock. */
+  issuedAt: number
+  expiresAt: number
+}
+
+/** A product to seed (createRuntime `products` or `POST /__admin/products`). */
+export type ProductSeed = {
+  /** Numeric id; allocated from 7000000001… when omitted. */
+  id?: string
+  title: string
+  /** Defaults to the title, lower-cased and hyphenated. */
+  handle?: string
+  status?: ProductRecord["status"]
+  vendor?: string
+  variants?: VariantSeed[]
+}
+
+export type VariantSeed = {
+  /** Numeric id; allocated from 41000000001… when omitted. */
+  id?: string
+  /** Defaults to `Default Title`. */
+  title?: string
+  sku?: string | null
+  barcode?: string | null
+  /** Decimal string; defaults to `"0.00"`. */
+  price?: string
+  inventoryQuantity?: number
 }
 
 /**
@@ -183,6 +235,7 @@ const ID_BASES = {
   metafieldDefinition: 21_000_000_000,
   webhookSubscription: 1_100_000_000,
   event: 9_000_000_000,
+  accessToken: 0,
 } as const
 
 export type IdKind = keyof typeof ID_BASES
@@ -221,6 +274,15 @@ function variant(
   return { id, title, sku, barcode: null, price, inventoryQuantity, createdAt: at, updatedAt: at }
 }
 
+const SEED_AT = "2026-01-01T00:00:00Z"
+
+/** `"Blue Linen Shirt"` → `"blue-linen-shirt"`, as Shopify derives a default handle. */
+export const handleOf = (title: string): string =>
+  title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+
 export class ShopifyState {
   readonly products: Collection<ProductRecord>
   readonly variants: Collection<VariantRecord>
@@ -233,11 +295,13 @@ export class ShopifyState {
   readonly mutationFailures: Collection<MutationFailure>
   readonly settings: Collection<Settings>
   readonly counters: Collection<number>
+  readonly accessTokenGrants: Collection<AccessTokenGrant>
 
   constructor(
     sqlite: SqliteClient,
     namespace: string,
     private readonly seed: Partial<Settings> = {},
+    private readonly productSeeds: readonly ProductSeed[] = [],
   ) {
     this.products = new Collection(sqlite, namespace, "products")
     this.variants = new Collection(sqlite, namespace, "product_variants")
@@ -250,6 +314,7 @@ export class ShopifyState {
     this.mutationFailures = new Collection(sqlite, namespace, "mutation_failures")
     this.settings = new Collection(sqlite, namespace, "settings")
     this.counters = new Collection(sqlite, namespace, "counters")
+    this.accessTokenGrants = new Collection(sqlite, namespace, "access_token_grants")
     this.ensureSeeded()
   }
 
@@ -264,6 +329,63 @@ export class ShopifyState {
           this.variants.insert(row.id, { ...row, productId: product.id })
       }
     }
+    for (const seed of this.productSeeds) {
+      if (seed.id === undefined || !this.products.has(seed.id)) this.addProduct(seed, SEED_AT)
+    }
+  }
+
+  /** The next free id of a kind: skips ids the fixed catalogue or a seed already took. */
+  private freeId(kind: "product" | "variant"): string {
+    const taken = kind === "product" ? this.products : this.variants
+    let id = this.nextId(kind)
+    while (taken.has(id)) id = this.nextId(kind)
+    return id
+  }
+
+  /**
+   * Insert a product and its variants; a seed without variants gets one `Default Title`
+   * variant, as Shopify creates for every product. Returns a message when an id is taken.
+   */
+  addProduct(
+    seed: ProductSeed,
+    at: string,
+  ): { product: ProductRecord; variants: VariantRecord[] } | string {
+    if (seed.id !== undefined && this.products.has(seed.id)) return `product ${seed.id} exists`
+    for (const variant of seed.variants ?? []) {
+      if (variant.id !== undefined && this.variants.has(variant.id)) {
+        return `variant ${variant.id} exists`
+      }
+    }
+    const product: ProductRecord = {
+      id: seed.id ?? this.freeId("product"),
+      title: seed.title,
+      handle: seed.handle ?? handleOf(seed.title),
+      status: seed.status ?? "ACTIVE",
+      vendor: seed.vendor ?? "Mockingbird",
+    }
+    this.products.insert(product.id, product)
+    const variants = (seed.variants?.length ? seed.variants : [{}]).map((input) => {
+      const row: VariantRecord = {
+        id: input.id ?? this.freeId("variant"),
+        productId: product.id,
+        title: input.title ?? "Default Title",
+        sku: input.sku ?? null,
+        barcode: input.barcode ?? null,
+        price: input.price ?? "0.00",
+        inventoryQuantity: input.inventoryQuantity ?? 0,
+        createdAt: at,
+        updatedAt: at,
+      }
+      this.variants.insert(row.id, row)
+      return row
+    })
+    return { product, variants }
+  }
+
+  variantsOf(productId: string): VariantRecord[] {
+    return this.variants
+      .list({ where: (row) => row.productId === productId })
+      .map((row) => row.value)
   }
 
   /** The next numeric id of a kind, as a string (`legacyResourceId`). */
@@ -274,7 +396,7 @@ export class ShopifyState {
   }
 
   current(): Settings {
-    return this.settings.get("settings") ?? { ...DEFAULT_SETTINGS, ...this.seed }
+    return { ...DEFAULT_SETTINGS, ...this.seed, ...this.settings.get("settings") }
   }
 
   update(patch: Partial<Settings>): Settings {

@@ -26,6 +26,7 @@ import {
   flagDetail,
   fromFilters,
   legacyMaps,
+  normalizeFlagSpecs,
   restView,
 } from "./flags.js"
 import { document, type SupportedOperationId } from "./generated/openapi.js"
@@ -43,8 +44,15 @@ export type {
   FlagSpec,
   FlagSubject,
   FlagValue,
+  NormalizedFlagSpec,
 } from "./flags.js"
-export { evaluateFlag, parseFlagSpec, payloadString } from "./flags.js"
+export {
+  evaluateFlag,
+  normalizeFlagSpec,
+  normalizeFlagSpecs,
+  parseFlagSpec,
+  payloadString,
+} from "./flags.js"
 export type { OperationId, SupportedOperationId } from "./generated/openapi.js"
 export { document, operationIds, supportedOperationIds } from "./generated/openapi.js"
 export type { FlagStateFile, ImportOptions } from "./import.js"
@@ -209,7 +217,7 @@ export class PostHogAPI implements FetchAPI {
     this.state = new PostHogState(
       sqlite,
       namespace,
-      { flags: options.flags ?? {}, settings: options.settings ?? {} },
+      { flags: normalizeFlagSpecs(options.flags ?? {}), settings: options.settings ?? {} },
       this.now,
     )
     const script = (body: string) =>

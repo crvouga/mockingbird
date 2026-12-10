@@ -19,6 +19,7 @@ import {
 } from "./state.js"
 import {
   AUTHENTICATION_REQUIRED,
+  attachDeclineFor,
   authenticationFor,
   type CardDetails,
   cardDetailsFor,
@@ -135,6 +136,21 @@ export const paymentMethodFromCard = (
   return newPaymentMethod(scope, token, detailsForNumber(digits))
 }
 
+/**
+ * Stripe validates a card when it is attached to a Customer, so the test cards that simulate
+ * issuer declines cannot be attached: the attach answers the card's decline (402 `card_error`)
+ * and nothing is stored. `pm_card_chargeCustomerFail` and the Radar cards attach fine.
+ */
+export const assertAttachable = (token: string | null | undefined) => {
+  const decline = attachDeclineFor(token)
+  if (decline === undefined) return
+  throw cardError(decline.message, decline.code, decline.decline_code, {
+    ...(decline.advice_code ? { advice_code: decline.advice_code } : {}),
+    ...(decline.network_decline_code ? { network_decline_code: decline.network_decline_code } : {}),
+    ...(decline.param ? { param: decline.param } : {}),
+  })
+}
+
 /** Attach a payment method to a customer, with Stripe's reuse rules. */
 export const attachPaymentMethod = (
   scope: RequestScope,
@@ -203,17 +219,29 @@ const outcomeFor = (decline: DeclineOutcome | undefined): RecordValue =>
         seller_message: "Payment complete.",
         type: "authorized",
       }
-    : {
-        advice_code: decline.advice_code,
-        network_advice_code: null,
-        network_decline_code: decline.network_decline_code,
-        network_status: "declined_by_network",
-        reason: decline.decline_code,
-        risk_level: "normal",
-        risk_score: 1,
-        seller_message: "The bank did not return any further details with this decline.",
-        type: "issuer_declined",
-      }
+    : decline.blocked === true
+      ? {
+          advice_code: null,
+          network_advice_code: null,
+          network_decline_code: null,
+          network_status: "not_sent_to_network",
+          reason: "highest_risk_level",
+          risk_level: "highest",
+          risk_score: 95,
+          seller_message: "Stripe blocked this payment as too risky.",
+          type: "blocked",
+        }
+      : {
+          advice_code: decline.advice_code,
+          network_advice_code: null,
+          network_decline_code: decline.network_decline_code,
+          network_status: "declined_by_network",
+          reason: decline.decline_code,
+          risk_level: "normal",
+          risk_score: 1,
+          seller_message: "The bank did not return any further details with this decline.",
+          type: "issuer_declined",
+        }
 
 /** Record a charge; a successful, captured one also lands in the balance ledger. */
 export const createCharge = (
@@ -480,6 +508,7 @@ export const confirmIntent = (
       ...(decline.network_decline_code
         ? { network_decline_code: decline.network_decline_code }
         : {}),
+      ...(decline.param ? { param: decline.param } : {}),
       payment_method: renderedMethod,
       payment_method_type: "card",
       type: "card_error",
@@ -502,6 +531,7 @@ export const confirmIntent = (
       ...(decline.network_decline_code
         ? { network_decline_code: decline.network_decline_code }
         : {}),
+      ...(decline.param ? { param: decline.param } : {}),
       payment_intent: rendered,
       payment_method: renderedMethod,
     })

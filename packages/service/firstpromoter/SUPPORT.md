@@ -12,7 +12,7 @@ Generated from `openapi.yaml`; do not edit by hand.
 | `ListPromoters` | `GET /v2/company/promoters` | ✅ supported | ✅ |  |
 | `CreatePromoter` | `POST /v2/company/promoters` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `ArchivePromoters` | `POST /v2/company/promoters/archive` | ✅ supported | ⚠️ unsafe (opt-in) |  |
-| `GetPromoter` | `GET /v2/company/promoters/{id}` | ✅ supported | ✅ |  |
+| `GetPromoter` | `GET /v2/company/promoters/{id}` | ✅ supported | ✅ | `find_by=promo_code` matches case-insensitively: best guess from a reporter's live observation (#970), not in the vendor docs and not oracle-verified by us. |
 | `UpdatePromoter` | `PUT /v2/company/promoters/{id}` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `IframeLogin` | `POST /v2/promoters/iframe_login` | ✅ supported | ✅ |  |
 | `ListReferrals` | `GET /v2/company/referrals` | ✅ supported | ✅ |  |
