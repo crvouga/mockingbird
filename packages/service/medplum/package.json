@@ -111,6 +111,7 @@
     "graphql": "17.0.2"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "5.20261005.1",
     "@crvouga/mockingbird-adapter-node": "workspace:*",
     "@crvouga/mockingbird-core": "workspace:*",
     "@crvouga/mockingbird-http-codec": "workspace:*",

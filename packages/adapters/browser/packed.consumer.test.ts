@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { chromium } from "@playwright/test"
@@ -23,7 +23,10 @@ test("external packed preview packages typecheck, bundle and run without workspa
       "packages/ui",
     ]) {
       const cwd = join(root, relative)
-      run(["bun", "run", "build"], cwd)
+      // Pack the build turbo already made (`test` depends on `build` and `^build`). Rebuilding
+      // here would wipe another package's dist while a concurrent task reads it (#911).
+      if (!existsSync(join(cwd, "dist", "index.d.ts")))
+        throw new Error(`${relative}: no built dist — run \`bun run build\` there first`)
       const packed = run(["bun", "pm", "pack", "--destination", dir, "--quiet"], cwd)
       const manifest = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"))
       dependencies[manifest.name] = `file:${packed.split("\n").at(-1)}`

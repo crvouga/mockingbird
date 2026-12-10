@@ -133,9 +133,7 @@ const adminRoutes = (runtime: ServiceRuntime<FirstPromoterAPI>): AdminRoutes => 
     const api = runtime.instance(namespace)
     if (!api.commissions.enrolment(Number(body.promoter_campaign_id)))
       return adminError(400, "unknown promoter campaign")
-    api.state.promoCodes.insert(body.promo_code, {
-      promoter_campaign_id: Number(body.promoter_campaign_id),
-    })
+    api.state.seedPromoCode(body.promo_code, Number(body.promoter_campaign_id))
     return json(201, {
       promo_code: body.promo_code,
       promoter_campaign_id: body.promoter_campaign_id,

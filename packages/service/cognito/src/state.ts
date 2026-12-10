@@ -238,9 +238,9 @@ export class CognitoState {
         })
     return user
   }
-  /** A version-4-shaped user subject from the namespace's sequence. */
+  /** A user subject: an RFC 4122 version-4 UUID (lowercase hex) from the seeded sequence. */
   newSub(): string {
-    return this.ids.next("00000000-0000-4000-8000-", 12)
+    return this.uuid("sub")
   }
   /** Folds a username or alias value for comparison under the pool's case sensitivity. */
   fold(value: string): string {

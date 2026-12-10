@@ -84,9 +84,11 @@
     "next": "15.5.28",
     "react": "19.2.0",
     "react-dom": "19.2.0",
+    "@crvouga/mockingbird-preview": "workspace:*",
     "@crvouga/mockingbird-service-fcm": "workspace:*",
     "@crvouga/mockingbird-service-postgres": "workspace:*",
     "@crvouga/mockingbird-service-redis": "workspace:*",
+    "@crvouga/mockingbird-ui": "workspace:*",
     "typescript": "5.9.3"
   },
   "peerDependencies": {

@@ -1,0 +1,95 @@
+{
+  "name": "@crvouga/mockingbird-service-pgbouncer",
+  "version": "0.0.0-development",
+  "description": "PgBouncer transaction-pooling proxy emulator (pool_mode=transaction, PostgreSQL protocol 3.0) in front of a real or emulated PostgreSQL: bounded per-(user, database) pools, session-state leaks between clients, query_wait_timeout and CancelRequest translation.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md",
+    "SUPPORT.md",
+    "DISCOVERY.md"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./proxy": {
+      "types": "./dist/proxy.d.ts",
+      "default": "./dist/proxy.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/crvouga/mockingbird.git",
+    "directory": "packages/service/pgbouncer"
+  },
+  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/pgbouncer#readme",
+  "keywords": [
+    "mockingbird",
+    "pgbouncer",
+    "postgres",
+    "postgresql",
+    "connection-pool",
+    "emulator"
+  ],
+  "mockingbird": {
+    "runtime": "portable",
+    "entries": {
+      "proxy": "node"
+    },
+    "layer": "service",
+    "category": "databases",
+    "displayName": "PgBouncer",
+    "status": "wip",
+    "vendor": {
+      "website": "https://www.pgbouncer.org",
+      "docs": "https://www.pgbouncer.org/config.html"
+    },
+    "parity": "Transaction pooling, session-state leaks and pool timeouts",
+    "parityTier": "cold",
+    "discovery": {
+      "guide": "DISCOVERY.md",
+      "behavior": "README.md",
+      "capabilities": "SUPPORT.md",
+      "types": "dist/index.d.ts",
+      "oracle": {
+        "kind": "Live vendor API or sandbox",
+        "command": "bun run parity:service -- pgbouncer",
+        "note": "Run from a Mockingbird checkout; credentials come only from .env.local or GitHub Actions secrets. Missing credentials exit 2."
+      },
+      "introspection": [
+        "README.md public test controls",
+        "SUPPORT.md compatibility and divergence evidence"
+      ],
+      "reporting": "https://github.com/crvouga/mockingbird/blob/main/docs/REPORTING_ISSUES.md"
+    }
+  },
+  "scripts": {
+    "build": "bun ../../../scripts/bundle-service.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "biome check .",
+    "test": "bun test",
+    "portability": "bun ../../../scripts/portability.ts",
+    "pack:check": "bun ../../../scripts/pack-check.ts",
+    "parity": "bun scripts/parity.ts"
+  },
+  "dependencies": {
+    "@crvouga/mockingbird-runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@crvouga/mockingbird-credentials": "workspace:*",
+    "@crvouga/mockingbird-service-postgres": "workspace:*",
+    "@types/pg": "8.23.1",
+    "esbuild": "^0.28.2",
+    "pg": "8.23.0"
+  }
+}

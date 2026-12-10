@@ -8,6 +8,7 @@ import type {
   MetafieldOwnerType,
   MetafieldRecord,
   OrderRecord,
+  ProductRecord,
   ShopifyState,
   TrackingInfo,
   VariantRecord,
@@ -73,23 +74,47 @@ const moneyBag = (amount: string, currencyCode: string) => ({
 const lineTotal = (items: LineItemRecord[]) =>
   decimal(items.reduce((total, item) => total + Number(item.price) * item.quantity, 0))
 
-const cursorOf = (id: string) => btoa(JSON.stringify({ last_id: Number(id) }))
-const idOfCursor = (cursor: string): string | undefined => {
+/** Base64 of UTF-8 JSON, so a cursor's `last_value` may hold any title. */
+const encodeCursor = (value: Record<string, unknown>) =>
+  btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(value))))
+
+type CursorKey = { id: number; value?: string | number }
+
+const decodeCursor = (cursor: string): CursorKey | undefined => {
   try {
-    const parsed = JSON.parse(atob(cursor)) as unknown
-    return isRecord(parsed) && typeof parsed.last_id === "number"
-      ? String(parsed.last_id)
-      : undefined
+    const bytes = Uint8Array.from(atob(cursor), (char) => char.charCodeAt(0))
+    const parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown
+    if (!isRecord(parsed) || typeof parsed.last_id !== "number") return undefined
+    const value = parsed.last_value
+    return typeof value === "string" || typeof value === "number"
+      ? { id: parsed.last_id, value }
+      : { id: parsed.last_id }
   } catch {
     return undefined
   }
 }
 
-/** Relay pagination over rows ordered by numeric id, with Shopify's first/last requirement. */
+/** A cursor the connection cannot place: Shopify answers `BAD_REQUEST`. */
+const invalidCursor = (name: string) =>
+  new GraphQLError(`Invalid cursor for ${name}`, { extensions: { code: "BAD_REQUEST" } })
+
+/** A sort other than by id: the value rows order by (ties broken by id), carried in cursors. */
+type SortBy<T> = (row: T) => string | number
+
+const compareValues = (a: string | number, b: string | number) =>
+  typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b))
+
+/**
+ * Relay pagination with Shopify's first/last requirement. Rows order by numeric id unless
+ * `sortBy` is given. Cursors are positions (`{last_id, last_value}`, like Shopify's), so a
+ * cursor stays valid after its row is gone; one that cannot be decoded, or that lacks the value
+ * of the current sort, is a `BAD_REQUEST`.
+ */
 const connection = <T extends { id: string }>(
   rows: T[],
   args: Args,
   render: (row: T) => Resolved,
+  sortBy?: SortBy<T>,
 ): Resolved => {
   const first = typeof args.first === "number" ? args.first : undefined
   const last = typeof args.last === "number" ? args.last : undefined
@@ -99,20 +124,30 @@ const connection = <T extends { id: string }>(
   if ((first ?? 0) > 250 || (last ?? 0) > 250 || (first ?? 1) < 0 || (last ?? 1) < 0) {
     throw new GraphQLError("The first and last arguments must be between 0 and 250")
   }
-  const ordered = [...rows].sort((a, b) => Number(a.id) - Number(b.id))
-  if (args.reverse === true) ordered.reverse()
+  const direction = args.reverse === true ? -1 : 1
+  const keyOf = (row: T): CursorKey =>
+    sortBy ? { id: Number(row.id), value: sortBy(row) } : { id: Number(row.id) }
+  const compare = (a: CursorKey, b: CursorKey) =>
+    direction *
+    ((sortBy ? compareValues(a.value as string | number, b.value as string | number) : 0) ||
+      a.id - b.id)
+  const ordered = [...rows].sort((a, b) => compare(keyOf(a), keyOf(b)))
+  const cursorOf = (row: T) => {
+    const key = keyOf(row)
+    return encodeCursor(sortBy ? { last_id: key.id, last_value: key.value } : { last_id: key.id })
+  }
+  const keyOfCursor = (name: string): CursorKey | undefined => {
+    if (typeof args[name] !== "string") return undefined
+    const key = decodeCursor(args[name] as string)
+    if (key === undefined || (sortBy && key.value === undefined)) throw invalidCursor(name)
+    return key
+  }
   let start = 0
   let end = ordered.length
-  for (const [name, apply] of [
-    ["after", (index: number) => (start = Math.max(start, index + 1))],
-    ["before", (index: number) => (end = Math.min(end, index))],
-  ] as const) {
-    if (typeof args[name] !== "string") continue
-    const id = idOfCursor(args[name] as string)
-    if (id === undefined) throw new GraphQLError(`Invalid cursor for ${name}`)
-    const index = ordered.findIndex((row) => row.id === id)
-    if (index >= 0) apply(index)
-  }
+  const after = keyOfCursor("after")
+  if (after) start = ordered.filter((row) => compare(keyOf(row), after) <= 0).length
+  const before = keyOfCursor("before")
+  if (before) end = Math.max(start, ordered.filter((row) => compare(keyOf(row), before) < 0).length)
   let window = ordered.slice(start, end)
   let hasNextPage = end < ordered.length
   let hasPreviousPage = start > 0
@@ -125,15 +160,43 @@ const connection = <T extends { id: string }>(
     hasPreviousPage = true
   }
   const nodes = window.map(render)
+  const lastRow = window.at(-1)
   return {
-    edges: window.map((row, index) => ({ cursor: cursorOf(row.id), node: nodes[index] })),
+    edges: window.map((row, index) => ({ cursor: cursorOf(row), node: nodes[index] })),
     nodes,
     pageInfo: {
       hasNextPage,
       hasPreviousPage,
-      startCursor: window[0] ? cursorOf(window[0].id) : null,
-      endCursor: window.at(-1) ? cursorOf((window.at(-1) as T).id) : null,
+      startCursor: window[0] ? cursorOf(window[0]) : null,
+      endCursor: lastRow ? cursorOf(lastRow) : null,
     },
+  }
+}
+
+const PRODUCT_SEARCH_FIELDS = [
+  "title",
+  "status",
+  "vendor",
+  "sku",
+  "id",
+  "variant_id",
+  "variant_title",
+]
+
+/** `products(sortKey:)`: ID, TITLE and VENDOR sort; the rest are an explicit emulator error. */
+const productSort = (sortKey: unknown): SortBy<ProductRecord> | undefined => {
+  switch (sortKey ?? "ID") {
+    case "ID":
+      return undefined
+    case "TITLE":
+      return (row) => row.title.toLowerCase()
+    case "VENDOR":
+      return (row) => row.vendor.toLowerCase()
+    default:
+      throw new GraphQLError(
+        `The Mockingbird emulator does not support products(sortKey: ${String(sortKey)})`,
+        { extensions: { code: "MOCKINGBIRD_UNSUPPORTED" } },
+      )
   }
 }
 
@@ -344,6 +407,18 @@ export class ShopifyGraph {
         const draft = id === undefined ? undefined : this.state.draftOrders.get(id)
         return draft ? this.draftOrder(draft) : null
       },
+      product: (args: Args) => {
+        const id = requireGid(args.id, "Product")
+        const row = id === undefined ? undefined : this.state.products.get(id)
+        return row ? this.product(row) : null
+      },
+      products: (args: Args) =>
+        connection(
+          this.searchProducts(text(args.query)),
+          args,
+          (row) => this.product(row),
+          productSort(args.sortKey),
+        ),
       productVariant: (args: Args) => {
         const id = requireGid(args.id, "ProductVariant")
         const row = id === undefined ? undefined : this.state.variants.get(id)
@@ -539,17 +614,22 @@ export class ShopifyGraph {
       availableForSale: product?.status === "ACTIVE" && row.inventoryQuantity > 0,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
-      product: () =>
-        product && {
-          id: gid("Product", product.id),
-          legacyResourceId: product.id,
-          title: product.title,
-          handle: product.handle,
-          status: product.status,
-          vendor: product.vendor,
-          ...this.metafieldFields(gid("Product", product.id)),
-        },
+      product: () => product && this.product(product),
       ...this.metafieldFields(gid("ProductVariant", row.id)),
+    }
+  }
+
+  private product(product: ProductRecord): Resolved {
+    return {
+      id: gid("Product", product.id),
+      legacyResourceId: product.id,
+      title: product.title,
+      handle: product.handle,
+      status: product.status,
+      vendor: product.vendor,
+      variants: (args: Args) =>
+        connection(this.state.variantsOf(product.id), args, (row) => this.variant(row)),
+      ...this.metafieldFields(gid("Product", product.id)),
     }
   }
 
@@ -714,6 +794,67 @@ export class ShopifyGraph {
             return like(row.title) || like(product?.title)
           default:
             return like(row.title) || like(row.sku) || like(product?.title)
+        }
+      })
+    })
+  }
+
+  /**
+   * Shopify search syntax, the subset that finds products: free text (title, vendor or a variant
+   * SKU contains it), `title:`, `status:` (comma-separated), `vendor:`, `sku:`, `id:`,
+   * `variant_id:` and `variant_title:`, joined by spaces or `AND`. Anything else (`OR`, `NOT`,
+   * `-term`, parentheses, comparisons, other fields) is an explicit `MOCKINGBIRD_UNSUPPORTED`
+   * error, never ignored.
+   */
+  private searchProducts(query: string | null): ProductRecord[] {
+    const rows = this.state.products.list().map((row) => row.value)
+    if (!query?.trim()) return rows
+    const unsupported = (what: string) =>
+      new GraphQLError(`The Mockingbird emulator does not support ${what} in a products search`, {
+        extensions: { code: "MOCKINGBIRD_UNSUPPORTED" },
+      })
+    const terms = query.match(/(?:[^\s"':]+:)?(?:"[^"]*"|'[^']*'|\S+)/g) ?? []
+    const filters = terms
+      .filter((term) => term !== "AND")
+      .map((term) => {
+        if (term === "OR" || term === "NOT") throw unsupported(`the ${term} operator`)
+        if (/^[-(]|\)$/.test(term)) throw unsupported(`'${term}' (negation or grouping)`)
+        const colon = term.indexOf(":")
+        const field = colon > 0 ? term.slice(0, colon) : null
+        const raw = colon > 0 ? term.slice(colon + 1) : term
+        if (field !== null && !PRODUCT_SEARCH_FIELDS.includes(field)) {
+          throw unsupported(`the search field '${field}'`)
+        }
+        if (field !== null && /^[<>]/.test(raw)) throw unsupported(`the comparison '${term}'`)
+        const value = raw.replace(/^(["'])(.*)\1$/, "$2").toLowerCase()
+        return { field, value }
+      })
+    return rows.filter((product) => {
+      const variants = this.state.variantsOf(product.id)
+      const contains = (candidate: string | null | undefined, value: string) =>
+        (candidate ?? "").toLowerCase().includes(value.replace(/\*$/, ""))
+      return filters.every(({ field, value }) => {
+        switch (field) {
+          case "title":
+            return contains(product.title, value)
+          case "status":
+            return value.split(",").includes(product.status.toLowerCase())
+          case "vendor":
+            return product.vendor.toLowerCase() === value
+          case "sku":
+            return variants.some((row) => (row.sku ?? "").toLowerCase() === value)
+          case "id":
+            return product.id === value
+          case "variant_id":
+            return variants.some((row) => row.id === value)
+          case "variant_title":
+            return variants.some((row) => row.title.toLowerCase() === value)
+          default:
+            return (
+              contains(product.title, value) ||
+              contains(product.vendor, value) ||
+              variants.some((row) => contains(row.sku, value))
+            )
         }
       })
     })

@@ -2,9 +2,9 @@
 
 Generated from `openapi.yaml`; do not edit by hand.
 
-- operations in spec: **55**
-- supported by the emulator: **55**
-- parity enabled: **55**
+- operations in spec: **56**
+- supported by the emulator: **56**
+- parity enabled: **56**
 
 | operationId | route | emulator | parity | notes |
 | --- | --- | --- | --- | --- |
@@ -33,6 +33,7 @@ Generated from `openapi.yaml`; do not edit by hand.
 | `AddAccountBlockingState` | `POST /1.0/kb/accounts/{accountId}/block` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `GetAccountBundles` | `GET /1.0/kb/accounts/{accountId}/bundles` | ✅ supported | ✅ |  |
 | `GetBundlesByKey` | `GET /1.0/kb/bundles` | ✅ supported | ✅ |  |
+| `RenameBundleKey` | `PUT /1.0/kb/bundles/{bundleId}/renameKey` | ✅ supported | ⚠️ unsafe (opt-in) | From Kill Bill docs and 0.24.16 source; duplicate-key 400 is a best guess, not oracle-verified |
 | `GetAccountCustomFields` | `GET /1.0/kb/accounts/{accountId}/customFields` | ✅ supported | ✅ |  |
 | `ModifyAccountCustomFields` | `PUT /1.0/kb/accounts/{accountId}/customFields` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `CreateAccountCustomFields` | `POST /1.0/kb/accounts/{accountId}/customFields` | ✅ supported | ⚠️ unsafe (opt-in) |  |
@@ -60,6 +61,6 @@ Generated from `openapi.yaml`; do not edit by hand.
 | `UpdateSubscriptionBCD` | `PUT /1.0/kb/subscriptions/{subscriptionId}/bcd` | ✅ supported | ⚠️ unsafe (opt-in) | Best guess, not oracle-verified; see README for contract and limits |
 | `GenerateDryRunInvoice` | `POST /1.0/kb/invoices/dryRun` | ✅ supported | ✅ | Best guess, not oracle-verified; see README for contract and limits |
 | `AdjustInvoiceItem` | `POST /1.0/kb/invoices/{invoiceId}` | ✅ supported | ⚠️ unsafe (opt-in) | Best guess, not oracle-verified; see README for contract and limits |
-| `PayAccountInvoices` | `POST /1.0/kb/accounts/{accountId}/invoicePayments` | ✅ supported | ⚠️ unsafe (opt-in) | Best guess, not oracle-verified; full balances only; paymentAmount and pluginProperty explicitly unsupported |
+| `PayAccountInvoices` | `POST /1.0/kb/accounts/{accountId}/invoicePayments` | ✅ supported | ⚠️ unsafe (opt-in) | Best guess, not oracle-verified; from Kill Bill 0.24.16 source and docs |
 | `ChangeSubscriptionPlan` | `PUT /1.0/kb/subscriptions/{subscriptionId}` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `RefundInvoicePayment` | `POST /1.0/kb/invoicePayments/{paymentId}/refunds` | ✅ supported | ⚠️ unsafe (opt-in) |  |

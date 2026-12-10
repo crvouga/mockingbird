@@ -151,7 +151,11 @@ export type Transaction = {
   currency: string
   gatewayErrorCode?: string
   gatewayErrorMsg?: string
+  /** The request's `pluginProperty` values, handed to the payment (emulator state only). */
+  pluginProperties?: PluginProperty[]
 }
+/** Kill Bill PluginPropertyJson. */
+export type PluginProperty = { key: string; value: string | null; isUpdatable: boolean }
 export type Payment = {
   audit?: AuditStamp
   paymentId: string
