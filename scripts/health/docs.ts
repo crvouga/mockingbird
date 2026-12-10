@@ -31,7 +31,7 @@ export function deploymentManifestHealth(value: unknown, expected: DeploymentMan
   const live = (value ?? {}) as Partial<DeploymentManifest>
   const valid =
     live.schemaVersion === 1 &&
-    live.service === "mockingbird-docs" &&
+    live.service === "mockingbird" &&
     live.algorithm === expected.algorithm &&
     typeof live.fingerprint === "string" &&
     /^[0-9a-f]{64}$/.test(live.fingerprint) &&
