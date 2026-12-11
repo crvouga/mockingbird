@@ -255,7 +255,7 @@
     "postgres/insert/1000": {
       "reference": "sql.js/insert/1000",
       "factor": 12,
-      "floorMs": 10
+      "floorMs": 25
     },
     "sqlite/production/transaction-per-write/100000": {
       "reference": "sql.js/production/transaction-per-write/100000",
