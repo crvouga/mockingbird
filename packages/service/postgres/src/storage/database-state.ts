@@ -798,17 +798,25 @@ export interface PreparedStatement {
 /** Set while {@link DatabaseState.cloneShallow} constructs its clone, which it fills in itself. */
 let constructingClone = false;
 
+/**
+ * `make()`, except while {@link DatabaseState.cloneShallow} constructs a clone: it assigns every
+ * such field itself, and a statement-level snapshot is taken once per DML statement.
+ */
+function unlessCloning<T>(make: () => T): T {
+  return constructingClone ? (undefined as unknown as T) : make();
+}
+
 export class DatabaseState {
   mayHaveDeferredKeys = false;
-  usageStats: UsageStatistics = createUsageStatistics();
-  collations = new Map<string, CollationDefinition>();
+  usageStats: UsageStatistics = unlessCloning(createUsageStatistics);
+  collations = unlessCloning(() => new Map<string, CollationDefinition>());
   defaultCollation = "C";
-  catalogExtensions = new Set<string>();
-  hypotheticalIndexes = new Map<number, IndexMeta>();
-  schemas = new Map<string, SchemaData>();
-  settings: Map<string, string> = new ForkMap();
+  catalogExtensions = unlessCloning(() => new Set<string>());
+  hypotheticalIndexes = unlessCloning(() => new Map<number, IndexMeta>());
+  schemas = unlessCloning(() => new Map<string, SchemaData>());
+  settings: Map<string, string> = unlessCloning(() => new ForkMap<string, string>());
   /** SET LOCAL values, cleared on COMMIT/ROLLBACK */
-  localSettings: Map<string, string> = new ForkMap();
+  localSettings: Map<string, string> = unlessCloning(() => new ForkMap<string, string>());
   /**
    * What `RESET` and `SET ... TO DEFAULT` return to, over the built-in defaults: the settings a
    * wire session started with. Belongs to the session executing, so clones do not carry it.
@@ -818,8 +826,8 @@ export class DatabaseState {
    * Host functions registered under `pg_catalog`: found ahead of the search path, the way
    * PostgreSQL finds its own functions whatever `search_path` says. Copied to clones, not encoded.
    */
-  systemFunctions: Map<string, FunctionData[]> = new ForkMap();
-  prepared: Map<string, PreparedStatement> = new ForkMap();
+  systemFunctions: Map<string, FunctionData[]> = unlessCloning(() => new ForkMap<string, FunctionData[]>());
+  prepared: Map<string, PreparedStatement> = unlessCloning(() => new ForkMap<string, PreparedStatement>());
   prng: Prng;
   clock: Clock;
   changes = 0;
@@ -873,7 +881,7 @@ export class DatabaseState {
     oldRow: Datum[] | null;
     newRow: Datum[] | null;
   }> = [];
-  constraintModes = new Map<string, boolean>();
+  constraintModes = unlessCloning(() => new Map<string, boolean>());
   /**
    * Foreign keys whose check is deferred to COMMIT (or SET CONSTRAINTS ... IMMEDIATE): the referencing
    * table and constraint, and which side's change queued it (it picks the error message).
@@ -889,9 +897,9 @@ export class DatabaseState {
   /** most recent sequence touched by nextval/setval, for lastval() */
   lastSequence: { schema: string; name: string } | null = null;
   /** Session currval per sequence; absent entry means currval is undefined. */
-  sequenceCurrval: Map<string, bigint> = new ForkMap();
+  sequenceCurrval: Map<string, bigint> = unlessCloning(() => new ForkMap<string, bigint>());
   /** Per-table ANALYZE bookkeeping, keyed by table oid. */
-  tableStats: Map<number, TableStats> = new ForkMap();
+  tableStats: Map<number, TableStats> = unlessCloning(() => new ForkMap<number, TableStats>());
   /**
    * Catalog objects stamped before this epoch may be shared with a snapshot: they are copied
    * before being changed (see `ensureWritable*`). Advancing it is how a snapshot is taken.
