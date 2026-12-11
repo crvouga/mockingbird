@@ -187,7 +187,7 @@ export const forwardToInbox = async (
 export type ResendRuntimeOptions = Pick<ResendAPIOptions, "fixtures" | "baseUrl" | "tokens"> & {
   upstream?: UpstreamOptions
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

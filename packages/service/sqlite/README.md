@@ -273,6 +273,7 @@ DB / VFS.
 
 **Thin or partial areas** (do not assume full oracle fidelity):
 
+- Geopoly: all geometry functions and logical virtual-table CRUD are implemented and tested against SQLite 3.53.2. Physical R-Tree shadow tables, their maintenance counters, and SQLM persistence are not modeled; see [the compatibility limits](./COMPATIBILITY.md#geopoly). In-memory snapshot forks preserve polygon tables.
 - FTS3/4/5: largely implemented; shadow-table change counters intentionally diverge; some edges partial
 - `EXPLAIN` / `EXPLAIN QUERY PLAN`: stub shapes, not real bytecode
 - `INDEXED BY` / `NOT INDEXED`: parsed and discarded (missing indexes do not error)
@@ -296,7 +297,7 @@ named `true`/`false` shadows the literal.
 2. **No named-object binds and no sticky `bind()`**: pass positional rest args / arrays in declaration order to `query` / `run` / `all` / `get` / `result`.
 3. **`query` / `prepare` are single-statement only**: multi-statement scripts belong in `exec()` (which does not take bind parameters).
 4. **`exec` returns `void` and takes no params**: use `db.prepare(...).run(...)` or `db.query(...)` for binds; use `db.changes` / `stmt.run()` for counters.
-5. **`'now'` is not wall-clock** unless you pass `{ now: "system" }` or `{ now: () => new Date() }`. The default is year 2000. `open()` freezes a snapshot clock except when constructed with `"system"`.
+5. **`'now'` is not wall-clock** unless you pass `{ now: "system" }` or `{ now: () => new Date() }`. The default is year 2000. `open()` preserves the captured clock; `open({ now })` or `openWithClock(now)` attaches a new clock, including after decoding.
 6. **`random()` is seeded**, not OS entropy, unless you pass `{ random: "os" }`. Snapshots restore the seeded PRNG; OS entropy is not rewound.
 7. **Snapshots are not `.sqlite` files** and do not round-trip FTS / triggers / ATTACH.
 8. **No better-sqlite3 extras**: no `iterate`, `pluck`/`raw`, `safeIntegers` option, `pragma()` helper, `loadExtension`, or SQLite-file `serialize()`.
@@ -412,7 +413,7 @@ Signatures (types are exported too: `DatabaseOptions`, `HistoryCheckpoint`, `Dat
 
 ```ts
 interface DatabaseOptions {
-  seed?: number | bigint                 // default 1; ignored when random is "os"
+  seed?: number | bigint                 // safe-integer number or bigint; default 1; ignored for OS entropy
   random?: "deterministic" | "os"        // default "deterministic"; "os" is CSPRNG like SQLite
   now?: Date | (() => Date) | "system"   // default 2000-01-01T00:00:00.000Z; "system" is wall clock
   maxCheckpoints?: number                // timeline checkpoints to retain; default 1000
@@ -454,6 +455,13 @@ declare class Database {
   readonly randomMode: "deterministic" | "os"
 }
 
+declare class Snapshot {
+  open(options?: DatabaseOptions): Database
+  openWithClock(now: Date | (() => Date) | "system", options?: Omit<DatabaseOptions, "now">): Database
+  encode(): Uint8Array
+  static decode(bytes: Uint8Array): Snapshot
+}
+
 declare class Statement {
   run(...params: BindValue[]): RunResult
   all<T = QueryRow>(...params: BindValue[]): T[]
@@ -472,12 +480,6 @@ interface ResultSet {
   values: QueryValue[][]                     // always present (empty array for zero rows)
   changes: number
   lastInsertRowid: number | bigint
-}
-
-declare class Snapshot {
-  open(options?: DatabaseOptions): Database
-  encode(): Uint8Array
-  static decode(bytes: Uint8Array): Snapshot
 }
 
 declare class SqliteError extends Error {

@@ -146,3 +146,51 @@ describe("webhook delivery on an injected clock", () => {
     expect(Math.abs(signedAt(delivered[0]) - Date.now() / 1000)).toBeLessThan(60)
   })
 })
+
+test("refundFail delivers signed refund.failed and charge.refund.updated exactly once", async () => {
+  const { delivered, runtime } = harness(() => new Response("ok"))
+  const stripe = new Stripe("sk_test_clock", {
+    apiVersion: "2024-06-20",
+    httpClient: Stripe.createFetchHttpClient((url: string, init?: RequestInit) =>
+      runtime.fetch(new Request(url, init)),
+    ),
+  })
+  try {
+    const intent = await stripe.paymentIntents.create({
+      amount: 1000,
+      currency: "usd",
+      payment_method: "pm_card_refundFail",
+      confirm: true,
+    })
+    const refund = await stripe.refunds.create({ payment_intent: intent.id })
+    expect(refund.status).toBe("succeeded")
+    runtime.clock.advance(120_000)
+    await runtime.webhooks.idle()
+    const types: string[] = []
+    for (const request of delivered) {
+      const event = await Stripe.webhooks.constructEventAsync(
+        await request.text(),
+        request.headers.get("stripe-signature") ?? "",
+        SECRET,
+        300,
+        undefined,
+        runtime.clock.now(),
+      )
+      if (["refund.failed", "charge.refund.updated"].includes(event.type)) {
+        expect(event.data.object).toMatchObject({
+          id: refund.id,
+          status: "failed",
+          failure_reason: "declined",
+        })
+        types.push(event.type)
+      }
+    }
+    expect(types.sort()).toEqual(["charge.refund.updated", "refund.failed"])
+    const count = delivered.length
+    runtime.clock.advance(120_000)
+    await runtime.webhooks.idle()
+    expect(delivered).toHaveLength(count)
+  } finally {
+    runtime.stop()
+  }
+})

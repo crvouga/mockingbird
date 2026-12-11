@@ -55,7 +55,7 @@ export const S3_PRESETS: Record<string, FaultPreset> = {
 }
 export type S3RuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

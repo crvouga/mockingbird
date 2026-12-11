@@ -53,7 +53,7 @@ export type VercelBlobRuntimeOptions = Omit<
   VercelBlobAPIOptions,
   "now" | "namespace" | "publicNamespace"
 > & {
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminKey?: string
   /** Admin controls to boot with: clock, latency, faults, seed, a starting snapshot. */

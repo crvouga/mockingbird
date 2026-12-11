@@ -214,6 +214,8 @@ export const createNamespaceControls = (options: NamespaceControlsOptions): Name
 
   const changeClock = (namespace: string, change: ClockChange): void => {
     const clock = options.clock(namespace)
+    if (clock.externallyDriven && Object.keys(change).length > 0)
+      throw new ControlError("clock is externally driven")
     if (change.reset === true) {
       clock.reset()
       settingsOf(namespace).autoAdvanceMs = 0
@@ -288,6 +290,12 @@ export const createNamespaceControls = (options: NamespaceControlsOptions): Name
   }
 
   const check = (plan: ControlPlan): void => {
+    if (
+      options.clock("default").externallyDriven &&
+      ((plan.clock !== undefined && Object.keys(plan.clock).length > 0) ||
+        plan.virtualTime === true)
+    )
+      throw new ControlError("clock is externally driven")
     for (const each of (plan.faults ?? []) as readonly unknown[]) {
       // A document is one namespace's controls. A rule for every namespace would be added
       // again each time another namespace booted or reset.
@@ -435,7 +443,8 @@ export const createNamespaceControls = (options: NamespaceControlsOptions): Name
     },
     reboot(namespace, scope = "all") {
       wipe(namespace)
-      options.clock(namespace).reset()
+      const clock = options.clock(namespace)
+      if (!clock.externallyDriven) clock.reset()
       options.onReseed?.(namespace, options.seed)
       start(namespace, scope)
     },
@@ -447,7 +456,8 @@ export const createNamespaceControls = (options: NamespaceControlsOptions): Name
       streams.clear()
       ensured.clear()
       for (const namespace of known) {
-        options.clock(namespace).reset()
+        const clock = options.clock(namespace)
+        if (!clock.externallyDriven) clock.reset()
         options.onReseed?.(namespace, options.seed)
       }
     },

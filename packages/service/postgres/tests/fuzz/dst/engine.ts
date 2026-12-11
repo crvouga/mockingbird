@@ -113,7 +113,7 @@ export async function runSequence(ops: readonly MixedOp[], options: RunSequenceO
           await postgres.exec("BEGIN"),
         );
         state.sqlLog.push("BEGIN");
-        if (dump) await compareStateOrReport(`${label}-begin-dump-${index}`, op, memory, postgres);
+        if (dump && !state.failed) await compareStateOrReport(`${label}-begin-dump-${index}`, op, memory, postgres);
       }
 
       const isQuery = resolved.isQuery || QUERY_KINDS.has(op.kind);
@@ -122,7 +122,7 @@ export async function runSequence(ops: readonly MixedOp[], options: RunSequenceO
       }
       await applyResolved(label, index, op, resolved.sql, isQuery, memory, postgres);
       if (!resolved.isQuery) state.sqlLog.push(resolved.sql);
-      if (dump) await compareStateOrReport(`${label}-dump-${index}`, { op, index }, memory, postgres);
+      if (dump && !state.failed) await compareStateOrReport(`${label}-dump-${index}`, { op, index }, memory, postgres);
     }
 
     if (options.finalizeCommit !== false && state.inTxn) {

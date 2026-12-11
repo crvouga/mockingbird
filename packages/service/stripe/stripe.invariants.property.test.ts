@@ -60,8 +60,6 @@ const created = async (reply: Promise<Reply>) => {
   return result
 }
 
-const clampLimit = (limit: number) => Math.min(100, Math.max(1, limit))
-
 /** Stripe strips names and refuses blank ones, so every generated name keeps a visible character. */
 const name = fc.stringMatching(/^[A-Za-z0-9][A-Za-z0-9 ]{0,9}$/)
 const word = fc.stringMatching(/^[a-z]{1,5}$/)
@@ -73,13 +71,22 @@ describe("Stripe list semantics", () => {
     await fc.assert(
       fc.asyncProperty(
         fc.array(fc.record({ name, active: fc.boolean() }), { maxLength: 12 }),
-        fc.integer({ min: -2, max: 6 }),
+        fc.oneof(fc.integer({ min: -2, max: 6 }), fc.integer({ min: 99, max: 102 })),
         async (products, limit) => {
           const c = client()
           const newestFirst: string[] = []
           for (const product of products)
             newestFirst.unshift(id(await created(c.post("/v1/products", product))))
-          const pageSize = clampLimit(limit)
+          if (limit < 1 || limit > 100) {
+            const rejected = await c.get("/v1/products", { limit })
+            expect(rejected.status).toBe(400)
+            expect(rejected.body.error).toMatchObject({
+              type: "invalid_request_error",
+              param: "limit",
+            })
+            return
+          }
+          const pageSize = limit
 
           const forward: string[] = []
           let cursor: string | undefined

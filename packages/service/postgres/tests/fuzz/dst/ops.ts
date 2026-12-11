@@ -51,14 +51,13 @@ export function schemaFor(kind: SchemaKind): string {
   return DEFAULT_SCHEMA;
 }
 
-/**
- * Stateful DST op vocabulary. Ops are resolved against a {@link SimState} so
- * generated SQL is valid-by-construction: no statement can fail inside an open
- * transaction (postgres-mem has no aborted-transaction state), DML is
- * single-row only (no multi-row statement atomicity), and each savepoint is
- * rolled back to at most once (second ROLLBACK TO the same name diverges).
- */
+/** Stateful DST vocabulary, including transaction failures, repeated rollback, multi-row DML and prepared SQL. */
 export type StatefulOp =
+  | { kind: "insert_many"; a: number | null; b: string | null }
+  | { kind: "update_many" }
+  | { kind: "fail" }
+  | { kind: "prepare_sql" }
+  | { kind: "execute_sql" }
   | { kind: "insert"; a: number | null; b: string | null; c: number | null }
   | { kind: "update"; pick: number; a: number | null; b: string | null; c: number | null }
   | { kind: "delete"; pick: number }
@@ -77,7 +76,7 @@ export type StatefulOp =
   | { kind: "delete_using"; pick: number }
   | { kind: "checkpoint" };
 
-/** Mixed vocabulary: stateful ops plus occasional DDL (outside transactions only). */
+/** Mixed vocabulary: stateful ops plus transactional DDL. */
 export type MixedOp =
   | StatefulOp
   | { kind: "add_column"; def: string }
@@ -94,7 +93,17 @@ export type MixedOp =
   | { kind: "update_from"; pick: number }
   | { kind: "delete_using"; pick: number };
 
+type SchemaShape = Pick<SimState, "hasNote" | "hasIndex" | "hasPartialIndex" | "hasView" | "hasMatView">;
+const shape = (state: SimState): SchemaShape => ({
+  hasNote: state.hasNote,
+  hasIndex: state.hasIndex,
+  hasPartialIndex: state.hasPartialIndex,
+  hasView: state.hasView,
+  hasMatView: state.hasMatView,
+});
+
 interface SavepointFrame {
+  shape: SchemaShape;
   name: string;
   /** Visible row ids at SAVEPOINT time; restored on ROLLBACK TO. */
   ids: number[];
@@ -107,9 +116,12 @@ export interface SimState {
   /** Currently visible row ids, ascending. */
   liveIds: number[];
   inTxn: boolean;
+  failed: boolean;
+  preparedSql: boolean;
+  txnShape: SchemaShape | null;
   /** Visible row ids at BEGIN time; restored on full ROLLBACK. */
   txnIds: number[] | null;
-  /** Open savepoints, innermost last. Rolled-back-to savepoints are consumed (popped). */
+  /** Open savepoints, innermost last. ROLLBACK TO preserves its target. */
   savepoints: SavepointFrame[];
   /** Monotonic savepoint name counter — names are never reused within a run. */
   nextSavepoint: number;
@@ -131,6 +143,9 @@ export function initialSimState(schemaKind: SchemaKind = "default"): SimState {
     nextId: 1,
     liveIds: [],
     inTxn: false,
+    failed: false,
+    preparedSql: false,
+    txnShape: null,
     txnIds: null,
     savepoints: [],
     nextSavepoint: 1,
@@ -145,28 +160,8 @@ export function initialSimState(schemaKind: SchemaKind = "default"): SimState {
   };
 }
 
-/** Ops compared outcome-only (`changes` / command tags legitimately differ). */
-export const OUTCOME_KINDS = new Set<MixedOp["kind"]>([
-  "begin",
-  "commit",
-  "rollback",
-  "savepoint",
-  "rollback_to",
-  "release",
-  "add_column",
-  "create_index",
-  "drop_index",
-  "create_view",
-  "drop_view",
-  "create_matview",
-  "refresh_matview",
-  "create_partial_index",
-  "upsert",
-  "returning_insert",
-  "returning_update",
-  "update_from",
-  "delete_using",
-]);
+/** No known-divergence exclusions: command tags and affected rows are compared too. */
+export const OUTCOME_KINDS = new Set<MixedOp["kind"]>();
 
 export const READ_ONLY_QUERY_KINDS = new Set<MixedOp["kind"]>(["select_scan", "select_agg"]);
 
@@ -199,6 +194,27 @@ export interface ResolvedOp {
 
 /** Resolve op to SQL + simulated side effects, or null to skip. */
 export function resolveOp(op: MixedOp, state: SimState): ResolvedOp | null {
+  if (state.failed && !["rollback", "rollback_to", "commit"].includes(op.kind))
+    return { sql: "SELECT 1", isQuery: true };
+  if (op.kind === "fail") {
+    if (state.inTxn) state.failed = true;
+    return { sql: "SELECT 1 / 0", isQuery: true };
+  }
+  if (op.kind === "prepare_sql") {
+    if (state.preparedSql) return null;
+    state.preparedSql = true;
+    return { sql: "PREPARE dst_probe AS SELECT count(*) AS n FROM t", isQuery: false };
+  }
+  if (op.kind === "execute_sql") return state.preparedSql ? { sql: "EXECUTE dst_probe", isQuery: true } : null;
+  if (op.kind === "insert_many") {
+    const ids = [state.nextId++, state.nextId++, state.nextId++];
+    state.liveIds.push(...ids);
+    return {
+      sql: `INSERT INTO t (id,a,b) VALUES ${ids.map((id) => `(${id},${sqlLiteral(op.a)},${sqlLiteral(op.b)})`).join(",")}`,
+      isQuery: false,
+    };
+  }
+  if (op.kind === "update_many") return { sql: "UPDATE t SET a=a+1 WHERE id % 2 = 0", isQuery: false };
   if (op.kind === "insert") {
     const id = state.nextId++;
     state.liveIds.push(id);
@@ -264,10 +280,17 @@ export function resolveOp(op: MixedOp, state: SimState): ResolvedOp | null {
     if (state.inTxn) return null;
     state.inTxn = true;
     state.txnIds = [...state.liveIds];
+    state.txnShape = shape(state);
     return { sql: "BEGIN", isQuery: false };
   }
   if (op.kind === "commit") {
     if (!state.inTxn) return null;
+    if (state.failed) {
+      state.liveIds = state.txnIds ?? [];
+      if (state.txnShape) Object.assign(state, state.txnShape);
+    }
+    state.failed = false;
+    state.txnShape = null;
     state.inTxn = false;
     state.txnIds = null;
     state.savepoints = [];
@@ -276,6 +299,9 @@ export function resolveOp(op: MixedOp, state: SimState): ResolvedOp | null {
   if (op.kind === "rollback") {
     if (!state.inTxn) return null;
     state.liveIds = state.txnIds ?? [];
+    if (state.txnShape) Object.assign(state, state.txnShape);
+    state.txnShape = null;
+    state.failed = false;
     state.inTxn = false;
     state.txnIds = null;
     state.savepoints = [];
@@ -286,17 +312,18 @@ export function resolveOp(op: MixedOp, state: SimState): ResolvedOp | null {
     if (beginFirst) {
       state.inTxn = true;
       state.txnIds = [...state.liveIds];
+      state.txnShape = shape(state);
     }
     const name = `sp${state.nextSavepoint++}`;
-    state.savepoints.push({ name, ids: [...state.liveIds] });
+    state.savepoints.push({ name, ids: [...state.liveIds], shape: shape(state) });
     return { sql: `SAVEPOINT ${name}`, isQuery: false, beginFirst };
   }
   if (op.kind === "rollback_to") {
-    // Each savepoint is rolled back to at most once, then treated as consumed
-    // (rolling back to the same savepoint twice is a known divergence).
-    const frame = state.savepoints.pop();
+    const frame = state.savepoints.at(-1);
     if (!frame) return null;
     state.liveIds = [...frame.ids];
+    Object.assign(state, frame.shape);
+    state.failed = false;
     return { sql: `ROLLBACK TO ${frame.name}`, isQuery: false };
   }
   if (op.kind === "release") {
@@ -305,41 +332,41 @@ export function resolveOp(op: MixedOp, state: SimState): ResolvedOp | null {
     return { sql: `RELEASE ${frame.name}`, isQuery: false };
   }
   if (op.kind === "add_column") {
-    if (state.hasNote || state.inTxn) return null;
+    if (state.hasNote) return null;
     state.hasNote = true;
     return { sql: `ALTER TABLE t ADD COLUMN note text DEFAULT ${sqlLiteral(op.def)}`, isQuery: false };
   }
   if (op.kind === "create_index") {
-    if (state.hasIndex || state.inTxn) return null;
+    if (state.hasIndex) return null;
     state.hasIndex = true;
     return { sql: "CREATE INDEX t_a_idx ON t (a)", isQuery: false };
   }
   if (op.kind === "drop_index") {
-    if (!state.hasIndex || state.inTxn) return null;
+    if (!state.hasIndex) return null;
     state.hasIndex = false;
     return { sql: "DROP INDEX t_a_idx", isQuery: false };
   }
   if (op.kind === "create_view") {
-    if (state.hasView || state.inTxn || state.schemaKind === "multi_schema") return null;
+    if (state.hasView || state.schemaKind === "multi_schema") return null;
     state.hasView = true;
     return { sql: "CREATE VIEW t_view AS SELECT id, a FROM t", isQuery: false };
   }
   if (op.kind === "drop_view") {
-    if (!state.hasView || state.inTxn) return null;
+    if (!state.hasView) return null;
     state.hasView = false;
     return { sql: "DROP VIEW t_view", isQuery: false };
   }
   if (op.kind === "create_matview") {
-    if (state.hasMatView || state.inTxn || state.schemaKind === "multi_schema") return null;
+    if (state.hasMatView || state.schemaKind === "multi_schema") return null;
     state.hasMatView = true;
     return { sql: "CREATE MATERIALIZED VIEW t_mv AS SELECT id, a FROM t", isQuery: false };
   }
   if (op.kind === "refresh_matview") {
-    if (!state.hasMatView || state.inTxn) return null;
+    if (!state.hasMatView) return null;
     return { sql: "REFRESH MATERIALIZED VIEW t_mv", isQuery: false };
   }
   if (op.kind === "create_partial_index") {
-    if (state.hasPartialIndex || state.inTxn || state.schemaKind === "multi_schema") return null;
+    if (state.hasPartialIndex || state.schemaKind === "multi_schema") return null;
     state.hasPartialIndex = true;
     return { sql: "CREATE INDEX t_partial_idx ON t (a) WHERE a > 0", isQuery: false };
   }
@@ -410,6 +437,14 @@ const nullableRealArb: fc.Arbitrary<number | null> = fc.oneof(
 const pickArb: fc.Arbitrary<number> = fc.nat({ max: 999 });
 
 export const statefulOpArb: fc.Arbitrary<StatefulOp> = fc.oneof(
+  {
+    weight: 2,
+    arbitrary: fc.record({ kind: fc.constant("insert_many" as const), a: nullableIntArb, b: nullableTextArb }),
+  },
+  { weight: 1, arbitrary: fc.constant({ kind: "update_many" as const }) },
+  { weight: 1, arbitrary: fc.constant({ kind: "fail" as const }) },
+  { weight: 1, arbitrary: fc.constant({ kind: "prepare_sql" as const }) },
+  { weight: 1, arbitrary: fc.constant({ kind: "execute_sql" as const }) },
   {
     weight: 5,
     arbitrary: fc.record({

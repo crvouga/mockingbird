@@ -107,12 +107,52 @@ identity. Repository lookup is case-insensitive; branch names preserve case.
 Only identity, ownership, visibility, default branch, URLs and timestamps are
 returned; repository settings, statistics, permissions and full upstream response
 coverage are not claimed. Missing repositories return a provider-shaped 404.
-No credential-based namespace mapping or authorization policy is implemented.
+Credential fixtures can opt into deterministic token validation and repository access
+checks; see [credential and HTTP compatibility](COMPATIBILITY.md). This is a fixture
+policy, not production GitHub authorization.
 
 The selected API version is returned in `x-github-api-version-selected`. Omitting
 the request header selects this emulator's 2026-03-10 contract, unlike GitHub's current
 2022-11-28 default. Other versions return emulator-only 501, not a claimed provider
 error. This is an explicit single-version emulator.
+
+## Credentials, polling and issue workflows
+
+**Compatibility default:** omitting both `tokens` and `fixtures.tokens` still accepts
+unknown nonempty bearer/token credentials as the synthetic fallback user. To test
+bad credentials, explicitly supply either map, including an empty map:
+
+```ts
+import { createRuntime } from "@crvouga/mockingbird-service-github"
+
+const strict = createRuntime({ fixtures: {
+  users: [{ login: "fixture-user" }],
+  tokens: { "fixture-valid": { login: "fixture-user", scopes: ["repo"] } },
+} })
+// "fixture-valid" is an inert local test string. All unregistered tokens return
+// 401 Bad credentials. createRuntime({ tokens: {} }) rejects every unregistered token.
+```
+
+Private repositories return `404 Not Found` when the caller lacks fixture access,
+including anonymous callers. The same policy covers native repositories/refs/PRs
+and the expanded issue routes. Invalid credentials are rejected before mutation.
+
+Successful reads return an opaque `ETag`; matching `If-None-Match` requests return
+an empty `304`. Authentication and resource lookup still run. Core/search quota
+headers agree with `GET /rate_limit`, whose reads cost no primary quota. An
+authenticated `304` also costs no primary quota. Counters use the injected clock,
+namespace and Timeline; real account quotas and secondary throttling are not inferred.
+
+Repository issue lists include PR entries with a `pull_request` marker, filter the
+combined list before pagination, and reflect PR close/reopen state. Generated resource
+timestamps use UTC seconds. Issue search matches case-insensitive words in title/body;
+quoted word phrases must be contiguous within one field. Separate terms may match
+different fields. For example, `t5` does not match `t50`.
+
+These changes are **best guess, not oracle-verified** for the reported cases. The
+[compatibility profile](COMPATIBILITY.md) states exact assumptions and limitations;
+[API_EVIDENCE.md](API_EVIDENCE.md) records the official 2026-03-10 sources and local
+regressions. Existing bounded live ref/PR evidence does not verify these new behaviors.
 
 No Git transport, real commit creation, token issuance, GitHub App identity,
 branch protection, repository rules, merge execution or outgoing notification is

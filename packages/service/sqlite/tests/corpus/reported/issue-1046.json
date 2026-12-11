@@ -1,0 +1,10 @@
+{
+  "issue": 1046,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "SELECT json_extract('{\"a\":1,\"a\":2}','$.a') AS first, json('{\"n\":1.00}') AS raw",
+      "ok": true
+    }
+  ]
+}

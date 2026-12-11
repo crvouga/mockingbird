@@ -78,12 +78,13 @@ test("SET STORAGE and SET UNLOGGED over the wire", async () => {
 });
 
 test("extension catalogs over the wire", async () => {
-  const unavailable = await client.query("SELECT default_version FROM pg_available_extensions WHERE name = 'hypopg'");
-  expect(unavailable.rows).toEqual([]);
-  expect(await sqlstate("CREATE EXTENSION hypopg")).toBe("0A000");
+  const available = await client.query("SELECT default_version FROM pg_available_extensions WHERE name = 'hypopg'");
+  expect(available.rows).toEqual([{ default_version: "1.4.2" }]);
+  await client.query("CREATE EXTENSION hypopg");
   await client.query("CREATE EXTENSION IF NOT EXISTS pg_trgm");
   const installed = await client.query("SELECT extname, extversion FROM pg_extension ORDER BY extname");
   expect(installed.rows).toEqual([
+    { extname: "hypopg", extversion: "1.4.2" },
     { extname: "pg_trgm", extversion: "1.6" },
     { extname: "plpgsql", extversion: "1.0" },
   ]);

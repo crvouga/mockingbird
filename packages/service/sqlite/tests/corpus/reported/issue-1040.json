@@ -1,0 +1,18 @@
+{
+  "issue": 1040,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "CREATE TABLE t(v TEXT)",
+      "ok": true
+    },
+    {
+      "sql": "INSERT INTO t VALUES ('a')",
+      "ok": true
+    },
+    {
+      "sql": "SELECT * FROM t WHERE v='A' COLLATE NOCASE",
+      "ok": true
+    }
+  ]
+}

@@ -13,8 +13,8 @@ export {
   decodeAwsQuery,
 } from "./aws-protocol.js"
 export { awsParseXml, awsXml, awsXmlEscape } from "./aws-xml.js"
-export type { Clock, ClockState, DerivedClock } from "./clock.js"
-export { createClock, deriveClock, restoreClock } from "./clock.js"
+export type { Clock, ClockSource, ClockState, DerivedClock } from "./clock.js"
+export { createClock, deriveClock, externalClock, restoreClock, runtimeClock } from "./clock.js"
 export type { ListRecordsOptions, Stored } from "./collection.js"
 export { Collection, RecordLimitError, setRecordLimit } from "./collection.js"
 export type {

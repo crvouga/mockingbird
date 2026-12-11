@@ -1,0 +1,30 @@
+{
+  "issue": 1085,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "SELECT 2 AS x,2.0 AS x,9007199254740993 AS n",
+      "ok": true
+    },
+    {
+      "sql": "CREATE TABLE t(a DEFAULT -1)",
+      "ok": true
+    },
+    {
+      "sql": "CREATE VIEW v AS SELECT a FROM t",
+      "ok": true
+    },
+    {
+      "sql": "ALTER TABLE t RENAME COLUMN a TO b",
+      "ok": true
+    },
+    {
+      "sql": "SELECT name,sql FROM sqlite_schema ORDER BY name",
+      "ok": true
+    },
+    {
+      "sql": "PRAGMA table_info(v)",
+      "ok": true
+    }
+  ]
+}

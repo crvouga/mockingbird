@@ -1,9 +1,9 @@
-import { isMultirangeType, multirangeRange, type PgMultirange } from "../types/multirange.ts";
-import { checkStatementTimeout } from "../runtime/statement-timeout.ts";
-import { ddlCommandsRelation, droppedObjectsRelation } from "../executor/event-trigger-context.ts";
 import { pgError } from "../errors/error.ts";
+import { ddlCommandsRelation, droppedObjectsRelation } from "../executor/event-trigger-context.ts";
 import type { EngineCtx } from "../expressions/context.ts";
 import { pgRegexToJs, regexFlags } from "../expressions/pattern.ts";
+import { checkStatementTimeout } from "../runtime/statement-timeout.ts";
+import { createHypotheticalIndex } from "../schema/hypothetical.ts";
 import { castTo } from "../types/cast.ts";
 import {
   civilToDays,
@@ -15,6 +15,8 @@ import {
   USECS_PER_DAY,
 } from "../types/datetime.ts";
 import { type JsonbValue, jsonbCompactText, jsonbText, parseJsonText } from "../types/jsonb.ts";
+import { jsonpathQuery } from "../types/jsonpath.ts";
+import { isMultirangeType, multirangeRange, type PgMultirange } from "../types/multirange.ts";
 import { type Numeric, numericAdd, numericCmp, numericSign } from "../types/numeric.ts";
 import {
   arrayElemType,
@@ -32,7 +34,6 @@ import {
   UNKNOWN,
   wrapJsonb,
 } from "../types/value.ts";
-import { jsonpathQuery } from "../types/jsonpath.ts";
 import { jsonpathVars } from "./json-fns.ts";
 import { argInt, argText } from "./util.ts";
 
@@ -53,6 +54,15 @@ function jsonInput(ctx: EngineCtx, a: TypedValue): JsonbValue {
 }
 
 const SRFS = new Map<string, SrfFn>();
+SRFS.set("hypopg_create_index", (ctx, args) => {
+  const columns = [
+    { name: "indexrelid", type: "oid" },
+    { name: "indexname", type: "text" },
+  ];
+  if (args[0]?.v === null) return { columns, rows: [] };
+  const index = createHypotheticalIndex(ctx, argText(ctx, args[0]!));
+  return { columns, rows: [[index.oid!, index.name]] };
+});
 
 SRFS.set("generate_series", (ctx, args, alias) => {
   if (args.length < 2 || args.length > 3) {

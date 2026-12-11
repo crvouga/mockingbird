@@ -11,7 +11,7 @@ import { EventbridgeAPI } from "./aws.js"
 import { document } from "./generated/openapi.js"
 export type RuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   region?: string
   accountId?: string

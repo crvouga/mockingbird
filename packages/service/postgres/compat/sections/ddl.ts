@@ -1,6 +1,5 @@
 import { type CatalogSection, section } from "../scenario-types.ts";
 
-const D = "documented_divergence" as const;
 /** Cases for the alter-set rows live next to the catalog test, in their own file. */
 const ALTER_SET = ["tests/contract/catalog/alter-set-cases.ts"];
 
@@ -15,14 +14,7 @@ export const DDL_SECTION: CatalogSection = section("DDL", "Schema definition", t
   ["ctas-03", "CTAS column name overrides"],
   ["drop-01", "DROP TABLE and DROP TABLE IF EXISTS"],
   ["drop-02", "DROP of a missing table errors"],
-  [
-    "drop-03",
-    "DROP TABLE CASCADE leaves dependent views behind",
-    D,
-    "oracle drops the dependent view; memory keeps a broken view (see tests/contract/_reports/catalog-querydml.md)",
-    undefined,
-    "drop-cascade-view-retained",
-  ],
+  ["drop-03", "DROP TABLE CASCADE removes dependent views"],
   ["alter-01", "ADD COLUMN with default backfills rows"],
   ["alter-02", "DROP COLUMN removes data and star output"],
   ["alter-03", "RENAME COLUMN"],

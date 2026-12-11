@@ -1,0 +1,18 @@
+{
+  "issue": 1067,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "CREATE TABLE t(a)",
+      "ok": true
+    },
+    {
+      "sql": "CREATE INDEX bad ON t(random())",
+      "ok": false
+    },
+    {
+      "sql": "CREATE INDEX bad ON t((SELECT 1))",
+      "ok": false
+    }
+  ]
+}

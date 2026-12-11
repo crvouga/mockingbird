@@ -278,3 +278,54 @@ test("official SDK retries one 429/5xx fault and preserves the queued response",
     await server.close()
   }
 })
+
+test("official SDK parses strict JSON defaults and reconstructs multiple capped choices with logprobs", async () => {
+  const server = await createServer()
+  try {
+    const client = new OpenAI({ apiKey: DEFAULT_TOKEN, baseURL: `${server.url}/v1`, maxRetries: 0 })
+    const parsed = await client.chat.completions.parse({
+      model: "fixture-chat",
+      messages: [{ role: "user", content: "Return JSON" }],
+      response_format: {
+        type: "json_schema",
+        json_schema: {
+          name: "fixture",
+          strict: true,
+          schema: {
+            type: "object",
+            properties: { accepted: { type: "boolean" } },
+            required: ["accepted"],
+            additionalProperties: false,
+          },
+        },
+      },
+    })
+    expect(parsed.choices[0]?.message.parsed).toEqual({ accepted: false })
+    const stream = await client.chat.completions.create({
+      model: "fixture-chat",
+      messages: [{ role: "user", content: "fixture" }],
+      n: 2,
+      max_completion_tokens: 2,
+      logprobs: true,
+      top_logprobs: 2,
+      stream: true,
+      stream_options: { include_usage: true },
+    })
+    const texts = ["", ""]
+    const finishes: string[] = []
+    let total = 0
+    for await (const frame of stream) {
+      for (const choice of frame.choices) {
+        texts[choice.index] += choice.delta.content ?? ""
+        if (choice.finish_reason) finishes.push(choice.finish_reason)
+        for (const p of choice.logprobs?.content ?? []) expect(p.top_logprobs).toHaveLength(1)
+      }
+      if (frame.usage) total = frame.usage.completion_tokens
+    }
+    expect(texts).toEqual(["Fixture ", "Fixture "])
+    expect(finishes).toEqual(["length", "length"])
+    expect(total).toBe(4)
+  } finally {
+    await server.close()
+  }
+})

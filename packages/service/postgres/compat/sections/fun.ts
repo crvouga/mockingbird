@@ -1,6 +1,5 @@
 import { type CatalogSection, section } from "../scenario-types.ts";
 
-const D = "documented_divergence" as const;
 
 export const FUN_SECTION: CatalogSection = section("FUN", "Built-in scalar functions", true, [
   ["length-01", "length/char_length/octet_length/bit_length"],
@@ -23,14 +22,7 @@ export const FUN_SECTION: CatalogSection = section("FUN", "Built-in scalar funct
   ["abs-01", "abs across types"],
   ["ceil-01", "ceil/ceiling/floor"],
   ["round-01", "round numeric including 2-arg and ties"],
-  [
-    "round-02",
-    "round float8 ties",
-    D,
-    "memory rounds float8 ties away from zero (round(2.5::float8) = 3); PostgreSQL rounds half to even (= 2)",
-    undefined,
-    "round-half-away-from-zero",
-  ],
+  ["round-02", "round float8 ties to even"],
   ["trunc-01", "trunc 1-arg and 2-arg"],
   ["sign-01", "sign across types"],
   ["moddiv-01", "mod and div sign rules"],

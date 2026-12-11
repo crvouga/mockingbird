@@ -21,7 +21,7 @@ function ensureIndexStores(env: ExecEnv, table: TableData): Map<string, IndexSto
   if (table.indexStores) return table.indexStores;
   const stores = new Map<string, IndexStore>();
   for (const spec of uniqueSpecsFor(env, table)) {
-    const store = new IndexStore(spec.name, true);
+    const store = new IndexStore(spec.name, !spec.deferrable);
     for (let i = 0; i < table.rowCount(); i++) {
       const key = uniqueKeyOf(env, table, spec, table.rowAt(i));
       if (key !== null) store.insert(key, i);
@@ -43,7 +43,7 @@ export function indexStoreFor(env: ExecEnv, table: TableData, spec: UniqueSpec):
   const stores = ensureIndexStores(env, table);
   let store = stores.get(spec.name);
   if (!store) {
-    store = new IndexStore(spec.name, true);
+    store = new IndexStore(spec.name, !spec.deferrable);
     for (let i = 0; i < table.rowCount(); i++) {
       const key = uniqueKeyOf(env, table, spec, table.rowAt(i));
       if (key !== null) store.insert(key, i);

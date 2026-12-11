@@ -1,10 +1,10 @@
 import type { PartitionBoundSpec } from "../ast/nodes.ts";
 import type { Relation, RelColumn } from "../executor/relation.ts";
 import type { EngineCtx } from "../expressions/context.ts";
+import { databaseCatalogContext } from "../runtime/database-context.ts";
 import { deparseRuleExpr } from "../sql/ruleutils.ts";
 import { type CatalogExt, type GrantData, type RoleData, tableExt } from "../storage/catalog-ext.ts";
 import type { DatabaseState, TableData } from "../storage/database-state.ts";
-import { databaseCatalogContext } from "../runtime/database-context.ts";
 import { currentUserName, hasPrivsOfRole, roleByOid } from "../storage/roles.ts";
 import { parseTimestampTz } from "../types/datetime.ts";
 import { type Datum, makeArray } from "../types/value.ts";

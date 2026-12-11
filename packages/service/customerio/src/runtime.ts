@@ -190,7 +190,7 @@ type WebhookHubOptionsSubset = {
 export type CustomerIoRuntimeOptions = {
   upstream?: UpstreamOptions
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   /** Real-time clock for webhook freshness/signing; injectable for deterministic tests. */
   wallClock?: () => number
   seed?: number | string

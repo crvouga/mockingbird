@@ -28,7 +28,7 @@ export const ECS_PRESETS: Record<string, FaultPreset> = {
   connection_drop: { description: "Connection lost", rules: [{ drop: true }] },
 }
 export type ECSRuntimeOptions = Omit<ECSAPIOptions, "namespace" | "now"> & {
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: string | number
   adminPrefix?: string
   adminKey?: string

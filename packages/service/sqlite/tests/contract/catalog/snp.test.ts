@@ -140,7 +140,7 @@ runCatalog("SNP", [
     kind: "divergence",
     fn: (db) => {
       const live = db.snapshot().open({ now: () => new Date("1999-01-01T00:00:00Z") });
-      expect(live.query<{ d: string }>("SELECT date('now') AS d")[0]!.d).toBe("2000-01-01");
+      expect(live.query<{ d: string }>("SELECT date('now') AS d")[0]!.d).toBe("1999-01-01");
       live.close();
     },
   },

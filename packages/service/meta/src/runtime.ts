@@ -92,7 +92,7 @@ export const META_PRESETS: Record<string, FaultPreset> = {
 
 export type MetaRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

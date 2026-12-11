@@ -11,7 +11,7 @@ import { document } from "./generated/openapi.js"
 import { CloudwatchLogsAPI } from "./index.js"
 export type RuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   region?: string
   accountId?: string

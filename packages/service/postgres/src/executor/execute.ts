@@ -1,3 +1,6 @@
+import { executeExplain } from "./explain.ts";
+import { createCollation } from "../types/collation.ts";
+import { flushDeferredKeys } from "../constraints/enforce.ts";
 import type { AlterTableStmt, Statement } from "../ast/nodes.ts";
 import { pgError } from "../errors/error.ts";
 import { flushConstraintTriggers, setConstraints } from "./triggers.ts";
@@ -46,7 +49,6 @@ import {
   executeCopy,
   executeDeallocate,
   executeExecute,
-  executeExplain,
   executePrepare,
   executeReset,
   executeSet,
@@ -104,7 +106,7 @@ export function executeStatement(env0: ExecEnv, stmt: Statement): ExecResult {
 function executeStatementCore(env: ExecEnv, stmt: Statement): ExecResult {
   beforeStatement(env.ctx.state, txManagerFor(env.ctx.state), stmt);
   if (!RESHAPES_TABLES.has(stmt.type)) {
-    if (stmt.type === "insert" || stmt.type === "update" || stmt.type === "delete") {
+    if (stmt.type === "insert" || stmt.type === "update" || stmt.type === "delete" || stmt.type === "merge") {
       const flush =
         env.ctx.state.pendingTriggers.length > 0 ||
         env.ctx.state.findTable(stmt.table)?.triggers.some((t) => t.constraint) === true;
@@ -113,6 +115,7 @@ function executeStatementCore(env: ExecEnv, stmt: Statement): ExecResult {
       return withStatementRollback(env, () => {
         const result = dispatchStatement(env, stmt);
         if (flush) flushConstraintTriggers(env.ctx.state);
+        flushDeferredKeys(env.ctx.state);
         return result;
       });
     }
@@ -131,13 +134,19 @@ function dispatchStatement(env: ExecEnv, stmt: Statement): ExecResult {
     case "select":
       return relationResult(executeSelectStmt(env, stmt), "SELECT");
     case "insert":
-      return executeInsert(env, stmt);
+      return executeInsert(env, stmt, true);
     case "update":
-      return executeUpdate(env, stmt);
+      return executeUpdate(env, stmt, true);
     case "delete":
       return executeDelete(env, stmt);
     case "merge":
-      return executeMerge(env, stmt);
+      return executeMerge(env, stmt, true);
+    case "create_collation":
+      createCollation(env.ctx, stmt);
+      return commandResult("CREATE COLLATION", 0);
+    case "prepare_transaction":
+      if (!env.ctx.state.inTransaction) return commandResult("PREPARE TRANSACTION", 0);
+      throw pgError("misuse", "prepared transactions are disabled", "55000");
     case "create_table":
       return executeCreateTable(env, stmt);
     case "create_table_as":
@@ -176,7 +185,7 @@ function dispatchStatement(env: ExecEnv, stmt: Statement): ExecResult {
     case "alter_schema":
       return executeAlterSchema(env, stmt);
     case "drop":
-      return executeDrop(env, stmt);
+      return withStatementRollback(env, () => executeDrop(env, stmt));
     case "truncate":
       return executeTruncate(env, stmt);
     case "refresh_materialized_view":

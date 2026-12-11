@@ -135,7 +135,7 @@ export const GXG_RETRY_DELAYS_MS = [0, 10_000, 60_000, 300_000] as const
 export type GeneByGeneRuntimeOptions = {
   corpus?: GeneByGeneCorpus
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   /** Seeds every random choice the runtime makes (fault rates). */
   seed?: number | string
   /** Prefix for all internal HTTP paths. Default /__admin. */

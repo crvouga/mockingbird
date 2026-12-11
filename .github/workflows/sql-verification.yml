@@ -1,0 +1,85 @@
+# Database semantics need multi-connection and typed-cell oracles before merge.
+# Always report the required job, even when an unrelated PR needs only history checks.
+name: SQL verification
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: "43 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sql-verification-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  HUSKY: "0"
+
+jobs:
+  verify:
+    name: SQL verification
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 180 }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - name: Select affected databases
+        id: plan
+        env:
+          SQL_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bun scripts/sql-verification-plan.ts
+      - name: Build PostgreSQL test dependencies
+        run: bunx turbo run build --filter='@crvouga/mockingbird-service-postgres...' --concurrency=2 --output-logs=errors-only
+      - name: Check transaction histories
+        env:
+          POSTGRES_MEM_HISTORY_TRANSACTIONS: ${{ github.event_name == 'pull_request' && '80' || '2000' }}
+          POSTGRES_MEM_HISTORY_CLIENTS: ${{ github.event_name == 'pull_request' && '4' || '8' }}
+        run: bun run --cwd packages/service/postgres test:isolation
+      - name: Compare concurrent sessions with PostgreSQL 18
+        if: steps.plan.outputs.postgres == 'true'
+        env:
+          POSTGRES_MEM_MULTI_RUNS: ${{ github.event_name == 'pull_request' && '8' || '100' }}
+        run: bun run --cwd packages/service/postgres test:multisession
+      - name: Import pinned SQLite sqllogictest corpus
+        if: github.event_name == 'pull_request' && steps.plan.outputs.sqlite == 'true'
+        env:
+          SQLITE_MEM_SLT_ROOT: ${{ runner.temp }}/sqlite-sqllogictest
+        run: bun run --cwd packages/service/sqlite import:sqllogictest -- --full
+      - name: Compare SQLite typed results and source corpus
+        if: github.event_name == 'pull_request' && steps.plan.outputs.sqlite == 'true'
+        env:
+          SQLITE_MEM_SLT_ROOT: ${{ runner.temp }}/sqlite-sqllogictest
+          SQLITE_MEM_SLT_MODE: ${{ steps.plan.outputs.mode }}
+        run: bun run --cwd packages/service/sqlite test:sqllogictest
+
+  sqlite-soak:
+    name: SQLite corpus ${{ matrix.shard }}/8
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    env:
+      SQLITE_MEM_SLT_MODE: full
+      SQLITE_MEM_SLT_SHARD: ${{ matrix.shard }}/8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+      - name: Build SQLite test dependencies
+        run: bunx turbo run build --filter='@crvouga/mockingbird-service-sqlite...' --concurrency=2 --output-logs=errors-only
+      - name: Import pinned upstream corpus
+        env:
+          SQLITE_MEM_SLT_ROOT: ${{ runner.temp }}/sqlite-sqllogictest
+        run: bun run --cwd packages/service/sqlite import:sqllogictest -- --full
+      - name: Compare full corpus shard
+        env:
+          SQLITE_MEM_SLT_ROOT: ${{ runner.temp }}/sqlite-sqllogictest
+        run: bun run --cwd packages/service/sqlite test:sqllogictest

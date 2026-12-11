@@ -1,0 +1,22 @@
+{
+  "issue": 1070,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "WITH a AS (SELECT 1),a AS (SELECT 2) SELECT * FROM a",
+      "ok": false
+    },
+    {
+      "sql": "SELECT 1 ORDER BY 2",
+      "ok": false
+    },
+    {
+      "sql": "CREATE TABLE t(a)",
+      "ok": true
+    },
+    {
+      "sql": "SELECT t.a FROM t AS x",
+      "ok": false
+    }
+  ]
+}

@@ -67,7 +67,7 @@
       "docs": "https://developer.paddle.com/api-reference/overview"
     },
     "parity": "Billing, subscriptions, and webhooks",
-    "parityTier": "cold",
+    "parityTier": "warm",
     "playground": {
       "operation": "CreateCustomer",
       "headers": {

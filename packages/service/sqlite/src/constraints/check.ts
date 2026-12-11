@@ -11,7 +11,7 @@ export type CheckEvaluator = (expr: Expr, row: Row) => SqlValue;
 
 export function checkNotNull(table: Table, row: Row): void {
   for (const column of table.columns) {
-    if (!column.notNull) continue;
+    if (!column.notNull && !(column.primaryKey && (table.strict || table.withoutRowid))) continue;
     if (table.cell(row, normalizeColumnName(column.name)) === null) {
       throw new SqliteError(
         `NOT NULL constraint failed: ${table.name}.${column.name}`,
@@ -59,9 +59,9 @@ export function checkExpressions(
 
 export function checkTableConstraints(table: Table, row: Row, evaluate: CheckEvaluator): void {
   checkNotNull(table, row);
-  checkPrimaryKey(table, row);
+
   for (const constraint of table.constraints) {
     if (constraint.type !== "check") continue;
-    checkExpressions([constraint.expr], row, evaluate, constraint.name ?? table.name);
+    checkExpressions([constraint.expr], row, evaluate, constraint.name ?? constraint.expr.sourceSql ?? table.name);
   }
 }

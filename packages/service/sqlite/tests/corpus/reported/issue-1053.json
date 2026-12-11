@@ -1,0 +1,10 @@
+{
+  "issue": 1053,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "SELECT iif(0,7) AS a,iif(0,1,1,2,3) AS b,iif(1,5,abs(-9223372036854775808)) AS c",
+      "ok": true
+    }
+  ]
+}

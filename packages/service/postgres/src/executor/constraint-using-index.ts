@@ -14,6 +14,7 @@ export function addConstraintUsingIndex(
   kind: "primary_key" | "unique",
   name: string | null,
   indexName: string,
+  timing: { deferrable?: boolean; initiallyDeferred?: boolean } = {},
 ): void {
   const schema = state.getSchema(table.schema);
   // the index is looked up in the table's own schema, whatever the search path says
@@ -90,7 +91,12 @@ export function addConstraintUsingIndex(
     kind === "primary_key"
       ? { kind, name: constraintName, columns, indexOid: oid }
       : { kind, name: constraintName, columns, nullsNotDistinct: index.nullsNotDistinct, indexOid: oid };
+  if (timing.deferrable) {
+    constraint.deferrable = true;
+    constraint.initiallyDeferred = timing.initiallyDeferred === true;
+  }
   table.constraints.push(constraint);
+  table.indexStores = null;
   // index objects are shared with transaction snapshots: replace the entry rather than mutate it
   const promoted: IndexMeta = { ...index, oid, name: constraintName, isConstraint: true };
   schema.indexes.delete(indexName);

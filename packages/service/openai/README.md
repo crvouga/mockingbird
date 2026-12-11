@@ -72,7 +72,7 @@ The CLI is `mockingbird-openai serve --port 8813`. `createServer()` defaults to 
 
 | Endpoint | Behavior |
 | --- | --- |
-| `POST /v1/chat/completions` | Scripted assistant JSON or Chat SSE; tools, finish reasons and exact usage |
+| `POST /v1/chat/completions` | Scripted assistant JSON or Chat SSE; structured outputs, token caps, indexed choices, logprobs, tools and usage |
 | `GET /v1/chat/completions` | Stored completions only, model filter, `after`, `limit`, `order` |
 | `GET` / `DELETE /v1/chat/completions/{completion_id}` | Retrieve/delete a `store: true` completion |
 | `POST /v1/embeddings` | Exact scripted vectors, string or token inputs, float/base64 encoding and dimensions |
@@ -105,8 +105,9 @@ assistant call ID. Finish reasons are `stop`, `tool_calls`, `length`, `content_f
 Exact usage is `{ prompt_tokens, completion_tokens?, cached_tokens? }` (nonnegative integers,
 cached at most prompt). Chat replies include total tokens and `prompt_tokens_details.cached_tokens`.
 Without a script, the local default is `Fixture response`; embeddings use deterministic hash
-vectors. Default token estimates count UTF-8 bytes divided by four, rounded up, with a minimum
-of one. These defaults are synthetic policies; supply usage/vectors for precise consumer tests.
+vectors. Default completion estimates count the UTF-8 bytes of content, refusal and function names/arguments
+(excluding role/JSON wrappers, call IDs and annotations), divided by four, rounded up, with a
+minimum of one. Prompt estimates use the serialized array of incoming message contents. These defaults are synthetic policies; supply usage/vectors for precise consumer tests.
 They do not approximate semantic inference or claim tokenizer parity.
 
 SSE emits `chat.completion.chunk` JSON with indexed content/tool argument deltas, a final
@@ -168,6 +169,74 @@ The reported raw client retries only network errors, 429 and 5xx. Official OpenA
 retries 408/409 by its own policy; configure `maxRetries` when asserting attempts. Transport
 latency uses wall time, while resource lifecycle uses the emulator clock.
 
+## Chat behavior: best guess, not oracle-verified
+
+The following deterministic contracts resolve #1005, #1012, #1013 and #1014 using official
+OpenAI documentation and the pinned `openai@7.27.0` SDK. They are **best guesses, not
+oracle-verified**. No tokenization, model sampling, account quota or latency measurement is
+inferred from a live provider.
+
+- `response_format: { type: "json_object" }` defaults to `{}`. `json_schema` requires a valid
+  name and schema; it synthesizes a bounded matching object. Strict schemas require every object
+  to set `additionalProperties: false` and require every declared property. Nested objects,
+  arrays, primitive/nullable types, enum/const, `anyOf`, local `$ref`/`$defs`, numeric bounds and
+  multiples, string/array bounds and regular expressions are validated. The root is an object
+  without `anyOf`. Scripted content must match before its script is consumed or a completion
+  is stored. Refusals, tool calls, `length` and `content_filter` are documented exceptions to
+  complete JSON output. A token cap can produce incomplete JSON with `finish_reason: "length"`.
+- Schema defaults choose a deterministic matching value from enum/const values, empty/fixture
+  strings, numeric boundaries, required object properties and minimum-length arrays. String
+  formats cover date-time, date, time, duration, email, hostname, IPv4 and UUID using local
+  syntactic checks, not full calendar/address validation. Simple literal/class regexes can be
+  synthesized; other regexes can use a matching script. Generation is bounded to 32 recursive
+  levels, 10,000 synthesis steps, 10,000 characters per generated string and 1,000 elements per
+  generated array; script validation is bounded to 64 value levels. Keywords/formats outside
+  this subset, external references, constraints beside `$ref`, or an unsynthesizable schema
+  return 400 with `code: "mockingbird_unsupported"`. These are emulator limitations, not claimed
+  vendor errors. Malformed schemas and mismatching scripts return `invalid_request_error`.
+- `max_tokens` and `max_completion_tokens` are positive integer caps per choice; supplying both
+  returns 400. Without explicit script completion usage, the cap preserves a prefix of at most
+  four UTF-8 bytes per token without splitting a Unicode character. With explicit usage above
+  the cap, the retained byte prefix is proportional to `cap / completion_tokens`. Content,
+  refusal, then tool names/arguments consume that budget in order; incomplete tool arguments
+  are possible with `length`. Explicit usage remains authoritative when below the cap. Usage
+  never exceeds the cap **per choice**, and aggregate usage sums all choices with the prompt
+  counted once. Exact-boundary output retains its original finish reason. `stop` removes the
+  first matching sequence and subsequent text and recalculates estimated completion usage.
+- `n` accepts 1–128 (a local documented bound) and duplicates the selected deterministic reply
+  into indexed choices, consuming one queued script. Tool call IDs are distinct across choices.
+  `logprobs: true` exposes content/refusal spans of up to four UTF-8 bytes, preserving characters,
+  each with log probability zero. `top_logprobs` accepts 0–20 and requires `logprobs: true`;
+  positive counts expose the single possible fixture token, which the API allows to be fewer
+  than requested. These spans are independent of the byte-count estimate and explicit usage;
+  they are not a provider tokenizer. Streaming emits the same spans and probabilities as JSON.
+- Unknown top-level options and invalid types/ranges return 400 with the offending `param`.
+  [`parallel_tool_calls: false`](https://developers.openai.com/api/docs/guides/function-calling#parallel-function-calling)
+  allows zero or one tool call; incompatible multi-call fixtures return 400 without consumption
+  or storing a completion, for both JSON and SSE. Omitted or true permits multiple calls.
+  Temperature (0–2), top-p (0–1), penalties (-2–2) and integer seed are validated. They do not
+  change fixed fixture output: the local distribution has one outcome. Cache/user/safety labels
+  do not deduplicate requests. Unsupported API options are rejected rather than silently ignored.
+- Assistant messages include `refusal: null` and `annotations: []` by default. Usage includes
+  zero audio/reasoning/prediction details alongside exact configured cached tokens. `service_tier`
+  defaults to `default`; `auto` resolves to `default`, `fast` to `priority`, and other accepted
+  tiers are echoed as fixture labels, without affecting latency or billing. Stored responses and
+  SSE usage chunks preserve the same fields.
+- Vendor responses include `openai-version: 2020-10-01`, `openai-processing-ms: 0` and all six
+  request/token rate-limit headers. Synthetic namespace-local windows start on minute boundaries
+  of the shared clock, with 10,000 requests and 1,000,000 tokens. Each successful chat subtracts
+  one request and its total usage; rejected requests and non-chat operations do not subtract.
+  Remaining counts floor at zero, reset durations use seconds, and advancing the clock or resetting
+  the namespace resets accounting. These headers are fixture telemetry, not a production quota
+  or automatic throttler; use the explicit `rate_limited` fault for 429 behavior. Runtime-injected
+  raw faults/canned responses retain their explicit headers.
+
+`openai.scenarios.test.ts` is the local multi-step corpus for #1086: structured generation,
+stored read/list/delete, malformed input/auth/filter rejection, truncated JSON followed by a larger
+budget, and namespace clock/reset accounting. OpenAI stays excluded from scheduled live parity
+because the repository permits subscription-only AI access. This corpus compares local contracts,
+not live OpenAI responses.
+
 ## API
 
 Root exports `OpenAIAPI`, `createRuntime`, `document`, `supportedOperationIds`, `DEFAULT_MODELS`,
@@ -188,7 +257,10 @@ The contract follows official [Chat creation](https://developers.openai.com/api/
 [file listing](https://developers.openai.com/api/reference/resources/files/methods/list),
 [Uploads](https://developers.openai.com/api/reference/resources/uploads/methods/create),
 [completion](https://developers.openai.com/api/reference/resources/uploads/methods/complete), and
-[errors](https://developers.openai.com/api/docs/guides/error-codes).
+[errors](https://developers.openai.com/api/docs/guides/error-codes),
+[structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs),
+[rate-limit headers](https://developers.openai.com/api/docs/guides/rate-limits#rate-limits-in-headers),
+and the version-pinned [official SDK Chat contract](https://github.com/openai/openai-node/blob/v7.27.0/src/resources/chat/completions/completions.ts).
 
 `bun test` verifies unmodified SDKs over Node HTTP, the reported nonstream tool loop with exact
 retry counts, SSE/abort handling, exact bytes and staged atomicity, namespaces/reset/Timeline,

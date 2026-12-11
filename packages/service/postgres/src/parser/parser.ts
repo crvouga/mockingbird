@@ -510,6 +510,11 @@ export class Parser {
       }
       case "prepare": {
         this.pos++;
+        if (this.eatKw("transaction")) {
+          const gid = this.next();
+          if (gid.type !== "string") this.errorAt(gid, "expected string literal");
+          return { type: "prepare_transaction", gid: gid.value };
+        }
         const name = this.ident();
         let argTypes: TypeName[] | null = null;
         if (this.eatPunct("(")) {
@@ -747,24 +752,6 @@ export class Parser {
 
   private skipToStatementEnd(): void {
     while (this.peek().type !== "eof" && !this.atPunct(";")) this.pos++;
-  }
-
-  /** Consume tokens until the matching `)` after an opening `(` already eaten. */
-  private skipBalancedCloseParen(): void {
-    let depth = 1;
-    while (depth > 0) {
-      const t = this.peek();
-      if (t.type === "eof") throw pgError("syntax", 'unterminated "(" in ALTER TABLE SET', "42601");
-      if (this.eatPunct("(")) {
-        depth++;
-        continue;
-      }
-      if (this.eatPunct(")")) {
-        depth--;
-        continue;
-      }
-      this.pos++;
-    }
   }
 
   // --- WITH-able statements --------------------------------------------------
@@ -1807,6 +1794,27 @@ export class Parser {
       this.pos++;
       return this.parseCreateView(orReplace, temp, false);
     }
+    if (this.eatKw("collation")) {
+      const ifNotExists = this.parseIfNotExists();
+      const name = this.qualifiedName();
+      const options = this.parseRelOptionList();
+      for (const option of options) {
+        if (!["provider", "locale", "deterministic"].includes(option.name))
+          throw unsupported(`CREATE COLLATION option ${option.name}`);
+      }
+      const value = (key: string) => options.find((o) => o.name === key)?.value;
+      const deterministic = value("deterministic") ?? "true";
+      if (!["true", "false", "on", "off", "1", "0"].includes(deterministic.toLowerCase()))
+        throw pgError("invalid_parameter_value", "invalid value for deterministic", "22023");
+      return {
+        type: "create_collation",
+        name,
+        ifNotExists,
+        provider: value("provider") ?? "libc",
+        locale: value("locale") ?? "",
+        deterministic: ["true", "on", "1"].includes(deterministic.toLowerCase()),
+      };
+    }
     if (this.atKw("recursive")) throw unsupported("CREATE RECURSIVE VIEW");
     if (this.atKw("sequence")) {
       this.pos++;
@@ -2016,6 +2024,7 @@ export class Parser {
       likeClauses,
       ...(partitionBy ? { partitionBy } : {}),
       ...(tail.onCommit ? { onCommit: tail.onCommit } : {}),
+      ...(tail.options.length ? { options: tail.options } : {}),
     };
   }
 
@@ -2081,7 +2090,7 @@ export class Parser {
     }
     const bound = ext.parsePartitionBound(this.ext());
     const partitionBy = this.parsePartitionByClause();
-    this.parseTableStorageTail();
+    const tail = this.parseTableStorageTail();
     return {
       type: "create_table",
       name,
@@ -2092,22 +2101,20 @@ export class Parser {
       constraints,
       likeClauses: [],
       partitionOf: { parent, bound },
+      ...(tail.options.length ? { options: tail.options } : {}),
+      ...(tail.onCommit ? { onCommit: tail.onCommit } : {}),
       ...(partitionBy ? { partitionBy } : {}),
     };
   }
 
   /** WITH (...), ON COMMIT, TABLESPACE after a CREATE TABLE's column list */
-  private parseTableStorageTail(): { onCommit: "drop" | "delete_rows" | "preserve_rows" | null } {
+  private parseTableStorageTail(): {
+    onCommit: "drop" | "delete_rows" | "preserve_rows" | null;
+    options: Array<{ name: string; value: string | null; namespace?: string }>;
+  } {
     if (this.eatKw("using")) this.ident(true);
-    if (this.eatKw("with")) {
-      this.expectPunct("(");
-      let depth = 1;
-      while (depth > 0 && this.peek().type !== "eof") {
-        if (this.atPunct("(")) depth++;
-        if (this.atPunct(")")) depth--;
-        this.pos++;
-      }
-    } else if (this.atKw("without") && this.atKw("oids", 1)) this.pos += 2;
+    const options = this.eatKw("with") ? this.parseRelOptionList() : [];
+    if (this.atKw("without") && this.atKw("oids", 1)) this.pos += 2;
     let onCommit: "drop" | "delete_rows" | "preserve_rows" | null = null;
     if (this.eatKw("on")) {
       this.expectKw("commit");
@@ -2122,7 +2129,7 @@ export class Parser {
       }
     }
     if (this.eatKw("tablespace")) this.ident(true);
-    return { onCommit };
+    return { onCommit, options };
   }
 
   /** At the clauses that may sit between a CREATE TABLE AS's name (or column list) and its AS. */
@@ -2151,7 +2158,7 @@ export class Parser {
     unlogged: boolean,
     columns: string[] | null,
   ): Statement {
-    const { onCommit } = this.parseTableStorageTail();
+    const { onCommit, options } = this.parseTableStorageTail();
     this.expectKw("as");
     const query = this.parseSelectStmt();
     let withData = true;
@@ -2169,6 +2176,7 @@ export class Parser {
       query,
       withData,
       materialized: false,
+      ...(options.length ? { options } : {}),
       ...(onCommit ? { onCommit } : {}),
     };
   }
@@ -2185,8 +2193,8 @@ export class Parser {
         columns.push(this.ident());
       } while (this.eatPunct(","));
       this.expectPunct(")");
-      this.skipConstraintTail();
-      return { kind: "primary_key", name, columns };
+      const timing = this.skipConstraintTail();
+      return { kind: "primary_key", name, columns, ...deferrability(timing) };
     }
     if (this.atKw("unique") && (this.atPunct("(", 1) || this.atKw("nulls", 1))) {
       this.pos++;
@@ -2202,8 +2210,8 @@ export class Parser {
         columns.push(this.ident());
       } while (this.eatPunct(","));
       this.expectPunct(")");
-      this.skipConstraintTail();
-      return { kind: "unique", name, columns, nullsNotDistinct };
+      const timing = this.skipConstraintTail();
+      return { kind: "unique", name, columns, nullsNotDistinct, ...deferrability(timing) };
     }
     if (this.atKw("check") && this.atPunct("(", 1)) {
       this.pos++;
@@ -2251,7 +2259,27 @@ export class Parser {
         ...deferrability(timing),
       };
     }
-    if (this.atKw("exclude")) throw unsupported("EXCLUDE constraints");
+    if (this.eatKw("exclude")) {
+      const method = this.eatKw("using") ? this.ident(true) : "btree";
+      const elements: Array<{ expr: Expr; operator: string }> = [];
+      this.expectPunct("(");
+      do {
+        const expr = this.parseExpr();
+        this.expectKw("with");
+        const operator = this.next();
+        if (operator.type !== "op") this.errorAt(operator, "expected exclusion operator");
+        elements.push({ expr, operator: operator.value });
+      } while (this.eatPunct(","));
+      this.expectPunct(")");
+      let where: Expr | null = null;
+      if (this.eatKw("where")) {
+        this.expectPunct("(");
+        where = this.parseExpr();
+        this.expectPunct(")");
+      }
+      const timing = this.skipConstraintTail();
+      return { kind: "exclude", name, method, elements, where, ...deferrability(timing) };
+    }
     this.pos = save;
     return null;
   }
@@ -2272,8 +2300,8 @@ export class Parser {
     }
     this.pos += 2;
     const index = this.ident();
-    this.skipConstraintTail();
-    return { kind: "add_constraint_using_index", name, constraint, index };
+    const timing = this.skipConstraintTail();
+    return { kind: "add_constraint_using_index", name, constraint, index, ...deferrability(timing) };
   }
 
   /**
@@ -2411,8 +2439,8 @@ export class Parser {
       }
       if (this.atKw("primary") && this.atKw("key", 1)) {
         this.pos += 2;
-        this.skipConstraintTail();
-        constraints.push({ kind: "primary_key", name: cname });
+        const timing = this.skipConstraintTail();
+        constraints.push({ kind: "primary_key", name: cname, ...deferrability(timing) });
         continue;
       }
       if (this.eatKw("unique")) {
@@ -2422,8 +2450,8 @@ export class Parser {
           this.expectKw("distinct");
           nullsNotDistinct = true;
         }
-        this.skipConstraintTail();
-        constraints.push({ kind: "unique", name: cname, nullsNotDistinct });
+        const timing = this.skipConstraintTail();
+        constraints.push({ kind: "unique", name: cname, nullsNotDistinct, ...deferrability(timing) });
         continue;
       }
       if (this.eatKw("check")) {
@@ -3339,12 +3367,10 @@ export class Parser {
       if (this.eatKw("schema")) return { kind: "set_schema", to: this.ident() };
       if (this.eatKw("logged")) return { kind: "set_logged", logged: true };
       if (this.eatKw("unlogged")) return { kind: "set_logged", logged: false };
-      if (this.eatPunct("(")) {
-        this.skipBalancedCloseParen();
-        return { kind: "reloptions" };
-      }
+      if (this.atPunct("(")) return { kind: "reloptions", options: this.parseRelOptionList(), reset: false };
       throw unsupported("this ALTER TABLE SET form");
     }
+    if (this.eatKw("reset")) return { kind: "reloptions", options: this.parseRelOptionList(), reset: true };
     if (this.eatKw("owner")) {
       this.expectKw("to");
       return { kind: "owner_to", role: this.ident(true) };
@@ -3621,6 +3647,13 @@ export class Parser {
     this.expectKw("explain");
     let analyze = false;
     let verbose = false;
+    const options: {
+      format?: "text" | "json" | "yaml" | "xml";
+      costs?: boolean;
+      timing?: boolean;
+      summary?: boolean;
+      buffers?: boolean;
+    } = {};
     if (this.atPunct("(")) {
       this.pos++;
       let depth = 1;
@@ -3634,12 +3667,26 @@ export class Parser {
       const joined = opts.join(" ").toLowerCase();
       analyze = /\banalyze\b(?! (off|false|0))/.test(joined);
       verbose = /\bverbose\b(?! (off|false|0))/.test(joined);
+      const format = /\bformat\s+(\w+)/.exec(joined)?.[1];
+      if (format) {
+        if (!["text", "json", "yaml", "xml"].includes(format))
+          throw pgError(
+            "invalid_parameter_value",
+            `unrecognized value for EXPLAIN option "format": "${format}"`,
+            "22023",
+          );
+        options.format = format as "text" | "json" | "yaml" | "xml";
+      }
+      for (const key of ["costs", "timing", "summary", "buffers"] as const) {
+        const match = new RegExp(`\\b${key}\\b(?: (on|off|true|false|0|1))?`).exec(joined);
+        if (match) options[key] = !["off", "false", "0"].includes(match[1] ?? "on");
+      }
     } else {
       if (this.eatKw("analyze") || this.eatKw("analyse")) analyze = true;
       if (this.eatKw("verbose")) verbose = true;
     }
     const query = this.parseStatement();
-    return { type: "explain", analyze, verbose, query };
+    return { type: "explain", analyze, verbose, query, ...options };
   }
 
   private parseCopy(): CopyStmt {

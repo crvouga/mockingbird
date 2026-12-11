@@ -39,7 +39,7 @@ export function generateSha(): string {
 }
 
 export function timestamp(clockNow: () => number = Date.now): string {
-  return new Date(clockNow()).toISOString();
+  return new Date(Math.floor(clockNow() / 1000) * 1000).toISOString().replace(".000Z", "Z");
 }
 
 export function userUrl(baseUrl: string, login: string) {
@@ -336,6 +336,10 @@ export function formatIssue(issue: GitHubIssue, store: GitHubStore, baseUrl: str
 
   const milestone = issue.milestone_id ? store.milestones.get(issue.milestone_id) : null;
   const closedBy = issue.closed_by_id ? store.users.get(issue.closed_by_id) : null;
+  const pull = issue.is_pull_request
+    ? store.pullRequests.findBy("repo_id", issue.repo_id).find((row) => row.number === issue.number)
+    : undefined;
+  const pullHtmlUrl = `${baseUrl}/${repo.full_name}/pull/${issue.number}`;
 
   return {
     url: `${repoUrl}/issues/${issue.number}`,
@@ -343,7 +347,14 @@ export function formatIssue(issue: GitHubIssue, store: GitHubStore, baseUrl: str
     labels_url: `${repoUrl}/issues/${issue.number}/labels{/name}`,
     comments_url: `${repoUrl}/issues/${issue.number}/comments`,
     events_url: `${repoUrl}/issues/${issue.number}/events`,
-    html_url: `${baseUrl}/${repo.full_name}/issues/${issue.number}`,
+    html_url: issue.is_pull_request ? pullHtmlUrl : `${baseUrl}/${repo.full_name}/issues/${issue.number}`,
+    ...(issue.is_pull_request ? { pull_request: {
+      url: `${repoUrl}/pulls/${issue.number}`,
+      html_url: pullHtmlUrl,
+      diff_url: `${pullHtmlUrl}.diff`,
+      patch_url: `${pullHtmlUrl}.patch`,
+      merged_at: pull?.merged_at ?? null,
+    } } : {}),
     id: issue.id,
     node_id: issue.node_id,
     number: issue.number,

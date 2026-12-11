@@ -146,10 +146,14 @@ function ResultsTable({ section }: { section: Section }) {
           <Table.Body>
             {section.results.map((result, index) => {
               const heat = HEAT_CLASS[result.reliablePercentiles ? heatOf(result.p95, sectionP95s) : 2];
-              const snap = typeof result.extra?.snapshotBytes === "number" ? formatBytes(result.extra.snapshotBytes) : "—";
+              const snap =
+                typeof result.extra?.snapshotBytes === "number" ? formatBytes(result.extra.snapshotBytes) : "—";
               return (
-                // biome-ignore lint/suspicious/noArrayIndexKey: a section can repeat a name and engine; its order is fixed.
-                <Table.Row key={`${result.name}:${result.engine}:${index}`} id={`${result.name}:${result.engine}:${index}`}>
+                <Table.Row
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a section can repeat a name and engine; its order is fixed.
+                  key={`${result.name}:${result.engine}:${index}`}
+                  id={`${result.name}:${result.engine}:${index}`}
+                >
                   <Table.Cell>
                     <div className="font-medium">{result.name}</div>
                     <div className="text-xs text-muted">

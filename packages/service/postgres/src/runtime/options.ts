@@ -18,6 +18,7 @@ export interface DatabaseOptions extends StatementObserverOptions {
   /**
    * Seed for deterministic `random()` (and any other PRNG-backed builtins).
    * Defaults to {@link DEFAULT_DATABASE_SEED} (`1`). Ignored when {@link random} is `"os"`.
+   * Number seeds must be safe integers; bigint retains all bits before 64-bit reduction.
    */
   seed?: number | bigint;
   /**

@@ -1,13 +1,15 @@
 import type { Relation, RelColumn } from "../executor/relation.ts";
 import type { EngineCtx } from "../expressions/context.ts";
+import { PGVECTOR_ACCESS_METHODS, pgvectorSchema } from "../functions/pgvector.ts";
 import { databaseCatalogContext } from "../runtime/database-context.ts";
-import { allSettings, gucBaseSetting, gucDef, gucDefaultDisplay } from "../storage/guc-catalog.ts";
 import { deparseDefault } from "../sql/deparse-default.ts";
 import { deparseIndex, deparseIndexExpressions, deparseIndexPredicate } from "../sql/deparse-index.ts";
 import { quoteIdentifier } from "../sql/keywords.ts";
 import { viewDefinition } from "../sql/viewdef.ts";
 import type { DatabaseState, IndexMeta, SequenceData, TableData } from "../storage/database-state.ts";
+import { allSettings, gucBaseSetting, gucDef, gucDefaultDisplay } from "../storage/guc-catalog.ts";
 import { UNIX_EPOCH_MICROS_FROM_PG } from "../types/datetime.ts";
+import { BUILTIN_NAMESPACES, builtinNamespaceOid } from "../types/regnamespace.ts";
 import {
   type Datum,
   EXTENSION_ARRAY_OIDS,
@@ -21,8 +23,9 @@ import {
   typeDisplayName,
   typeOid,
 } from "../types/value.ts";
-import { BUILTIN_NAMESPACES, builtinNamespaceOid } from "../types/regnamespace.ts";
 import { setCatalogBuilder, setRegResolver } from "./catalog.ts";
+import { catalogRelation692, extendPgClass } from "./catalog-692.ts";
+import { catalogRelation725 } from "./catalog-725.ts";
 import {
   actionCode,
   actionRule,
@@ -33,6 +36,11 @@ import {
   triggerType,
 } from "./catalog-defs.ts";
 import { attnum, constraintEntries, descriptions, triggerEntries } from "./catalog-entries.ts";
+import { extensionCatalogRelation } from "./catalog-extensions.ts";
+import { introspectionRelation } from "./catalog-introspection.ts";
+import { attrdefOid, columnDefaults, systemCatalogRelation } from "./catalog-system.ts";
+import { ACCESS_METHODS, indexAttributeCount, indexMethod, isKeyConstraint } from "./index-catalog.ts";
+import { type Persistence, relPersistence } from "./persistence.ts";
 import {
   builtinProcs,
   regprocIn,
@@ -44,13 +52,7 @@ import {
   returnTypeOid,
   typeIdOid,
 } from "./reg-types.ts";
-import { ACCESS_METHODS, indexAttributeCount, indexMethod, isKeyConstraint } from "./index-catalog.ts";
-import { PGVECTOR_ACCESS_METHODS, pgvectorSchema } from "../functions/pgvector.ts";
-import { extensionCatalogRelation } from "./catalog-extensions.ts";
-import { catalogRelation725 } from "./catalog-725.ts";
-import { catalogRelation692, extendPgClass } from "./catalog-692.ts";
-import { attrdefOid, columnDefaults, systemCatalogRelation } from "./catalog-system.ts";
-import { type Persistence, relPersistence } from "./persistence.ts";
+import { indexBytes, indexRowCount, tableBytes } from "./statistics.ts";
 import { columnStorage } from "./storage.ts";
 
 /**
@@ -176,7 +178,23 @@ function pgClass(ctx: EngineCtx): Relation {
       const hasIndex =
         t.constraints.some((c) => c.kind === "primary_key" || c.kind === "unique") ||
         [...schemaData.indexes.values()].some((i) => i.table === t.name);
-      push(t.oid, t.name, t.schema, "r", t.columns.length, t.rowCount(), hasIndex, true, relPersistence(t));
+      push(
+        t.oid,
+        t.name,
+        t.schema,
+        "r",
+        t.columns.length,
+        state.tableStats.get(t.oid)?.rows ?? t.rowCount(),
+        hasIndex,
+        true,
+        relPersistence(t),
+      );
+      rows[rows.length - 1]![8] = state.tableStats.get(t.oid)?.pages ?? Math.ceil(tableBytes(t) / 8192);
+      if (t.options?.length)
+        rows[rows.length - 1]![RELOPTIONS] = makeArray(
+          "text",
+          t.options.map((o) => `${o.name}=${o.value}`),
+        );
     }
     for (const v of schemaData.views.values()) {
       push(
@@ -201,12 +219,14 @@ function pgClass(ctx: EngineCtx): Relation {
         i.schema,
         "i",
         indexAttributeCount(i),
-        0,
+        schemaData.tables.has(i.table) ? indexRowCount(ctx, schemaData.tables.get(i.table)!, i) : 0,
         false,
         true,
         // an index is as durable as the table it indexes
         relPersistence(state.schemas.get(i.schema)?.tables.get(i.table) ?? { temp: false }),
       );
+      if (schemaData.tables.has(i.table))
+        rows[rows.length - 1]![8] = indexBytes(ctx, schemaData.tables.get(i.table)!, i) / 8192;
       // relam: the index's own access method (push assumes btree)
       rows[rows.length - 1]![RELAM] =
         ACCESS_METHODS.get(indexMethod(i))?.[0] ?? PGVECTOR_ACCESS_METHODS.get(indexMethod(i)) ?? 403;
@@ -494,7 +514,9 @@ function pgConstraint(ctx: EngineCtx): Relation {
         ? [attnum(t, entry.column)]
         : c!.kind === "check"
           ? referencedColumns(t, c!.expr)
-          : c!.columns.map((name) => attnum(t, name));
+          : c!.kind === "exclude"
+            ? c!.elements.map((e) => (e.expr.type === "colref" ? attnum(t, e.expr.parts.at(-1)!) : 0))
+            : c!.columns.map((name) => attnum(t, name));
     rows.push([
       entry.oid,
       entry.name,
@@ -506,7 +528,7 @@ function pgConstraint(ctx: EngineCtx): Relation {
       t.oid,
       0,
       refTable?.oid ?? 0,
-      c && isKeyConstraint(c) ? (c.indexOid ?? 0) : 0,
+      c && (isKeyConstraint(c) || c.kind === "exclude") ? (c.indexOid ?? 0) : 0,
       fk ? actionCode(fk.onUpdate) : " ",
       fk ? actionCode(fk.onDelete) : " ",
       fk ? (fk.match === "full" ? "f" : "s") : " ",
@@ -637,39 +659,42 @@ const timestamptz = (ms: number | undefined): Datum =>
   ms === undefined ? null : BigInt(Math.round(ms)) * 1000n + UNIX_EPOCH_MICROS_FROM_PG;
 
 /**
- * pg_stat_user_tables. `n_live_tup` is the exact current row count and ANALYZE is
- * recorded; the activity counters PostgreSQL collects asynchronously (scans, tuples
- * inserted / updated / deleted, dead tuples, vacuum) are not tracked and read zero.
+ * pg_stat_user_tables. Live rows are exact; nontransactional activity counters
+ * report scans and writes immediately. Vacuum and physical HOT updates are not modeled.
  */
 function pgStatUserTables(ctx: EngineCtx): Relation {
   const state = ctx.state;
   const rows: Datum[][] = [];
   const push = (oid: number, schema: string, name: string, live: number, indexes: IndexMeta[]) => {
     const stats = state.tableStats.get(oid);
-    const scanned = indexes.filter((index) => index.lastScan !== undefined).map((index) => index.lastScan!);
+    const usage = state.usageStats.tables.get(oid);
+    const indexUsage = indexes.map((index) => state.usageStats.indexes.get(index.oid ?? 0));
+    const scanned = indexUsage.filter((stats) => stats?.lastScan != null).map((stats) => stats!.lastScan!);
     rows.push([
       oid,
       schema,
       name,
-      0n,
-      null,
-      0n,
+      usage?.scans ?? 0n,
+      timestamptz(usage?.lastScan ?? undefined),
+      usage?.tuplesRead ?? 0n,
       // the index columns are NULL, not zero, for a relation that has no index
-      indexes.length === 0 ? null : indexes.reduce((sum, index) => sum + (index.scans ?? 0n), 0n),
+      indexes.length === 0 ? null : indexUsage.reduce((sum, stats) => sum + (stats?.scans ?? 0n), 0n),
       scanned.length === 0 ? null : timestamptz(Math.max(...scanned)),
-      indexes.length === 0 ? null : 0n,
-      0n,
-      0n,
-      0n,
+      indexes.length === 0
+        ? null
+        : indexUsage.reduce((sum, stats) => sum + (stats?.tuplesFetched ?? 0n), usage?.tuplesFetched ?? 0n),
+      usage?.inserted ?? 0n,
+      usage?.updated ?? 0n,
+      usage?.deleted ?? 0n,
       0n,
       0n,
       BigInt(live),
-      0n,
-      0n,
-      0n,
+      usage?.dead ?? 0n,
+      usage?.modified ?? 0n,
+      usage?.inserted ?? 0n,
       null,
       null,
-      timestamptz(stats?.lastAnalyze),
+      timestamptz(stats?.lastAnalyze || undefined),
       null,
       0n,
       0n,
@@ -754,16 +779,17 @@ function pgStatUserIndexes(ctx: EngineCtx): Relation {
   for (const schema of ctx.state.schemas.values()) {
     for (const index of schema.indexes.values()) {
       const table = schema.tables.get(index.table);
+      const usage = ctx.state.usageStats.indexes.get(index.oid ?? 0);
       rows.push([
         table?.oid ?? index.tableOid ?? 0,
         index.oid ?? 0,
         schema.name,
         index.table,
         index.name,
-        index.scans ?? 0n,
-        timestamptz(index.lastScan),
-        0n,
-        0n,
+        usage?.scans ?? 0n,
+        timestamptz(usage?.lastScan ?? undefined),
+        usage?.tuplesRead ?? 0n,
+        usage?.tuplesFetched ?? 0n,
       ]);
     }
   }
@@ -1022,8 +1048,8 @@ function pgDatabase(ctx: EngineCtx): Relation {
       1,
       1,
       1663,
-      "C",
-      "C",
+      ctx.state.defaultCollation,
+      ctx.state.defaultCollation,
       null,
       null,
       null,
@@ -1332,6 +1358,8 @@ function infoConstraintColumnUsage(ctx: EngineCtx): Relation {
       for (const column of c.refColumns) push(c.refSchema, c.refTable, column);
     } else if (c.kind === "check") {
       for (const n of referencedColumns(t, c.expr)) push(t.schema, t.name, t.columns[n - 1]!.name);
+    } else if (c.kind === "exclude") {
+      for (const n of referencedColumns(t, c.elements)) push(t.schema, t.name, t.columns[n - 1]!.name);
     } else {
       for (const column of c.columns) push(t.schema, t.name, column);
     }
@@ -1565,6 +1593,9 @@ function buildCatalogRelation(ctx: EngineCtx, schema: string, name: string): Rel
         return pgAm(ctx);
       case "pg_description":
         return pgDescription(ctx);
+      case "pg_stats":
+      case "pg_stat_progress_create_index":
+        return introspectionRelation(ctx, name);
       case "pg_stat_user_tables":
         return pgStatUserTables(ctx);
       case "pg_stat_user_indexes":

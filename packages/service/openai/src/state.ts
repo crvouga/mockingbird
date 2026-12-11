@@ -139,6 +139,7 @@ export class OpenAIState {
   readonly uploads: Collection<UploadRecord>
   readonly parts: Collection<PartRecord>
   readonly requests: Collection<RequestMetadata>
+  readonly rateUsage: Collection<{ window: number; requests: number; tokens: number }>
   readonly streams: Collection<StreamMetadata>
   readonly rawFaults: Collection<RawFault>
   readonly settings: Collection<{ initialized: boolean }>
@@ -157,6 +158,7 @@ export class OpenAIState {
     this.parts = new Collection(sqlite, namespace, "upload_parts")
     this.requests = new Collection(sqlite, namespace, "request_metadata")
     this.streams = new Collection(sqlite, namespace, "stream_metadata")
+    this.rateUsage = new Collection(sqlite, namespace, "rate_usage")
     this.rawFaults = new Collection(sqlite, namespace, "raw_faults")
     this.settings = new Collection(sqlite, namespace, "settings")
     this.ids = new IdSequence(sqlite, namespace)

@@ -64,7 +64,7 @@ export const FITBIT_PRESETS: Record<string, FaultPreset> = {
 }
 
 export type FitbitRuntimeOptions = Omit<FitbitAPIOptions, "now" | "namespace"> & {
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: string | number
   adminPrefix?: string
   adminKey?: string

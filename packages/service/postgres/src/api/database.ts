@@ -11,8 +11,8 @@ import {
   delegatingClock,
   fixedClock,
   type Int8Mode,
-  OsEntropy,
   notifyStatement,
+  OsEntropy,
   observation,
   Prng,
   type RandomMode,
@@ -513,7 +513,13 @@ export class Database {
   }
 
   private prepareSingle(sql: string): Statement {
-    const statements = parse(sql);
+    let statements: ReturnType<typeof parse>;
+    try {
+      statements = parse(sql);
+    } catch (error) {
+      this.transactions.markFailed();
+      throw error;
+    }
     if (statements.length === 0) {
       throw pgError("misuse", "empty statement", "XX000");
     }

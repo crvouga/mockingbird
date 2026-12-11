@@ -7,11 +7,12 @@ import type {
   IndexedColumn,
   SelectStmt,
 } from "../ast/nodes.ts";
-import { SqliteError } from "../errors/index.ts";
+import { SqliteError, unsupported } from "../errors/index.ts";
 import { IndexStore } from "../indexes/index.ts";
 import { isStrictTypeName, unknownStrictType } from "../types/strict.ts";
 import { affinityFromTypeName } from "../types/value.ts";
 import { Fts5VirtualTable } from "../vtable/fts5.ts";
+import { GeopolyVirtualTable } from "../vtable/geopoly.ts";
 import {
   BytecodeVirtualTable,
   DbStatVirtualTable,
@@ -21,10 +22,11 @@ import {
 } from "../vtable/modules.ts";
 import type { Rowid } from "./row.ts";
 import type { ColumnInfo } from "./table.ts";
-import { Table } from "./table.ts";
+import { makeColumnInfo, Table } from "./table.ts";
 
 export type AnyVirtualTable =
   | Fts5VirtualTable
+  | GeopolyVirtualTable
   | RTreeVirtualTable
   | DbStatVirtualTable
   | BytecodeVirtualTable
@@ -81,6 +83,10 @@ export class DatabaseState {
   caseSensitiveLike = false;
   schemaVersion = 0;
   userVersion = 0;
+  tempStore = 0;
+  busyTimeout = 0;
+  recursiveTriggers = false;
+  tempObjects = new Set<string>();
 
   databaseForSchema(schema: string | null, qualifiedForError?: string): DatabaseState {
     if (schema === null || schema.toLowerCase() === "main" || schema.toLowerCase() === "temp") return this;
@@ -109,6 +115,10 @@ export class DatabaseState {
       throw new SqliteError(`no such table: ${name}`, "no_such_table");
     }
     const table = this.tables.get(key);
+    if (!table && /_(node|parent|rowid)$/.test(key)) {
+      const owner = this.virtualTables.get(key.replace(/_(node|parent|rowid)$/, ""));
+      if (owner?.kind === "geopoly") unsupported("Geopoly physical R-Tree shadow tables");
+    }
     if (!table) throw new SqliteError(`no such table: ${name}`, "no_such_table");
     return table;
   }
@@ -171,6 +181,8 @@ export class DatabaseState {
       table = new Fts5VirtualTable(bare, stmt.moduleArgs.length ? stmt.moduleArgs : ["token"], originalSql, "fts3");
     } else if (module === "rtree" || module === "rtree_i32") {
       table = new RTreeVirtualTable(bare, stmt.moduleArgs, module === "rtree_i32", originalSql);
+    } else if (module === "geopoly") {
+      table = new GeopolyVirtualTable(bare, stmt.moduleArgs, originalSql);
     } else if (module === "dbstat") {
       table = new DbStatVirtualTable(bare, stmt.moduleArgs[0] ?? null, originalSql);
     } else if (module === "bytecode") {
@@ -185,14 +197,21 @@ export class DatabaseState {
     return table;
   }
 
-  createTable(stmt: CreateTableStmt, originalSql: string | null = null): Table {
+  createTable(stmt: CreateTableStmt, originalSql: string | null = null, internal = false): Table {
     const { schema, bare } = splitQualifiedName(stmt.name);
     if (schema !== null) {
-      return this.databaseForSchema(schema, stmt.name).createTable({ ...stmt, name: bare }, originalSql);
+      return this.databaseForSchema(schema, stmt.name).createTable(
+        { ...stmt, name: bare, temp: stmt.temp || schema.toLowerCase() === "temp" },
+        originalSql,
+        internal,
+      );
     }
     const key = keyOf(bare);
     const existing = this.tables.get(key);
     if (existing && stmt.ifNotExists) return existing;
+    if (existing) throw new SqliteError(`table ${bare} already exists`, "other");
+    if (!internal && /^sqlite_/i.test(bare))
+      throw new SqliteError(`object name reserved for internal use: ${bare}`, "other");
     this.assertSchemaNameAvailable(bare);
 
     const seenColumns = new Set<string>();
@@ -222,6 +241,8 @@ export class DatabaseState {
       if (autoincrement && definition.typeName?.trim().toUpperCase() !== "INTEGER") {
         throw new SqliteError("AUTOINCREMENT is only allowed on an INTEGER PRIMARY KEY", "unsupported");
       }
+      if (autoincrement && stmt.withoutRowid)
+        throw new SqliteError("AUTOINCREMENT not allowed on WITHOUT ROWID tables", "other");
       const collateConstraint = definition.constraints.find((constraint) => constraint.type === "collate");
       const generatedConstraint = definition.constraints.find((constraint) => constraint.type === "generated");
 
@@ -303,7 +324,16 @@ export class DatabaseState {
       }
     }
     this.tables.set(key, table);
+    if (stmt.temp) this.tempObjects.add(key);
     this.createAutoIndexesForTable(table);
+    if (columns.some((column) => column.autoincrement) && !this.tables.has("sqlite_sequence")) {
+      this.tables.set(
+        "sqlite_sequence",
+        new Table("sqlite_sequence", [makeColumnInfo("name", null), makeColumnInfo("seq", null)], {
+          originalSql: "CREATE TABLE sqlite_sequence(name,seq)",
+        }),
+      );
+    }
     this.schemaVersion++;
     return table;
   }
@@ -377,6 +407,11 @@ export class DatabaseState {
     }
     this.dropTriggersForTable(bare);
     this.tables.delete(key);
+    this.tempObjects.delete(key);
+    const sequence = this.tables.get("sqlite_sequence");
+    if (sequence)
+      for (const row of sequence.scan())
+        if (sequence.cell(row, "name") === bare) this.ensureWritableTableForDml(sequence).delete(row.rowid);
     this.schemaVersion++;
     return true;
   }
@@ -396,9 +431,24 @@ export class DatabaseState {
     this.tables.delete(oldKey);
     table.name = newBare;
     this.tables.set(keyOf(newBare), table);
+    if (this.tempObjects.delete(oldKey)) this.tempObjects.add(keyOf(newBare));
+    const sequence = this.tables.get("sqlite_sequence");
+    if (sequence)
+      for (const row of sequence.scan())
+        if (sequence.cell(row, "name") === oldBare)
+          this.ensureWritableTableForDml(sequence).update(row.rowid, { name: newBare });
     for (const index of [...this.indexes.values()]) {
       if (keyOf(index.tableName) !== oldKey) continue;
-      this.ensureWritableIndex(index).tableName = newBare;
+      const writable = this.ensureWritableIndex(index);
+      writable.tableName = newBare;
+      if (!writable.originalSql && writable.name.toLowerCase().startsWith(`sqlite_autoindex_${oldKey}_`)) {
+        const oldIndexName = writable.name;
+        writable.name = `sqlite_autoindex_${newBare}_${oldIndexName.slice(oldIndexName.lastIndexOf("_") + 1)}`;
+        writable.store = writable.store.clone(writable.name);
+        this.indexes.delete(keyOf(oldIndexName));
+        this.indexes.set(keyOf(writable.name), writable);
+        table.indexes = table.indexes.map((name) => (name === oldIndexName ? writable.name : name));
+      }
     }
     for (const [key, trigger] of this.triggers) {
       if (keyOf(trigger.tableName) !== oldKey) continue;
@@ -411,11 +461,15 @@ export class DatabaseState {
   createView(stmt: CreateViewStmt, originalSql: string | null = null): ViewInfo {
     const { schema, bare } = splitQualifiedName(stmt.name);
     if (schema !== null) {
-      return this.databaseForSchema(schema, stmt.name).createView({ ...stmt, name: bare }, originalSql);
+      return this.databaseForSchema(schema, stmt.name).createView(
+        { ...stmt, name: bare, temp: stmt.temp || schema.toLowerCase() === "temp" },
+        originalSql,
+      );
     }
     const key = keyOf(bare);
     const existing = this.views.get(key);
     if (existing && stmt.ifNotExists) return existing;
+    if (existing) throw new SqliteError(`view ${bare} already exists`);
     this.assertSchemaNameAvailable(bare);
     const view: ViewInfo = {
       name: bare,
@@ -424,6 +478,7 @@ export class DatabaseState {
       originalSql,
     };
     this.views.set(key, view);
+    if (stmt.temp) this.tempObjects.add(key);
     this.schemaVersion++;
     return view;
   }
@@ -446,6 +501,7 @@ export class DatabaseState {
     const key = keyOf(bare);
     const existing = target.indexes.get(key);
     if (existing && stmt.ifNotExists) return existing;
+    if (existing) throw new SqliteError(`index ${bare} already exists`, "other");
     target.assertSchemaNameAvailable(bare);
     for (const indexed of stmt.columns) {
       if (indexed.expr) continue;
@@ -573,6 +629,10 @@ export class DatabaseState {
     copy.caseSensitiveLike = this.caseSensitiveLike;
     copy.schemaVersion = this.schemaVersion;
     copy.userVersion = this.userVersion;
+    copy.tempStore = this.tempStore;
+    copy.busyTimeout = this.busyTimeout;
+    copy.recursiveTriggers = this.recursiveTriggers;
+    copy.tempObjects = new Set(this.tempObjects);
     return copy;
   }
 
@@ -594,6 +654,10 @@ export class DatabaseState {
     copy.caseSensitiveLike = this.caseSensitiveLike;
     copy.schemaVersion = this.schemaVersion;
     copy.userVersion = this.userVersion;
+    copy.tempStore = this.tempStore;
+    copy.busyTimeout = this.busyTimeout;
+    copy.recursiveTriggers = this.recursiveTriggers;
+    copy.tempObjects = new Set(this.tempObjects);
     return copy;
   }
 
@@ -688,6 +752,10 @@ export class DatabaseState {
     this.caseSensitiveLike = copy.caseSensitiveLike;
     this.schemaVersion = copy.schemaVersion;
     this.userVersion = copy.userVersion;
+    this.tempStore = copy.tempStore;
+    this.busyTimeout = copy.busyTimeout;
+    this.recursiveTriggers = copy.recursiveTriggers;
+    this.tempObjects = new Set(copy.tempObjects);
   }
 
   private assertSchemaNameAvailable(name: string): void {

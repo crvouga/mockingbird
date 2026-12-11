@@ -9,6 +9,7 @@ import {
 } from "../runtime/database-context.ts";
 import type { AdvisoryLockKey } from "../storage/database-state.ts";
 import type { Durability } from "./durable.ts";
+import { conflicts, type LockMode } from "./lock-modes.ts";
 
 /**
  * What every connection of one server shares: the engine, and the coordination the engine
@@ -31,11 +32,18 @@ export class Cluster {
   readonly locks = new Map<string, LockHold[]>();
   private readonly lockQueues = new Map<string, Waiter[]>();
   /** The mode of the lock request a session last found blocked (the one it then waits for). */
-  private readonly requestedMode = new WeakMap<Session, AdvisoryMode>();
+  private readonly requestedMode = new WeakMap<Session, LockMode>();
   readonly listeners = new Map<string, Set<Session>>();
   readonly sessions = new Map<number, Session>();
   current: Session | null = null;
   private nextPid = 1000;
+  private readonly revisions = new Map<string, number>();
+  revision(name: string): number {
+    return this.revisions.get(name) ?? 0;
+  }
+  changed(name: string): void {
+    this.revisions.set(name, this.revision(name) + 1);
+  }
 
   private readonly databases = new Map<string, Database>();
   /** Set in durable mode: commits are persisted through it before they are acknowledged. */
@@ -95,14 +103,15 @@ export class Cluster {
     return db;
   }
 
-  createDatabase(name: string, template?: string): void {
+  createDatabase(name: string, template?: string, locale?: string): void {
     if (this.databases.has(name)) {
       throw new PostgresError("duplicate_object", `database "${name}" already exists`, "42P04");
     }
     const db =
-      template === undefined
+      template === undefined || template === "template0" || template === "template1"
         ? new Database({ now: this.db.now, seed: this.db.seed })
         : this.requireTemplate(template).snapshot().open();
+    if (locale) db.state.defaultCollation = locale;
     this.installDatabase(name, db);
   }
 
@@ -160,6 +169,31 @@ export class Cluster {
   catalogContext(name: string): DatabaseCatalogContext {
     return {
       name,
+      nextSequenceValue: (sequence, allocate) => this.current?.nextSequenceValue?.(sequence, allocate) ?? allocate(),
+      indexBuilds: () =>
+        [...this.sessions.values()].flatMap((session) => (session.indexBuild ? [session.indexBuild] : [])),
+      relationLocks: () => {
+        const entries = [];
+        for (const [key, holds] of this.locks) {
+          if (!key.startsWith("relation:")) continue;
+          const [databaseName, relation] = JSON.parse(key.slice(9)) as [string, number];
+          for (const hold of holds)
+            entries.push({ pid: hold.session.pid, databaseName, relation, mode: hold.mode, granted: true });
+        }
+        for (const [key, queue] of this.lockQueues) {
+          if (!key.startsWith("relation:")) continue;
+          const [databaseName, relation] = JSON.parse(key.slice(9)) as [string, number];
+          for (const waiter of queue)
+            entries.push({
+              pid: waiter.session.pid,
+              databaseName,
+              relation,
+              mode: this.requestedMode.get(waiter.session) ?? "AccessExclusiveLock",
+              granted: false,
+            });
+        }
+        return entries;
+      },
       names: () => this.databaseNames(),
       currentPid: () => this.current?.pid ?? 0,
       backends: () =>
@@ -232,21 +266,27 @@ export class Cluster {
   }
 
   /** The sessions holding `key` in a mode that conflicts with `session`'s request (share is compatible with share). */
-  blockers(
-    key: string,
-    session: Session,
-    mode: AdvisoryMode = this.requestedMode.get(session) ?? "exclusive",
-  ): Session[] {
+  blockers(key: string, session: Session, mode: LockMode = this.requestedMode.get(session) ?? "exclusive"): Session[] {
     const out: Session[] = [];
     for (const hold of this.locks.get(key) ?? []) {
-      if (hold.session === session || (mode === "share" && hold.mode === "share")) continue;
+      if (hold.session === session || !conflicts(mode, hold.mode)) continue;
       if (!out.includes(hold.session)) out.push(hold.session);
+    }
+    if (
+      key.startsWith("relation:") &&
+      !(this.locks.get(key) ?? []).some((hold) => hold.session === session && hold.mode === mode)
+    ) {
+      for (const waiter of this.lockQueues.get(key) ?? []) {
+        if (waiter.session === session) break;
+        if (conflicts(mode, this.requestedMode.get(waiter.session) ?? "exclusive") && !out.includes(waiter.session))
+          out.push(waiter.session);
+      }
     }
     return out;
   }
 
   /** Take `key` for `session` now, or report that another session holds it in a conflicting mode. */
-  tryLock(session: Session, key: string, xact: boolean, mode: AdvisoryMode = "exclusive"): boolean {
+  tryLock(session: Session, key: string, xact: boolean, mode: LockMode = "exclusive"): boolean {
     if (this.blockers(key, session, mode).length > 0) {
       this.requestedMode.set(session, mode);
       return false;
@@ -271,13 +311,16 @@ export class Cluster {
     if (this.turnHolder === session && blockers.some((holder) => holder.waitingForTurn !== null)) {
       return Promise.reject(deadlock());
     }
-    if (
-      blockers.some(
-        (holder) => holder.waitingForLock !== null && this.blockers(holder.waitingForLock, holder).includes(session),
-      )
-    ) {
-      return Promise.reject(deadlock());
-    }
+    const reaches = (holder: Session, seen = new Set<Session>()): boolean => {
+      if (holder === session) return true;
+      if (seen.has(holder)) return false;
+      seen.add(holder);
+      return (
+        holder.waitingForLock !== null &&
+        this.blockers(holder.waitingForLock, holder).some((next) => reaches(next, seen))
+      );
+    };
+    if (blockers.some((holder) => reaches(holder))) return Promise.reject(deadlock());
     return new Promise<void>((resolve, reject) => {
       const waiter: Waiter = { session, resolve, reject };
       session.waitingForLock = key;
@@ -285,6 +328,41 @@ export class Cluster {
       queue.push(waiter);
       this.lockQueues.set(key, queue);
     });
+  }
+
+  cancelWait(session: Session, error: Error): void {
+    if (session.waitingForTurn) {
+      const waiter = session.waitingForTurn;
+      const at = this.turnQueue.indexOf(waiter);
+      if (at >= 0) this.turnQueue.splice(at, 1);
+      session.waitingForTurn = null;
+      waiter.reject(error);
+    }
+    for (const [key, queue] of this.lockQueues) {
+      const waiting = queue.filter((waiter) => waiter.session !== session);
+      if (waiting.length === queue.length) continue;
+      if (waiting.length) this.lockQueues.set(key, waiting);
+      else this.lockQueues.delete(key);
+      session.waitingForLock = null;
+      for (const waiter of queue) if (waiter.session === session) waiter.reject(error);
+      this.settle(key);
+    }
+  }
+
+  lockSnapshot(session: Session): Map<string, Map<LockMode, number>> {
+    const result = new Map<string, Map<LockMode, number>>();
+    for (const [key, holds] of this.locks) {
+      const mine = holds.filter((hold) => hold.session === session);
+      if (mine.length) result.set(key, new Map(mine.map((hold) => [hold.mode, hold.xactCount])));
+    }
+    return result;
+  }
+
+  restoreLocks(session: Session, snapshot: Map<string, Map<LockMode, number>>): void {
+    for (const [key, holds] of this.locks) {
+      for (const hold of holds) if (hold.session === session) hold.xactCount = snapshot.get(key)?.get(hold.mode) ?? 0;
+      this.settle(key);
+    }
   }
 
   /** Release one session-level hold of `key` in `mode`; false when `session` holds none. */
@@ -330,9 +408,10 @@ export class Cluster {
   /** pg_locks: the advisory locks held, one row per session and mode, and the requests waiting. */
   private advisoryLocks(): AdvisoryLockEntry[] {
     const out: AdvisoryLockEntry[] = [];
-    const entry = (key: string, session: Session, mode: AdvisoryMode, granted: boolean) => {
+    const entry = (key: string, session: Session, mode: LockMode, granted: boolean) => {
       const tag = parseAdvisoryKey(key);
-      if (tag) out.push({ pid: session.pid, databaseName: tag.databaseName, key: tag.key, mode, granted });
+      if (tag && (mode === "share" || mode === "exclusive"))
+        out.push({ pid: session.pid, databaseName: tag.databaseName, key: tag.key, mode, granted });
     };
     for (const [key, holds] of this.locks) for (const hold of holds) entry(key, hold.session, hold.mode, true);
     for (const [key, queue] of this.lockQueues) {
@@ -376,14 +455,15 @@ export class Cluster {
   }
 
   notify(from: Session, channel: string, payload: string): void {
-    for (const listener of this.listeners.get(channel) ?? []) listener.queueNotification(from.pid, channel, payload);
+    for (const listener of this.listeners.get(channel) ?? [])
+      if (listener.databaseName === from.databaseName) listener.queueNotification(from.pid, channel, payload);
   }
 }
 
 type Waiter = { session: Session; resolve: () => void; reject: (error: Error) => void };
 
 /** One session's hold of a lock in one mode: its session-level and transaction-level counts. */
-type LockHold = { session: Session; mode: AdvisoryMode; count: number; xactCount: number };
+type LockHold = { session: Session; mode: LockMode; count: number; xactCount: number };
 
 /** Advisory lock keys are per database, like PostgreSQL's lock tag. */
 const advisoryLockKey = (databaseName: string, key: AdvisoryLockKey): string =>
@@ -421,6 +501,8 @@ export class LockWait extends Error {
 
 /** What the cluster needs from a connection. */
 export interface Session {
+  nextSequenceValue?: (sequence: import("../storage/database-state.ts").SequenceData, allocate: () => bigint) => bigint;
+  indexBuild?: import("../schema/statistics.ts").IndexBuildProgress;
   readonly pid: number;
   database: Database;
   databaseName: string;

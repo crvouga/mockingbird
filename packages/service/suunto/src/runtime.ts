@@ -90,7 +90,7 @@ export const SUUNTO_PRESETS: Record<string, FaultPreset> = {
 }
 
 export type SuuntoRuntimeOptions = Omit<SuuntoAPIOptions, "now" | "namespace"> & {
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: string | number
   adminPrefix?: string
   adminKey?: string

@@ -510,7 +510,11 @@ describe("review regressions", () => {
     const ended = await h.stripe.subscriptions.update(subscription.id, { trial_end: "now" })
     expect(ended.status).toBe("active")
     expect((await h.events("customer.subscription.trial_will_end")).length).toBe(1)
-    const invoice = await h.stripe.invoices.retrieve(ended.latest_invoice as string)
+    const draft = await h.stripe.invoices.retrieve(ended.latest_invoice as string)
+    expect(draft.status).toBe("draft")
+    expect(draft.amount_paid).toBe(0)
+    await h.advance("1h")
+    const invoice = await h.stripe.invoices.retrieve(draft.id)
     expect(invoice.amount_paid).toBe(2_000)
   })
 

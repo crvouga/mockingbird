@@ -378,6 +378,7 @@ export type {
   GitHubSeedConfig,
 } from "./vendor/github/index.js"
 export {
+  createGitHubPlugin,
   githubPlugin,
   type MaterializedGitHubSeedConfig,
   materializeGitHubSeedConfig,

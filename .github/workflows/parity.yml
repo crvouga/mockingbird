@@ -5,7 +5,7 @@
 #   hot   ci.yml (Release) calls this workflow for each merge to main that changes the service
 #   warm  the `schedule:` below runs every warm service
 #   cold  only a manual dispatch runs it (the default for a service with no tier)
-# Promoting a service is changing that one value; nothing in this file names a service.
+# Named business scenarios supplement existing OpenAPI walks; docs/PARITY.md records their scope.
 #
 # Sandbox keys are GitHub Actions repo secrets named <SERVICE>_* (docs/SECRETS.md). Nobody
 # has to hand them out: anyone with write access dispatches this workflow, usually through
@@ -108,6 +108,7 @@ jobs:
         timeout-minutes: 55
         env:
           PARITY_SERVICES: ${{ needs.plan.outputs.services }}
+          PARITY_SCENARIO_REPORT: ${{ runner.temp }}/parity-scenarios/report.json
           FC_SEED: ${{ inputs.seed || '' }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           GENEBYGENE_CLIENT_ID: ${{ secrets.GENEBYGENE_CLIENT_ID }}
@@ -119,11 +120,21 @@ jobs:
           SINCH_KEY_ID: ${{ secrets.SINCH_KEY_ID }}
           SINCH_KEY_SECRET: ${{ secrets.SINCH_KEY_SECRET }}
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          # GitHub's corpus uses public/invalid-auth reads; OAuth discovery/JWKS needs no key.
+          # OpenAI billed inference is excluded by the subscription-only repository policy.
         # One argument per service; parity-service.ts rejects anything that is not a
         # service with a parity script.
         run: |
           read -ra services <<< "$PARITY_SERVICES"
           bun run parity:service -- "${services[@]}"
+
+      - name: Upload sanitized scenario results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-scenario-results
+          path: ${{ runner.temp }}/parity-scenarios/report.json
+          if-no-files-found: ignore
 
       # Keep private team catalogs out of downloadable artifacts.
       - if: always()
@@ -137,3 +148,39 @@ jobs:
             !packages/service/genebygene/**
             !packages/service/flex/**
           if-no-files-found: ignore
+
+  report-scenarios:
+    name: Report business parity
+    needs: parity
+    # Branch dispatches can verify a fix without changing the main branch's issue state.
+    if: always() && github.ref == 'refs/heads/main' && needs.parity.result != 'skipped' && needs.parity.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    concurrency:
+      group: parity-scenario-issues
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.0"
+      # A setup/build failure has no observations and must not open or close scenario issues.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: parity-scenario-results
+          path: ${{ runner.temp }}/parity-scenarios
+      - name: Reconcile scenario issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARITY_SCENARIO_REPORT: ${{ runner.temp }}/parity-scenarios/report.json
+        run: |
+          if [ -f "$PARITY_SCENARIO_REPORT" ]; then
+            bun scripts/parity-issues.ts
+          else
+            echo 'No scenario evidence was produced; existing issues are unchanged.'
+          fi

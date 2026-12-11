@@ -1,0 +1,10 @@
+{
+  "issue": 1060,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "SELECT 1<<63 AS a,1<<64 AS b,-1>>63 AS c",
+      "ok": true
+    }
+  ]
+}

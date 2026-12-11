@@ -118,7 +118,7 @@ test("updates validate atomically, close/reopen, and cannot replace head", async
     head: { ref: "topic" },
     base: { ref: "release" },
     state: "closed",
-    closed_at: "2023-11-14T22:13:21.000Z",
+    closed_at: "2023-11-14T22:13:21Z",
   })
   expect((await (await request(`${root}/pulls`)).json()).length).toBe(0)
   expect((await (await request(`${root}/pulls?state=closed`)).json()).length).toBe(1)

@@ -1,6 +1,6 @@
 import {
+  type AdminRoute,
   type AdminRoutes,
-  bearerToken,
   type Clock,
   createClock,
   createRuntime as createServiceRuntime,
@@ -8,6 +8,7 @@ import {
   type FaultPreset,
   type MockControls,
   type RequestLog,
+  runtimeClock,
   type ServiceRuntime,
   signers,
   type UpstreamOptions,
@@ -16,6 +17,8 @@ import {
 } from "@crvouga/mockingbird-service"
 import type { SqliteClient } from "@crvouga/mockingbird-sqlite"
 import { type AccountConfig, AccountDirectory, validateAccounts } from "./accounts.js"
+import { seedSubscription } from "./admin-subscriptions.js"
+import { stripeCredential } from "./auth.js"
 import { completeSession } from "./checkout.js"
 import { STRIPE_NAMESPACE } from "./constants.js"
 import type { Corpus } from "./corpus.js"
@@ -28,8 +31,10 @@ import type { StripeWebhookEvent } from "./internal.js"
 import { SigningPins } from "./payment-holds.js"
 import { openDispute, paymentMethodFromCard, renderDisputeIn } from "./payments.js"
 import { moveRefund } from "./refunds.js"
-import { renderCharge, renderCheckoutSession, renderRefund } from "./render.js"
+import { renderCharge, renderCheckoutSession, renderRefund, renderSubscription } from "./render.js"
 import { confirmSetup } from "./setup-intents.js"
+import { shapeForEra } from "./shape.js"
+import { eraOf, STRIPE_API_VERSION } from "./version.js"
 import { createClockTimers } from "./webhook-timers.js"
 
 /** `error` bodies of the canned responses, as Stripe words them. */
@@ -142,7 +147,7 @@ export const STRIPE_PRESETS: Record<string, FaultPreset> = {
 
 export type StripeRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   /** Seeds every random choice the runtime makes (fault rates). */
   seed?: number | string
   /** Prefix for all internal HTTP paths. Default /__admin. */
@@ -242,7 +247,7 @@ const guard = (run: () => Response): Response => {
  */
 export const createRuntime = (options: StripeRuntimeOptions = {}): StripeRuntime => {
   const accounts = new AccountDirectory(options.accounts ?? [])
-  const baseClock = options.clock ?? createClock()
+  const baseClock = options.clock ? runtimeClock(options.clock) : createClock()
   const timers = options.clock ? createClockTimers(options.clock) : undefined
   const hubNow = options.webhooks?.now ?? (options.clock ? () => baseClock.now() : Date.now)
   // A released event keeps the `Stripe-Signature` timestamp it would have been signed with when it
@@ -373,7 +378,31 @@ export const createRuntime = (options: StripeRuntimeOptions = {}): StripeRuntime
 
   const corpus = options.corpus ?? DEFAULT_CORPUS
 
+  const seed: AdminRoute = ({ body, namespace, request }) => {
+    if (!isRecord(body) || typeof body.account !== "string" || body.account.length === 0)
+      return adminError(
+        400,
+        "expected {account, customer, price or lookup_key, status, current_period_start, current_period_end}",
+      )
+    return guard(() => {
+      const account = accounts.resolve(body.account as string)
+      if (!runtimeRef) return adminError(503, "runtime is not initialized")
+      const scope = runtimeRef.instance(namespace).scopeFor(account)
+      const subscription = seedSubscription(scope, body)
+      const version =
+        request.headers.get("stripe-version") ??
+        accounts.config(account)?.apiVersion ??
+        STRIPE_API_VERSION
+      return json(
+        200,
+        shapeForEra(renderSubscription(subscription, scope.account), eraOf(version), version),
+      )
+    })
+  }
+
   const admin = (runtime: ServiceRuntime<StripeAPI>): AdminRoutes => ({
+    "PUT /subscriptions": seed,
+    "POST /subscriptions": seed,
     "GET /accounts": () =>
       json(200, {
         accounts: accounts.list().map((account) => ({
@@ -607,7 +636,7 @@ export const createRuntime = (options: StripeRuntimeOptions = {}): StripeRuntime
     onClockChange: (namespace) => {
       if (runtimeRef?.namespaces().includes(namespace)) runtimeRef.instance(namespace).tick(true)
     },
-    credential: bearerToken,
+    credential: stripeCredential,
     presets: STRIPE_PRESETS,
     webhooks: stripeHub,
     describe: () => ({

@@ -1,12 +1,14 @@
 import { pgError } from "../errors/error.ts";
 import type { EngineCtx } from "../expressions/context.ts";
-import type { Datum, TypedValue, TypeId } from "../types/value.ts";
-import { normalizeTypeName, tv, type TypeMod } from "../types/value.ts";
-import type { StatementCache } from "./subquery-plan.ts";
 import { SQLJSON_INTERNAL } from "../parser/sqljson.ts";
+import type { Datum, TypedValue, TypeId } from "../types/value.ts";
+import { normalizeTypeName, type TypeMod, tv } from "../types/value.ts";
+import type { ExecutionTrace } from "./execution-trace.ts";
+import type { StatementCache } from "./subquery-plan.ts";
 
 /** A column of an intermediate or final result relation. */
 export interface RelColumn {
+  collation?: string;
   name: string;
   type: TypeId;
   /** type modifier (`varchar(32)`, `numeric(10,2)`) of a column read straight from a table or cast to a typed name */
@@ -55,7 +57,7 @@ export class RowScope {
           if (count > 1) {
             throw pgError("ambiguous_column", `column reference "${name}" is ambiguous`);
           }
-          found = tv(c.type, this.row[i] ?? null);
+          found = { ...tv(c.type, this.row[i] ?? null), collation: c.collation };
         }
       }
       if (found !== undefined) return found;
@@ -77,7 +79,7 @@ export class RowScope {
         if (count > 1) {
           throw pgError("ambiguous_column", `column reference "${name}" is ambiguous`);
         }
-        found = tv(c.type, this.row[i] ?? null);
+        found = { ...tv(c.type, this.row[i] ?? null), collation: c.collation };
       }
     }
     if (found !== undefined) return found;
@@ -112,6 +114,7 @@ export class RowScope {
 
 /** Environment threaded through statement execution. */
 export interface ExecEnv {
+  executionTrace?: ExecutionTrace;
   ctx: EngineCtx;
   params: TypedValue[] | null;
   /** CTE results by name (WITH clause); shadowed inner-to-outer */
@@ -136,6 +139,7 @@ export interface ExecEnv {
 
 export function childEnv(env: ExecEnv, outer: RowScope | null): ExecEnv {
   return {
+    executionTrace: env.executionTrace,
     ctx: env.ctx,
     params: env.params,
     ctes: env.ctes,
@@ -148,6 +152,7 @@ export function childEnv(env: ExecEnv, outer: RowScope | null): ExecEnv {
 
 export function withCtes(env: ExecEnv, ctes: Map<string, Relation>): ExecEnv {
   return {
+    executionTrace: env.executionTrace,
     ctx: env.ctx,
     params: env.params,
     ctes,

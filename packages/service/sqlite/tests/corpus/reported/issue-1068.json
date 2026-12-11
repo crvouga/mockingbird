@@ -1,0 +1,30 @@
+{
+  "issue": 1068,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "CREATE TABLE p(id PRIMARY KEY)",
+      "ok": true
+    },
+    {
+      "sql": "CREATE TABLE c(pid REFERENCES p(id))",
+      "ok": true
+    },
+    {
+      "sql": "INSERT INTO p VALUES (1)",
+      "ok": true
+    },
+    {
+      "sql": "INSERT INTO c VALUES (1)",
+      "ok": true
+    },
+    {
+      "sql": "DROP TABLE p",
+      "ok": false
+    },
+    {
+      "sql": "SELECT * FROM p",
+      "ok": true
+    }
+  ]
+}

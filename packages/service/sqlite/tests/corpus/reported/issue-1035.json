@@ -1,0 +1,18 @@
+{
+  "issue": 1035,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "CREATE TABLE t(k TEXT PRIMARY KEY,n INT)",
+      "ok": true
+    },
+    {
+      "sql": "INSERT INTO t VALUES ('a',1)",
+      "ok": true
+    },
+    {
+      "sql": "INSERT INTO t VALUES ('a',1) ON CONFLICT(k) DO UPDATE SET n=n+excluded.n RETURNING n",
+      "ok": true
+    }
+  ]
+}

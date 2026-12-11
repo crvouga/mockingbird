@@ -343,15 +343,16 @@ describe("engine: statement_timeout", () => {
     }
   });
 
-  test("a timed-out write leaves no rows; the session keeps working", () => {
+  test("a timed-out write aborts its transaction; COMMIT rolls it back", () => {
     const db = new Database();
     db.exec("CREATE TABLE t (g int)");
     db.exec("BEGIN");
     db.exec("INSERT INTO t VALUES (0)");
     db.exec("SET LOCAL statement_timeout = 1");
     expect(sqlState(() => db.exec("INSERT INTO t SELECT g FROM generate_series(1, 2000000) g"))).toBe("57014");
+    expect(sqlState(() => db.query("SELECT 1"))).toBe("25P02");
     db.exec("COMMIT");
-    expect(db.query<{ c: number }>("SELECT count(*)::int AS c FROM t")[0]!.c).toBe(1);
+    expect(db.query<{ c: number }>("SELECT count(*)::int AS c FROM t")[0]!.c).toBe(0);
     expect(db.query("SHOW statement_timeout")).toEqual([{ statement_timeout: "0" }]);
   });
 

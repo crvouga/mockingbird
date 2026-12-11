@@ -4,6 +4,7 @@ import { intArb, nullArb, realArb, valueArb } from "../config.ts";
 export const numericArb = fc.oneof(nullArb, intArb, realArb);
 
 export type SqlExpr =
+  | { kind: "raw"; sql: string }
   | { kind: "lit"; value: null | number | string }
   | { kind: "unary"; op: "-" | "NOT"; inner: SqlExpr }
   | { kind: "binary"; op: string; left: SqlExpr; right: SqlExpr }
@@ -14,6 +15,23 @@ export const sqlExprArb: fc.Arbitrary<SqlExpr> = fc.letrec<{ expr: SqlExpr }>((t
   expr: fc.oneof(
     { maxDepth: 4, withCrossShrink: true },
     fc.record({ kind: fc.constant("lit" as const), value: valueArb }),
+    fc.record({
+      kind: fc.constant("raw" as const),
+      sql: fc.constantFrom(
+        "0x10",
+        "0xFFFFFFFFFFFFFFFF",
+        "9223372036854775808",
+        "-9223372036854775808",
+        "iif(0,99)",
+        "iif(0,99,1,2.0,7)",
+        "printf('%.2s:%w:%c', 'abcd', 'a\"b', 'XY')",
+        "strftime('%G-%V-%u %U %W %e %k %I %p', '2024-12-30 13:05:00')",
+        "date('2024-01-31','+1 month','floor')",
+        "unixepoch('2024-01-01','subsec')",
+        "((1,2)=(1,2))",
+        "('a' = 'A' COLLATE NOCASE)",
+      ),
+    }),
     fc.record({
       kind: fc.constant("unary" as const),
       op: fc.constantFrom("-" as const, "NOT" as const),
@@ -41,6 +59,8 @@ export const sqlExprArb: fc.Arbitrary<SqlExpr> = fc.letrec<{ expr: SqlExpr }>((t
 
 export function renderSqlExpr(expr: SqlExpr, literal: (v: null | number | string) => string): string {
   switch (expr.kind) {
+    case "raw":
+      return `(${expr.sql})`;
     case "lit":
       return literal(expr.value);
     case "unary":

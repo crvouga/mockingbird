@@ -51,6 +51,7 @@ consumer-side workaround.
 ## Parity and oracle
 
 - Declared parity surface: **GitHub REST repositories, refs and pull requests**.
+- Parity tier: **warm** (the repository controls when live checks run).
 - Oracle: **Live vendor API or sandbox**.
 - Repository command: `bun run parity:service -- github`.
 - Evidence model: Run from a Mockingbird checkout; credentials come only from .env.local or GitHub Actions secrets. Missing credentials exit 2.

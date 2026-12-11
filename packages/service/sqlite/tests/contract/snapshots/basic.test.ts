@@ -234,7 +234,7 @@ test("decode rejects newer snapshot format version", () => {
   const bumped = new Uint8Array(snap);
   const view = new DataView(bumped.buffer, bumped.byteOffset, bumped.byteLength);
   const current = view.getUint32(4, true);
-  view.setUint32(4, current + 1, true);
+  view.setUint32(4, Math.max(current, 7) + 1, true);
   try {
     Snapshot.decode(bumped);
     expect.unreachable("expected decode to throw");

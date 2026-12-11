@@ -123,6 +123,48 @@ export function typeofSql(value: SqlValue): string {
   return "blob";
 }
 
+/** SQLite's signed integer storage limits. */
+export const I64_MIN = -(1n << 63n);
+export const I64_MAX = (1n << 63n) - 1n;
+
+export function integerResult(value: bigint): number | bigint {
+  return value >= BigInt(Number.MIN_SAFE_INTEGER) && value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : value;
+}
+
+/** INTEGER conversion uses the decimal digit prefix, ignoring exponents and saturating at i64. */
+export function integerValueSql(value: SqlValue): bigint {
+  if (value instanceof SqlJsonText) return integerValueSql(value.value);
+  if (value instanceof Uint8Array) return integerValueSql(utf8Decode(value));
+  let integer: bigint;
+  if (typeof value === "string") {
+    const prefix = /^[\t\n\v\f\r ]*([+-]?\d+)/.exec(value);
+    integer = prefix ? BigInt(prefix[1]!) : 0n;
+  } else if (typeof value === "bigint") {
+    integer = value;
+  } else {
+    const number = value instanceof SqlReal ? value.value : (value ?? 0);
+    if (number >= Number(I64_MAX)) return I64_MAX;
+    if (number <= Number(I64_MIN)) return I64_MIN;
+    integer = Number.isNaN(number) ? 0n : BigInt(Math.trunc(number));
+  }
+  return integer < I64_MIN ? I64_MIN : integer > I64_MAX ? I64_MAX : integer;
+}
+
+/** Numeric coercion for operators retains whether the numeric prefix is INTEGER or REAL. */
+export function arithmeticValue(value: SqlValue): SqlValue {
+  if (value instanceof SqlJsonText) return arithmeticValue(value.value);
+  if (value instanceof Uint8Array) return arithmeticValue(utf8Decode(value));
+  if (typeof value !== "string") return value;
+  const match = /^[\t\n\v\f\r ]*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)/.exec(value);
+  if (!match) return 0;
+  const prefix = match[1]!;
+  if (!/[.eE]/.test(prefix)) {
+    const integer = BigInt(prefix);
+    if (integer >= I64_MIN && integer <= I64_MAX) return integerResult(integer);
+  }
+  return asSqlReal(sqliteAtoF(prefix));
+}
+
 /** Determine column affinity from a declared type name (SQLite rules). */
 export function affinityFromTypeName(typeName: string | null | undefined): Affinity {
   if (!typeName) return "BLOB";
@@ -145,27 +187,30 @@ export function applyAffinity(value: SqlValue, affinity: Affinity): SqlValue {
       if (value instanceof SqlJsonText) return value.value;
       if (typeof value === "string") return value;
       if (value instanceof SqlReal) return formatRealAsText(value.value);
-      if (typeof value === "number") return String(canonicalizeNumber(value));
+      if (typeof value === "number")
+        return Number.isInteger(value) ? String(canonicalizeNumber(value)) : formatRealAsText(value);
       if (typeof value === "bigint") return value.toString();
       return String(value);
-    case "INTEGER": {
+    case "INTEGER":
+    case "NUMERIC": {
       if (value instanceof Uint8Array) return value;
+      if (typeof value === "bigint") return value;
+      if (typeof value === "string" || value instanceof SqlJsonText) {
+        const raw = String(value).trim();
+        if (/^[+-]?\d+$/.test(raw)) {
+          const integer = BigInt(raw);
+          if (integer >= I64_MIN && integer <= I64_MAX) return integerResult(integer);
+        }
+      }
       const n = coerceToNumber(value);
       if (n === null) return value;
-      if (typeof value === "bigint") return value;
-      return Number.isInteger(n) && Number.isSafeInteger(n) ? Math.trunc(n) : canonicalizeNumber(n);
+      if (Number.isInteger(n) && n >= Number(I64_MIN) && n < Number(I64_MAX)) return integerResult(BigInt(n));
+      return asSqlReal(n);
     }
     case "REAL": {
       if (value instanceof Uint8Array) return value;
       const n = coerceToNumber(value);
       return n === null ? value : asSqlReal(n);
-    }
-    case "NUMERIC": {
-      if (value instanceof Uint8Array) return value;
-      const n = coerceToNumber(value);
-      if (n === null) return value;
-      if (Number.isInteger(n) && Number.isSafeInteger(n)) return Math.trunc(n);
-      return canonicalizeNumber(n);
     }
     case "BLOB":
       // BLOB affinity never converts storage classes.
@@ -173,7 +218,7 @@ export function applyAffinity(value: SqlValue, affinity: Affinity): SqlValue {
   }
 }
 
-/** Format a REAL for TEXT affinity / CAST AS TEXT (SQLite `%!.15g`). */
+/** Format a REAL for TEXT affinity / CAST AS TEXT (SQLite `%!.17g`). */
 export function formatRealAsText(value: number): string {
   return formatRealAsTextSqlite(canonicalizeNumber(value));
 }
@@ -296,8 +341,8 @@ export function compareSql(a: SqlValue, b: SqlValue): number | null {
       return 0;
     }
     if (typeof a === "bigint" || typeof b === "bigint") {
-      const left = typeof a === "bigint" ? Number(a) : (fa as number);
-      const right = typeof b === "bigint" ? Number(b) : (fb as number);
+      const left = typeof a === "bigint" ? a : (fa as number);
+      const right = typeof b === "bigint" ? b : (fb as number);
       if (left < right) return -1;
       if (left > right) return 1;
       return 0;

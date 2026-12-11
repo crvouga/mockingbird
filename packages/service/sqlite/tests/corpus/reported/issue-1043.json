@@ -1,0 +1,14 @@
+{
+  "issue": 1043,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "CREATE TABLE t(a DEFAULT -1,b DEFAULT (1+2),c DEFAULT 'text')",
+      "ok": true
+    },
+    {
+      "sql": "PRAGMA table_info(t)",
+      "ok": true
+    }
+  ]
+}

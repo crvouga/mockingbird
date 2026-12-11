@@ -55,7 +55,7 @@ export const RECAPTCHA_PRESETS: Record<string, FaultPreset> = {
 }
 export type RecaptchaRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

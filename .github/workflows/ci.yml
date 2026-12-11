@@ -1,8 +1,8 @@
 # Release: the checks a commit on main must pass, then the publish. npm Trusted Publishing is
 # pinned to this filename, so keep it `ci.yml`.
 #
-# A pull request is gated only by Commitlint and Biome (pr.yml), so it merges in about a minute.
-# Everything slower runs here, on the commit that landed:
+# Pull requests require Commitlint, Biome (pr.yml), and SQL verification (sql-verification.yml).
+# The remaining release checks run here, on the commit that landed:
 #
 #   Static, Shard i   exactly `bun run check` (scripts/ci-plan.ts splits it and fails on drift),
 #                     spread over parallel runners
@@ -241,6 +241,10 @@ jobs:
   # hold a publish. Report still opens an issue when it fails.
   parity:
     name: Live parity
+    permissions:
+      contents: read
+      actions: read
+      issues: write
     needs: changes
     if: needs.changes.outputs.parity != ''
     uses: ./.github/workflows/parity.yml

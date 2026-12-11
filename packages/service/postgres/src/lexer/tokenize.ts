@@ -34,6 +34,9 @@ export function tokenize(sql: string): Token[] {
   let i = 0;
 
   const push = (type: TokenType, value: string, pos: number): void => {
+    if ((type === "string" || type === "quoted_ident") && value.includes("\0")) {
+      throw pgError("invalid_text_representation", 'invalid byte sequence for encoding "UTF8": 0x00', "22021");
+    }
     tokens.push({ type, value, pos });
   };
 
@@ -374,6 +377,7 @@ function decodeUnicodeEscapes(value: string): string {
   return value.replaceAll(/\\(?:([0-9a-fA-F]{4})|\+([0-9a-fA-F]{6})|\\)/g, (m, four, six) => {
     if (m === "\\\\") return "\\";
     const code = Number.parseInt(four ?? six, 16);
+    if (code === 0 || code > 0x10ffff) syntaxError("invalid Unicode escape value");
     return String.fromCodePoint(code);
   });
 }

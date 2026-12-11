@@ -1,0 +1,10 @@
+{
+  "issue": 1061,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "SELECT strftime('%U %u %V %G %g %e %k %l %I %p %P %W','2024-12-30 13:00:00') AS v",
+      "ok": true
+    }
+  ]
+}

@@ -256,6 +256,7 @@ Do not work around an emulator in your own project: file a GitHub issue on crvou
 - [@crvouga/mockingbird-service-github](https://raw.githubusercontent.com/crvouga/mockingbird/main/packages/service/github/README.md): Stateful GitHub REST API 2026-03-10 emulator for repository, reference and pull-request scenarios. Parity: GitHub REST repositories, refs and pull requests.
 - [@crvouga/mockingbird-service-github DISCOVERY.md](https://raw.githubusercontent.com/crvouga/mockingbird/main/packages/service/github/DISCOVERY.md): coverage matrix
 - [@crvouga/mockingbird-service-github SUPPORT.md](https://raw.githubusercontent.com/crvouga/mockingbird/main/packages/service/github/SUPPORT.md): coverage matrix
+- [@crvouga/mockingbird-service-github COMPATIBILITY.md](https://raw.githubusercontent.com/crvouga/mockingbird/main/packages/service/github/COMPATIBILITY.md): coverage matrix
 - [@crvouga/mockingbird-service-google](https://raw.githubusercontent.com/crvouga/mockingbird/main/packages/service/google/README.md): Stateful Google public vendor API emulator with native namespaces, checkpoints and test controls. Parity: Vendor API workflows compared with the pinned Emulate package oracle.
 - [@crvouga/mockingbird-service-google DISCOVERY.md](https://raw.githubusercontent.com/crvouga/mockingbird/main/packages/service/google/DISCOVERY.md): coverage matrix
 - [@crvouga/mockingbird-service-google SUPPORT.md](https://raw.githubusercontent.com/crvouga/mockingbird/main/packages/service/google/SUPPORT.md): coverage matrix

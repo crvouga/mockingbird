@@ -1,0 +1,10 @@
+{
+  "issue": 1056,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "SELECT substr('abcdef',0,3) AS a,substr('abcdef',-9,5) AS b",
+      "ok": true
+    }
+  ]
+}

@@ -45,7 +45,7 @@ export const WHOOP_PRESETS: Record<string, FaultPreset> = {
   connection_drop: { description: "Dropped connection", rules: [{ drop: true }] },
 }
 export type WhoopRuntimeOptions = Omit<WhoopAPIOptions, "now" | "namespace"> & {
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: string | number
   adminPrefix?: string
   adminKey?: string

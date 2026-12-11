@@ -2,7 +2,7 @@ import type { SelectStmt } from "../ast/nodes.ts";
 import { SqliteError, TriggerRaiseError } from "../errors/index.ts";
 import type { EvalContext } from "../expressions/context.ts";
 import { defaultFunctionRegistry, type FunctionRegistry } from "../functions/registry.ts";
-import type { DatabaseState } from "../storage/database-state.ts";
+import { type DatabaseState, splitQualifiedName } from "../storage/database-state.ts";
 import type { Rowid } from "../storage/row.ts";
 import type { TransactionManager } from "../transactions/manager.ts";
 import {
@@ -13,9 +13,11 @@ import {
   type SqlValue,
   storageClassOf,
 } from "../types/value.ts";
-import type { ResultSet } from "./result.ts";
+import { type ResultSet, resultValues } from "./result.ts";
 
 export interface Cell {
+  /** Pseudo-table cells (such as excluded) require an explicit qualifier. */
+  qualifiedOnly?: boolean;
   table: string | null;
   tableLower?: string | null;
   name: string;
@@ -71,6 +73,8 @@ export class ExecutionEnv {
   readonly ctes = new Map<string, ResultSet>();
   readonly hooks: ExecutionHooks;
   selectRunner?: SelectRunner;
+  /** Reuse only proven uncorrelated subqueries, and only during one SELECT execution. */
+  querySubqueries?: WeakMap<SelectStmt, { local: boolean; result?: { columns: string[]; rows: SqlValue[][] } }>;
 
   /** Nesting depth while executing trigger programs. */
   triggerDepth = 0;
@@ -108,6 +112,7 @@ export class ExecutionEnv {
     for (const value of params) this.positional.push(toSqlValue(value));
     this.named.clear();
     this.ctes.clear();
+    this.querySubqueries = undefined;
     this.triggerDepth = 0;
     this.triggerScope = null;
     this.maxRows = Number.POSITIVE_INFINITY;
@@ -193,7 +198,7 @@ export class ExecutionEnv {
         }
         const matches = cells.filter((cell) => {
           if ((cell.nameLower ?? cell.name.toLowerCase()) !== key) return false;
-          if (table === null) return !cell.hiddenByUsing;
+          if (table === null) return !cell.hiddenByUsing && !cell.qualifiedOnly;
           return (cell.tableLower ?? cell.table?.toLowerCase()) === tableKey;
         });
         if (matches.length === 0) {
@@ -213,7 +218,7 @@ export class ExecutionEnv {
         const tableKey = table?.toLowerCase();
         const matches = cells.filter((cell) => {
           if ((cell.nameLower ?? cell.name.toLowerCase()) !== key) return false;
-          if (table === null) return !cell.hiddenByUsing;
+          if (table === null) return !cell.hiddenByUsing && !cell.qualifiedOnly;
           return (cell.tableLower ?? cell.table?.toLowerCase()) === tableKey;
         });
         if (matches.length === 0) {
@@ -229,7 +234,7 @@ export class ExecutionEnv {
         const tableKey = table?.toLowerCase();
         const matches = cells.filter((cell) => {
           if ((cell.nameLower ?? cell.name.toLowerCase()) !== key) return false;
-          if (table === null) return !cell.hiddenByUsing;
+          if (table === null) return !cell.hiddenByUsing && !cell.qualifiedOnly;
           return (cell.tableLower ?? cell.table?.toLowerCase()) === tableKey;
         });
         if (matches.length !== 1) return null;
@@ -240,7 +245,7 @@ export class ExecutionEnv {
         const tableKey = table?.toLowerCase();
         const matches = cells.filter((cell) => {
           if ((cell.nameLower ?? cell.name.toLowerCase()) !== key) return false;
-          if (table === null) return !cell.hiddenByUsing;
+          if (table === null) return !cell.hiddenByUsing && !cell.qualifiedOnly;
           return (cell.tableLower ?? cell.table?.toLowerCase()) === tableKey;
         });
         if (matches.length === 0) return null;
@@ -250,14 +255,16 @@ export class ExecutionEnv {
       getParameter: (name) => this.getBoundParameter(name),
       executeSelect: (select) => {
         if (!this.selectRunner) throw new SqliteError("select executor is not configured", "misuse");
+        let entry = this.querySubqueries?.get(select);
+        if (this.querySubqueries && !entry) {
+          entry = { local: this.ctes.size === 0 && subqueryHasOnlyLocalColumns(select, this.state) };
+          this.querySubqueries.set(select, entry);
+        }
+        if (entry?.local && entry.result) return entry.result;
         const result = this.selectRunner(select, this, context);
-        return {
-          columns: result.columns,
-          rows:
-            result.values.length > 0
-              ? result.values.map((row) => [...row])
-              : result.rows.map((record) => result.columns.map((column) => record[column] ?? null)),
-        };
+        const rows = { columns: result.columns, rows: resultValues(result) };
+        if (entry?.local) entry.result = rows;
+        return rows;
       },
       matchFts: (table, column, query) => {
         if (row?.rowid === undefined || !row.sourceTable) {
@@ -304,4 +311,30 @@ export function toSqlValue(value: unknown): SqlValue {
 
 function isSharedArrayBufferView(view: ArrayBufferView): boolean {
   return typeof SharedArrayBuffer !== "undefined" && view.buffer instanceof SharedArrayBuffer;
+}
+
+/** Conservative binding proof: joins, views, CTEs and nested subqueries fall through. */
+function subqueryHasOnlyLocalColumns(select: SelectStmt, state: DatabaseState): boolean {
+  if (select.with || select.compound || (select.from && select.from.type !== "table")) return false;
+  const from = select.from;
+  let names = new Set<string>();
+  let qualifier: string | null = null;
+  if (from?.type === "table") {
+    const { schema, bare } = splitQualifiedName(from.name);
+    const table = state.databaseForSchema(schema).tables.get(bare.toLowerCase());
+    if (!table) return false;
+    names = new Set(table.columns.map((column) => column.name.toLowerCase()));
+    if (!table.withoutRowid) for (const name of ["rowid", "_rowid_", "oid"]) names.add(name);
+    qualifier = (from.alias ?? from.name).toLowerCase();
+  }
+  const local = (node: unknown): boolean => {
+    if (node === null || typeof node !== "object") return true;
+    if (Array.isArray(node)) return node.every(local);
+    const value = node as { type?: string; name?: string; table?: string | null };
+    if (value.type === "select" && node !== select) return false;
+    if (value.type === "column")
+      return names.has(value.name!.toLowerCase()) && (!value.table || value.table.toLowerCase() === qualifier);
+    return Object.values(node).every(local);
+  };
+  return local(select);
 }

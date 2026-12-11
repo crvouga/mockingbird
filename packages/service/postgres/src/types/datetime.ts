@@ -1,4 +1,5 @@
 import { pgError, unsupported } from "../errors/error.ts";
+import { zoneOffsetForNaive as namedZoneOffset } from "./timezone.ts";
 
 /**
  * Internal representations (mirroring PostgreSQL):
@@ -210,11 +211,16 @@ export function parseTimestampTz(text: string, zoneOffsetForNaive: (naiveMicros:
   if (t === "infinity") return TS_POS_INF;
   if (t === "-infinity") return TS_NEG_INF;
   if (t === "epoch") return BigInt(civilToDays(1970, 1, 1)) * USECS_PER_DAY;
-  const p = tryParseTimestampParts(text);
+  const named = /^(.*?)\s+([A-Za-z][A-Za-z0-9_+.-]*(?:\/[A-Za-z0-9_+.-]+)+)$/.exec(text.trim());
+  const p = tryParseTimestampParts(named?.[1] ?? text);
   if (!p) bad("timestamp with time zone", text);
   if (!isValidCivil(p.y, p.m, p.d)) outOfRange("timestamp with time zone", text);
   const naive = BigInt(civilToDays(p.y, p.m, p.d)) * USECS_PER_DAY + p.micros;
-  const off = p.offsetSec !== null ? p.offsetSec : zoneOffsetForNaive(naive);
+  const off = named
+    ? namedZoneOffset(named[2]!, naive)
+    : p.offsetSec !== null
+      ? p.offsetSec
+      : zoneOffsetForNaive(naive);
   return naive - BigInt(off) * USECS_PER_SEC;
 }
 

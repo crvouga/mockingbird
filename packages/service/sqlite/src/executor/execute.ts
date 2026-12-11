@@ -1,8 +1,12 @@
 import type { ReindexStmt, Statement } from "../ast/nodes.ts";
 import { SqliteError } from "../errors/index.ts";
-import { heapRowCells, rebuildIndexFromTable } from "../indexes/keys.ts";
+import { evalExpr } from "../expressions/eval.ts";
+import { assertSchemaFunctionsSafe } from "../functions/schema-safety.ts";
+import { serializeIndexEntry } from "../indexes/index.ts";
+import { heapRowCells, indexKeyValues, rebuildIndexFromTable } from "../indexes/keys.ts";
 import { assertUnreachable } from "../runtime/assert.ts";
-import type { DatabaseState, IndexInfo } from "../storage/database-state.ts";
+import { type DatabaseState, type IndexInfo, splitQualifiedName } from "../storage/database-state.ts";
+import { isTruthySql } from "../types/value.ts";
 import { executeAttach, executeDetach } from "./attach.ts";
 import {
   executeAlterTable,
@@ -23,6 +27,26 @@ import { executeCreateVirtualTable } from "./vtable.ts";
 
 export function executeStatement(stmt: Statement, env: ExecutionEnv): ResultSet {
   env.selectRunner = executeSelect;
+  if (stmt.type === "insert" || stmt.type === "update" || stmt.type === "delete") {
+    const { schema, bare } = splitQualifiedName(stmt.table);
+    const state = env.state.databaseForSchema(schema);
+    for (const trigger of state.triggers.values()) {
+      if (trigger.tableName.toLowerCase() === bare.toLowerCase() && trigger.event.toLowerCase() === stmt.type) {
+        assertSchemaFunctionsSafe(trigger.when);
+        assertSchemaFunctionsSafe(trigger.body);
+      }
+    }
+    if (stmt.type === "insert") {
+      const table = state.tables.get(bare.toLowerCase());
+      const names = new Set(
+        (stmt.columns ?? (stmt.values || stmt.select ? (table?.columns.map((column) => column.name) ?? []) : [])).map(
+          (name) => name.toLowerCase(),
+        ),
+      );
+      for (const column of table?.columns ?? [])
+        if (!names.has(column.name.toLowerCase())) assertSchemaFunctionsSafe(column.defaultExpr);
+    }
+  }
   switch (stmt.type) {
     case "select":
       return executeSelect(stmt, env);
@@ -91,7 +115,6 @@ export function executeStatement(stmt: Statement, env: ExecutionEnv): ResultSet 
       return executeReindex(stmt, env);
     case "vacuum":
       // :memory: VACUUM is a successful no-op (matches bun:sqlite).
-      env.state.recordChange(0);
       return emptyResult(0, env.state.lastInsertRowid);
     default:
       return assertUnreachable(stmt);
@@ -101,7 +124,6 @@ export function executeStatement(stmt: Statement, env: ExecutionEnv): ResultSet 
 function executeReindex(stmt: ReindexStmt, env: ExecutionEnv): ResultSet {
   const targets = resolveReindexTargets(stmt, env);
   for (const { db, index } of targets) rebuildOneIndex(env, db, index);
-  env.state.recordChange(0);
   return emptyResult(0, env.state.lastInsertRowid);
 }
 
@@ -158,61 +180,67 @@ function qualifiedReindexName(stmt: ReindexStmt): string {
 }
 
 function executeAnalyze(stmt: import("../ast/nodes.ts").AnalyzeStmt, env: ExecutionEnv): ResultSet {
-  // Populate sqlite_stat1 with simple row counts for oracle-visible ANALYZE behavior.
-  let stat = env.state.tables.get("sqlite_stat1");
+  const state = env.state.databaseForSchema(stmt.schema);
+  const name = stmt.name?.toLowerCase();
+  const selectedIndex = name ? state.indexes.get(name) : undefined;
+  if (name && !state.tables.has(name) && !selectedIndex)
+    throw new SqliteError(`no such table: ${stmt.name}`, "no_such_table");
+  let stat = state.tables.get("sqlite_stat1");
   if (!stat) {
-    env.state.createTable(
+    stat = state.createTable(
       {
         type: "create_table",
         ifNotExists: true,
         temp: false,
         name: "sqlite_stat1",
-        columns: [
-          { name: "tbl", typeName: "TEXT", constraints: [] },
-          { name: "idx", typeName: "TEXT", constraints: [] },
-          { name: "stat", typeName: "TEXT", constraints: [] },
-        ],
+        columns: ["tbl", "idx", "stat"].map((name) => ({ name, typeName: null, constraints: [] })),
         constraints: [],
         asSelect: null,
         withoutRowid: false,
         strict: false,
       },
       "CREATE TABLE sqlite_stat1(tbl,idx,stat)",
+      true,
     );
-    stat = env.state.tables.get("sqlite_stat1");
-  }
-  if (stat) {
-    for (const row of [...stat.scan()]) {
+  } else stat = state.getWritableTableForDml("sqlite_stat1");
+  for (const row of [...stat.scan()]) {
+    if (
+      !name ||
+      (selectedIndex
+        ? stat.cell(row, "idx") === selectedIndex.name
+        : String(stat.cell(row, "tbl")).toLowerCase() === name)
+    )
       stat.delete(row.rowid);
-    }
-    const tables = [...env.state.tables.values()].filter((t) => t.name.toLowerCase() !== "sqlite_stat1");
-    const targets = stmt.name ? tables.filter((t) => t.name.toLowerCase() === stmt.name!.toLowerCase()) : tables;
-    for (const table of targets) {
-      const rowCount = [...table.scan()].length;
-      const indexes = [...env.state.indexes.values()].filter(
-        (i) => i.tableName.toLowerCase() === table.name.toLowerCase(),
-      );
-      if (indexes.length === 0) {
-        stat.insert(
-          new Map<string, import("../types/value.ts").SqlValue>([
-            ["tbl", table.name],
-            ["idx", null],
-            ["stat", String(rowCount)],
-          ]),
-        );
-      } else {
-        for (const index of indexes) {
-          stat.insert(
-            new Map<string, import("../types/value.ts").SqlValue>([
-              ["tbl", table.name],
-              ["idx", index.name],
-              ["stat", `${rowCount} ${Math.max(1, Math.floor(rowCount / 2))}`],
-            ]),
-          );
-        }
-      }
+  }
+  for (const table of state.tables.values()) {
+    if (
+      table.name.startsWith("sqlite_") ||
+      (name && table.name.toLowerCase() !== (selectedIndex?.tableName.toLowerCase() ?? name))
+    )
+      continue;
+    const indexes = [...state.indexes.values()].filter(
+      (index) =>
+        index.tableName.toLowerCase() === table.name.toLowerCase() && (!selectedIndex || index === selectedIndex),
+    );
+    const rows = [...table.scan()];
+    if (!indexes.length && rows.length) stat.insert({ tbl: table.name, idx: null, stat: String(rows.length) });
+    for (const index of indexes) {
+      const keys = rows.flatMap((row) => {
+        const ctx = env.createEvalContext({
+          rowid: row.rowid,
+          sourceTable: table.name,
+          cells: heapRowCells(table, row, env),
+        });
+        if (index.where && isTruthySql(evalExpr(index.where, ctx)) !== true) return [];
+        return [indexKeyValues(index.columns, row, ctx, table)];
+      });
+      if (!keys.length) continue;
+      const averages = index.columns.map((_, offset) => {
+        const distinct = new Set(keys.map((key) => serializeIndexEntry(key.slice(0, offset + 1)))).size;
+        return Math.ceil(keys.length / distinct);
+      });
+      stat.insert({ tbl: table.name, idx: index.name, stat: [keys.length, ...averages].join(" ") });
     }
   }
-  env.state.recordChange(0);
   return emptyResult(0, env.state.lastInsertRowid);
 }

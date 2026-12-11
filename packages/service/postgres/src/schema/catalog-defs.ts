@@ -67,6 +67,12 @@ export function constraintDefinition(ctx: EngineCtx, entry: ConstraintEntry, pre
       return `UNIQUE ${c.nullsNotDistinct ? "NULLS NOT DISTINCT " : ""}(${columnList(c.columns)})`;
     case "check":
       return `CHECK (${checkClause(ctx, entry.table, c.expr, pretty)})`;
+    case "exclude": {
+      let out = `EXCLUDE USING ${quoteIdentifier(c.method)} (${c.elements.map((e) => `${checkClause(ctx, entry.table, e.expr, pretty)} WITH ${e.operator}`).join(", ")})`;
+      if (c.where) out += ` WHERE (${checkClause(ctx, entry.table, c.where, pretty)})`;
+      if (c.deferrable) out += c.initiallyDeferred ? " DEFERRABLE INITIALLY DEFERRED" : " DEFERRABLE";
+      return out;
+    }
     case "foreign_key":
       return foreignKeyDefinition(ctx.state, c);
   }

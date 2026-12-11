@@ -11,12 +11,10 @@
  * Every command except `logs` prints exactly one JSON object on stdout.
  * `logs` prints a plain-text excerpt. Human/child noise never reaches stdout.
  *
- * The required status checks are the only merge requirement: Commitlint and Check from
- * .github/workflows/pr.yml (rename either and REQUIRED_CHECKS must follow), each pinned to the
- * app that reports it. Check is Biome's format and lint; pr.yml runs nothing else, so it gates the merge
- * without being required itself. Any other check that runs on a PR must be required. Release
- * (.github/workflows/ci.yml) is not a PR check: its release checks (build, tests, smoke, …) run on
- * main after the merge and hold the publish, not the merge.
+ * Required merge checks are Commitlint and Check (Biome) from pr.yml, plus SQL verification
+ * from sql-verification.yml. Each is pinned to GitHub Actions in REQUIRED_CHECKS; keep the
+ * workflow job names and that list aligned. Other release checks (build, tests, smoke, …)
+ * run on main after merge and hold publishing.
  */
 import { unlink } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -35,6 +33,7 @@ const ACTIONS_INTEGRATION_ID = 15368
 const REQUIRED_CHECKS: RequiredStatusCheck[] = [
   { context: "Commitlint", integration_id: ACTIONS_INTEGRATION_ID },
   { context: "Check", integration_id: ACTIONS_INTEGRATION_ID },
+  { context: "SQL verification", integration_id: ACTIONS_INTEGRATION_ID },
 ]
 const REQUIRED_CHECK_CONTEXTS = REQUIRED_CHECKS.map((check) => check.context)
 /** pr.yml's workflow name: its jobs gate through the required Check job, which needs them all. */

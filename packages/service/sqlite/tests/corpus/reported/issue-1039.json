@@ -1,0 +1,22 @@
+{
+  "issue": 1039,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "CREATE TABLE t(v TEXT COLLATE NOCASE)",
+      "ok": true
+    },
+    {
+      "sql": "INSERT INTO t VALUES ('a'),('A'),('b')",
+      "ok": true
+    },
+    {
+      "sql": "SELECT DISTINCT v FROM t ORDER BY v",
+      "ok": true
+    },
+    {
+      "sql": "SELECT count(*) AS n FROM t WHERE v IN ('A')",
+      "ok": true
+    }
+  ]
+}

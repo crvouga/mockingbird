@@ -1,0 +1,10 @@
+{
+  "issue": 1071,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "SELECT x,lead(x,1,99) OVER (ORDER BY id) AS l,lag(x,1,99) OVER (ORDER BY id) AS p FROM (SELECT 1 AS id,2 AS x UNION ALL SELECT 2,NULL UNION ALL SELECT 3,4)",
+      "ok": true
+    }
+  ]
+}

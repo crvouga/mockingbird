@@ -1,0 +1,18 @@
+{
+  "issue": 1044,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "CREATE TABLE t(id INTEGER PRIMARY KEY,v TEXT UNIQUE) STRICT",
+      "ok": true
+    },
+    {
+      "sql": "PRAGMA table_info(t)",
+      "ok": true
+    },
+    {
+      "sql": "PRAGMA index_list(t)",
+      "ok": true
+    }
+  ]
+}

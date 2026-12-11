@@ -5,10 +5,16 @@ import type { Params } from "./params.js"
 const DEFAULT_LIMIT = 10
 const MAX_LIMIT = 100
 
-/** Stripe clamps `limit` into 1..100 instead of rejecting it. */
-export const clampLimit = (limit: unknown) => {
+/** Shared pagination guard for list and search surfaces. */
+export const listLimit = (limit: unknown) => {
   if (typeof limit !== "number") return DEFAULT_LIMIT
-  return Math.min(MAX_LIMIT, Math.max(1, limit))
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT)
+    throw invalidRequest(
+      "Limit must be an integer between 1 and 100.",
+      "limit",
+      "parameter_invalid_integer",
+    )
+  return limit
 }
 
 type CreatedFilter = number | { gt?: number; gte?: number; lt?: number; lte?: number }
@@ -79,7 +85,7 @@ export const paginate = async <T>(
   if (typeof endingBefore === "string" && endingBefore !== "")
     cursorIndex(endingBefore, "ending_before")
   options.check?.()
-  const limit = clampLimit(params.limit)
+  const limit = listLimit(params.limit)
   const matching = (entries: Array<Stored<T> & { id: string }>) =>
     entries.filter((entry) => options.where(entry.value))
 

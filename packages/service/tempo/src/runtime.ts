@@ -85,7 +85,7 @@ export const TEMPO_PRESETS: Record<string, FaultPreset> = {
 
 export type TempoRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

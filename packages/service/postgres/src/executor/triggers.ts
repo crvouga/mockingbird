@@ -179,7 +179,9 @@ export function setConstraints(state: DatabaseState, stmt: SetConstraintsStmt): 
         .filter((t) => t.constraint)
         .map((t) => ({ schema: schema.name, name: t.name, deferrable: t.deferrable === true })),
       ...table.constraints
-        .filter((c) => c.kind === "foreign_key")
+        .filter(
+          (c) => c.kind === "foreign_key" || c.kind === "primary_key" || c.kind === "unique" || c.kind === "exclude",
+        )
         .map((c) => ({ schema: schema.name, name: c.name, deferrable: c.deferrable === true })),
     ]);
   if (stmt.names) {

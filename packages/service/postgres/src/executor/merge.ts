@@ -39,9 +39,9 @@ type Planned =
   | { kind: "delete"; index: number; old: Datum[]; source: Datum[] }
   | { kind: "insert"; clause: InsertClause; scope: RowScope; source: Datum[] };
 
-export function executeMerge(env0: ExecEnv, stmt: MergeStmt): ExecResult {
+export function executeMerge(env0: ExecEnv, stmt: MergeStmt, statementProtected = false): ExecResult {
   // a failing action undoes the ones applied before it (the target table is copied on first write)
-  return withStatementRollback(env0, () => mergeRows(env0, stmt));
+  return statementProtected ? mergeRows(env0, stmt) : withStatementRollback(env0, () => mergeRows(env0, stmt));
 }
 
 function mergeRows(env0: ExecEnv, stmt: MergeStmt): ExecResult {

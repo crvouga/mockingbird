@@ -1,23 +1,32 @@
-import { clockMicros } from "../runtime/clock.ts";
-import { withoutStatementTimeout } from "../runtime/statement-timeout.ts";
-import { UNIX_EPOCH_MICROS_FROM_PG } from "../types/datetime.ts";
-import { type CursorData, copyCursors } from "../executor/cursors.ts";
 import { type BindValue, bindValueToTyped } from "../api/bind.ts";
-import type { Database } from "../api/database.ts";
+import { Database } from "../api/database.ts";
 import type { TextResultSet } from "../api/statement.ts";
 import type { CopyStmt, Expr } from "../ast/nodes.ts";
+import { uniqueKeyOf, uniqueSpecsFor } from "../constraints/enforce.ts";
 import { isPostgresError, PostgresError } from "../errors/error.ts";
+import { runInImplicitTransaction } from "../executor/call.ts";
+import { type CursorData, copyCursors } from "../executor/cursors.ts";
+import { finishCreateIndex, prepareCreateIndex } from "../executor/ddl.ts";
 import { leavesInvalidIndexOnFailure, refusedInTransactionBlock } from "../executor/maintenance.ts";
 import { inferColumnName } from "../executor/relation.ts";
 import { executeCopyFromData } from "../executor/session.ts";
 import { EngineCtx } from "../expressions/context.ts";
 import { parse as parseSql } from "../parser/index.ts";
+import { clockMicros } from "../runtime/clock.ts";
 import { setDatabaseCatalogContext } from "../runtime/database-context.ts";
+import { notifyStatement, type StatementObservation } from "../runtime/statement-observer.ts";
+import { statementTimeoutError, timeoutSettingMs } from "../runtime/statement-timeout.ts";
+import { type IndexBuildProgress, recordTransaction, withoutUsageTracking } from "../schema/statistics.ts";
+import { splitStatements } from "../sql/split.ts";
+import type { DatabaseState, IndexMeta, PreparedStatement, TableData } from "../storage/database-state.ts";
+import { resolveCollation } from "../types/collation.ts";
+import { UNIX_EPOCH_MICROS_FROM_PG } from "../types/datetime.ts";
 import { datumText, typeOid, UTC_OUTPUT } from "../types/value.ts";
-import { type Cluster, LockWait, type Session, type SocketAddresses } from "./cluster.ts";
-import { lockedMutationQuery } from "./lock-probe.ts";
 import { binaryEncodable, binaryResult, decodeBinaryParam } from "./binary.ts";
+import { type Cluster, LockWait, type Session, type SocketAddresses } from "./cluster.ts";
 import { type DurableCommit, storageFailure } from "./durable.ts";
+import type { LockMode, RelationLockMode, RowLockMode } from "./lock-modes.ts";
+import { lockedMutationQuery } from "./lock-probe.ts";
 import { inferParamOids } from "./param-types.ts";
 import {
   type ByteReader,
@@ -31,12 +40,17 @@ import {
   utf8,
 } from "./protocol.ts";
 import { type ScramCredentialStore, ScramServer } from "./scram.ts";
-import { runInImplicitTransaction } from "../executor/call.ts";
-import { splitStatements } from "../sql/split.ts";
-import { notifyStatement, type StatementObservation } from "../runtime/statement-observer.ts";
 import { applyStartupSettings, StartupError, startupSettings } from "./startup.ts";
 import type { StreamSocket } from "./stream.ts";
 import { wireTypeModifier } from "./type-modifier.ts";
+import {
+  capture,
+  mergeWorkspace,
+  refreshWorkspace,
+  serializationFailure,
+  syncSequences,
+  tableChanges,
+} from "./workspace.ts";
 
 /** One statement's outcome, before it is written to the wire. */
 type Outcome = { empty: true } | { empty: false; result: TextResultSet; tag: string };
@@ -49,15 +63,22 @@ type Prepared = {
   /** `paramOids` with the zeros replaced by the types inferred from the SQL. */
   resolvedOids?: number[];
 };
-type LoggedStatement =
-  | { kind: "sql"; sql: string; params: BindValue[] }
-  | { kind: "copy"; stmt: CopyStmt; data: string };
 type TransactionWorkspace = {
   xid: number;
-  /** When BEGIN ran: now() for every statement of the block, and for its replays (PG-epoch UTC micros). */
   start: bigint;
-  statements: LoggedStatement[];
-  savepoints: Array<{ name: string; statementCount: number }>;
+  db: Database;
+  base: DatabaseState;
+  firstSnapshot: boolean;
+  revision: number;
+  writes: boolean;
+  savepoints: Array<{
+    name: string;
+    base: DatabaseState;
+    writes: boolean;
+    notifyCount: number;
+    listens: Map<string, boolean>;
+    locks: Map<string, Map<LockMode, number>>;
+  }>;
 };
 type Portal = {
   name: string;
@@ -154,10 +175,6 @@ const CLUSTER_DDL = /^(create|drop|alter)\s+database\b/i;
 const ALTER_DATABASE_SETTING = /^alter\s+database\s+(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)\s+(?:set|reset)\b/i;
 const isClusterDdl = (text: string): boolean => CLUSTER_DDL.test(text) && !ALTER_DATABASE_SETTING.test(text);
 const IDENT = '(?:"((?:[^"]|"")+)"|([A-Za-z_][A-Za-z0-9_$]*))';
-const CREATE_DATABASE = new RegExp(
-  `^create\\s+database\\s+${IDENT}(?:\\s+with)?(?:\\s+template\\s*(?:=\\s*)?${IDENT})?\\s*$`,
-  "i",
-);
 const DROP_DATABASE = new RegExp(
   `^drop\\s+database\\s+(if\\s+exists\\s+)?${IDENT}(?:\\s+with\\s*\\(\\s*force\\s*\\))?\\s*$`,
   "i",
@@ -240,7 +257,7 @@ const commandTag = (result: TextResultSet): string => {
   return command;
 };
 
-/** set_config is a SELECT with session side effects that must survive workspace replay. */
+/** set_config is a SELECT with session side effects. */
 const setsSessionConfig = (node: unknown): boolean => {
   if (Array.isArray(node)) return node.some(setsSessionConfig);
   if (typeof node !== "object" || node === null) return false;
@@ -373,9 +390,27 @@ export class Connection implements Session {
   private readonly notifications: Uint8Array[] = [];
   private copyIn: CopyIn | null = null;
   private copyDrain = false;
-  /** Successful writes in this session's READ COMMITTED transaction workspace. */
+  /** This session's retained transaction snapshot and concrete writes. */
   private transaction: TransactionWorkspace | null = null;
   private closed = false;
+  private statementSequences: Array<{ oid: number; value: bigint }> = [];
+  private sequenceCursor = 0;
+  nextSequenceValue(sequence: import("../storage/database-state.ts").SequenceData, allocate: () => bigint): bigint {
+    const at = this.sequenceCursor++;
+    const cached = this.statementSequences[at];
+    if (cached?.oid === sequence.oid) return cached.value;
+    const value = allocate();
+    this.statementSequences[at] = { oid: sequence.oid, value };
+    return value;
+  }
+  private pendingIndex: { schema: string; name: string } | null = null;
+  indexBuild?: IndexBuildProgress;
+  private statementDeadline: number | null = null;
+  private sequenceCurrval = new Map<string, bigint>();
+  private lastSequence: DatabaseState["lastSequence"] = null;
+  private sqlPrepared = new Map<string, PreparedStatement>();
+  private hypotheticalIndexes = new Map<number, IndexMeta>();
+  private pendingListens = new Map<string, boolean>();
   /** This session's settings. They stand in for the database's own around each of its engine calls. */
   private settings = new Map<string, string>();
   /** This session's open SQL cursors (DECLARE ... WITH HOLD outlives its transaction). */
@@ -434,6 +469,7 @@ export class Connection implements Session {
   private dispose(): void {
     if (this.closed) return;
     this.closed = true;
+    if (this.transaction) this.endTransaction(false);
     // An interrupted COPY began its engine transaction with this session's settings in place.
     const copy = this.copyIn;
     if (copy && !copy.workspace && copy.database.transactions.inTransaction) {
@@ -450,18 +486,38 @@ export class Connection implements Session {
    */
   private inSession<T>(db: Database, fn: () => T): T {
     const state = db.state;
-    const shared = { settings: state.settings, defaults: state.settingDefaults, cursors: state.cursors };
+    const shared = {
+      settings: state.settings,
+      defaults: state.settingDefaults,
+      cursors: state.cursors,
+      currval: state.sequenceCurrval,
+      last: state.lastSequence,
+      prepared: state.prepared,
+      hypothetical: state.hypotheticalIndexes,
+    };
     state.settings = this.settings;
     state.settingDefaults = this.settingDefaults;
     state.cursors = this.cursors;
+    state.sequenceCurrval = this.sequenceCurrval;
+    state.lastSequence = this.lastSequence;
+    state.prepared = this.sqlPrepared;
+    state.hypotheticalIndexes = this.hypotheticalIndexes;
     try {
       return fn();
     } finally {
       this.settings = state.settings;
       this.cursors = state.cursors;
+      this.sequenceCurrval = state.sequenceCurrval;
+      this.lastSequence = state.lastSequence;
+      this.sqlPrepared = state.prepared;
+      this.hypotheticalIndexes = state.hypotheticalIndexes;
       state.settings = shared.settings;
       state.settingDefaults = shared.defaults;
       state.cursors = shared.cursors;
+      state.sequenceCurrval = shared.currval;
+      state.lastSequence = shared.last;
+      state.prepared = shared.prepared;
+      state.hypotheticalIndexes = shared.hypothetical;
     }
   }
 
@@ -473,10 +529,11 @@ export class Connection implements Session {
 
   queueNotification(pid: number, channel: string, payload: string): void {
     this.notifications.push(backend.notificationResponse(pid, channel, payload));
-    if (!this.busy) this.flushNotifications();
+    if (!this.busy && !this.inTransaction) this.flushNotifications();
   }
 
   private flushNotifications(): void {
+    if (this.inTransaction) return;
     for (const bytes of this.notifications.splice(0)) this.write(bytes);
   }
 
@@ -485,16 +542,12 @@ export class Connection implements Session {
     if (!this.busy) return;
     this.cancelled = true;
     const error = pgError("internal", "canceling statement due to user request", "57014");
-    if (this.waitingForTurn) this.waitingForTurn.reject(error);
-    if (this.lockWaiter) this.lockWaiter(error);
+    this.cluster.cancelWait(this, error);
   }
-
-  private lockWaiter: ((error: Error) => void) | null = null;
 
   /** pg_terminate_backend from another session (or this one): FATAL 57P01, and the connection ends. */
   terminate(): void {
-    if (this.lockWaiter)
-      this.lockWaiter(pgError("internal", "terminating connection due to administrator command", "57P01"));
+    this.cluster.cancelWait(this, pgError("internal", "terminating connection due to administrator command", "57P01"));
     this.fatal("57P01", "terminating connection due to administrator command");
   }
 
@@ -713,15 +766,29 @@ export class Connection implements Session {
     const text = sql.trim();
     if (text === "") return { empty: true };
     const started = performance.now();
+    this.statementSequences = [];
+    this.sequenceCursor = 0;
+    const timeout = timeoutSettingMs(
+      this.transaction?.db.state.getSetting("statement_timeout") ?? this.settings.get("statement_timeout"),
+    );
+    this.statementDeadline = timeout ? started + timeout : null;
+    const notifyCount = this.pendingNotifies.length;
     try {
       const outcome = await this.executeInner(text, params);
       this.log(phase, text, params, started, null, outcome.empty ? undefined : outcome.result.rowCount);
       return outcome;
     } catch (error) {
+      this.pendingNotifies.splice(notifyCount);
+      this.cluster.releaseTurn(this);
+      if (!this.inTransaction) this.cluster.unlockAll(this, true);
       if (this.inTransaction) this.aborted = true;
       if (isPostgresError(error) && error.sqlState === "40P01") this.cluster.unlockAll(this, true);
       this.log(phase, text, params, started, error);
       throw error;
+    } finally {
+      this.statementDeadline = null;
+      this.indexBuild = undefined;
+      this.pendingIndex = null;
     }
   }
 
@@ -791,6 +858,7 @@ export class Connection implements Session {
     }
     for (;;) {
       if (this.cancelled) throw pgError("internal", "canceling statement due to user request", "57014");
+      if (this.statementDeadline !== null && performance.now() >= this.statementDeadline) throw statementTimeoutError();
       await this.cluster.acquireTurn(this);
       const faults = this.options.faults;
       if (faults.delayStatementMs !== undefined) {
@@ -803,20 +871,25 @@ export class Connection implements Session {
         this.destroy();
         throw new ConnectionDropped();
       }
+      const notifyCount = this.pendingNotifies.length;
+      this.sequenceCursor = 0;
       try {
         const undo = this.durableUndo(text, control);
         const outcome = this.runStatement(text, params, control);
         const commit = undo ? await this.persist(text, [this.database], undo) : null;
+        if (!control && !this.inTransaction) recordTransaction(this.database.state, true);
         this.afterStatement();
         if (commit) await this.cluster.durability?.beforeAcknowledge(commit);
         return outcome;
       } catch (error) {
+        this.pendingNotifies.splice(notifyCount);
         if (error instanceof LockWait) {
           const key = error.key;
           this.cluster.releaseTurn(this);
           await this.waitForLock(key);
           continue;
         }
+        if (!control && !this.inTransaction) recordTransaction(this.database.state, false);
         this.afterStatement();
         throw error;
       }
@@ -830,7 +903,7 @@ export class Connection implements Session {
   private durableUndo(text: string, control: boolean): (() => void) | null {
     if (!this.cluster.durability) return null;
     if (control) {
-      if (!COMMIT.test(text) || this.aborted || !this.transaction?.statements.length) return null;
+      if (!COMMIT.test(text) || this.aborted || !this.transaction?.writes) return null;
     } else if (this.transaction !== null || !mayCommitWrite(this.database, text)) return null;
     return this.checkpoint(this.database);
   }
@@ -894,54 +967,66 @@ export class Connection implements Session {
     }
   }
 
-  private waitForLock(key: string): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
-      this.lockWaiter = (error) => {
-        this.lockWaiter = null;
-        this.waitingForLock = null;
-        reject(error);
-      };
-      this.cluster.waitLock(this, key).then(
-        () => {
-          this.lockWaiter = null;
-          resolve();
-        },
-        (error: Error) => {
-          this.lockWaiter = null;
-          reject(error);
-        },
-      );
-    });
+  private async waitForLock(key: string): Promise<void> {
+    const lockMs = timeoutSettingMs(
+      this.transaction?.db.state.getSetting("lock_timeout") ?? this.settings.get("lock_timeout"),
+    );
+    const statementLeft =
+      this.statementDeadline === null ? Infinity : Math.max(0, this.statementDeadline - performance.now());
+    const delay = Math.min(lockMs || Infinity, statementLeft);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const waiting = this.cluster.waitLock(this, key);
+      if (Number.isFinite(delay))
+        timer = setTimeout(
+          () =>
+            this.cluster.cancelWait(
+              this,
+              statementLeft <= (lockMs || Infinity)
+                ? statementTimeoutError()
+                : pgError("internal", "canceling statement due to lock timeout", "55P03"),
+            ),
+          delay,
+        );
+      await waiting;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
   }
 
   /** The engine call itself: statement-atomic, and transaction control handled as the server sees it. */
   private runStatement(text: string, params: BindValue[], control: boolean): Outcome {
+    this.takeLock(`transaction:${this.databaseName}:${this.pid}`, "exclusive");
     const faults = this.options.faults;
     if (control && COMMIT.test(text)) {
       if (this.aborted) {
-        this.transaction = null;
+        this.endTransaction(false);
         this.aborted = false;
         return command("ROLLBACK");
       }
       if (faults.failCommit !== undefined) {
         const code = faults.failCommit;
         faults.failCommit = undefined;
-        this.transaction = null;
+        this.endTransaction(false);
         throw pgError("internal", "could not serialize access due to concurrent update", code);
       }
     }
     if (control && this.aborted && /^(rollback|abort)\b/i.test(text) && !/\bto\b/i.test(text)) {
-      this.transaction = null;
+      this.endTransaction(false);
       this.aborted = false;
       return command("ROLLBACK");
     }
     if (control) return this.transactionControl(text);
 
-    const workspace = this.transaction === null ? null : this.openWorkspace();
+    const workspace = this.transaction === null ? null : this.openWorkspace(text);
     const db = workspace ?? this.database;
+    if (workspace) workspace.prng.setState(this.database.prng.getState());
     try {
       const run = () => {
+        this.lockRelations(db, text);
+        const before = capture(db.state);
         const result = this.cluster.as(this, () => this.runQuery(db, text, params));
+        this.lockChanges(db, before, text);
         return { empty: false as const, result, tag: commandTag(result) };
       };
       // Index commands PostgreSQL refuses in a transaction block (CREATE / DROP INDEX CONCURRENTLY,
@@ -975,14 +1060,24 @@ export class Connection implements Session {
           : workspace
             ? db.statementTransaction(run)
             : runInImplicitTransaction(db.state, () => db.statementTransaction(run));
-      const outcome = workspace ? statement() : this.inSession(db, statement);
-      if (this.transaction && mutatesDatabase(text)) {
-        this.transaction.statements.push({ kind: "sql", sql: text, params: params.slice() });
+      const previousDeadline = db.state.statementDeadline;
+      db.state.statementDeadline = this.statementDeadline;
+      let outcome: Outcome;
+      try {
+        outcome = workspace ? statement() : this.inSession(db, statement);
+      } finally {
+        db.state.statementDeadline = previousDeadline;
       }
+      if (workspace) this.database.prng.setState(workspace.prng.getState());
+      if (this.transaction && (mutatesDatabase(text) || containsWrite(db, parseSql(text))))
+        this.transaction.writes = true;
+      else if (!this.transaction && mayCommitWrite(db, text)) this.cluster.changed(this.databaseName);
       return outcome;
     } finally {
-      workspace?.transactions.rollback();
-      workspace?.close();
+      if (workspace) {
+        syncSequences(workspace.state, this.database.state);
+        this.copyWorkspaceSession(workspace);
+      }
     }
   }
 
@@ -1001,155 +1096,445 @@ export class Connection implements Session {
     switch (stmt.action) {
       case "begin":
         if (!this.transaction) {
+          const db = this.database.branch();
+          setDatabaseCatalogContext(db.state, {
+            ...this.cluster.catalogContext(this.databaseName),
+            allocateOid: () => this.database.state.nextOid(),
+            allocateXid: () => this.database.state.allocateXid(),
+          });
+          db.state.settings = new Map(this.settings);
+          db.state.settingDefaults = this.settingDefaults;
+          db.state.cursors = copyCursors(this.cursors);
+          db.state.prepared = this.sqlPrepared;
+          db.state.hypotheticalIndexes = this.hypotheticalIndexes;
+          db.state.sequenceCurrval = this.sequenceCurrval;
+          db.state.lastSequence = this.lastSequence;
+          db.transactions.begin();
+          const xid = this.database.state.allocateXid();
+          const start = clockMicros(this.database.state.clock) + UNIX_EPOCH_MICROS_FROM_PG;
+          db.state.transactionXid = xid;
+          db.state.transactionStart = start;
           this.transaction = {
-            statements: [],
+            db,
+            base: capture(this.database.state),
+            xid,
+            start,
             savepoints: [],
-            xid: this.database.state.allocateXid(),
-            start: clockMicros(this.database.state.clock) + UNIX_EPOCH_MICROS_FROM_PG,
+            writes: false,
+            firstSnapshot: false,
+            revision: this.cluster.revision(this.databaseName),
           };
-          // BEGIN READ ONLY / ISOLATION LEVEL ...: the workspace replays them as SET TRANSACTION
-          if (stmt.modes?.length) {
-            this.transaction.statements.push({
-              kind: "sql",
-              sql: `SET TRANSACTION ${stmt.modes.join(", ")}`,
-              params: [],
-            });
-          }
+          if (stmt.modes?.length) db.prepare(`SET TRANSACTION ${stmt.modes.join(", ")}`).run();
         }
         return command("BEGIN");
-      case "commit": {
-        const transaction = this.transaction;
-        this.transaction = null;
-        if (transaction) {
-          this.inSession(this.database, () =>
-            this.database.transaction(() => {
-              this.database.state.transactionXid = transaction.xid;
-              this.database.state.transactionStart = transaction.start;
-              for (const logged of transaction.statements) this.replay(this.database, logged);
-            }),
-          );
-        }
+      case "commit":
+        this.endTransaction(true);
         return command("COMMIT");
-      }
       case "rollback":
-        this.transaction = null;
+        this.endTransaction(false);
         return command("ROLLBACK");
       case "savepoint": {
-        if (!this.transaction) throw pgError("internal", "SAVEPOINT can only be used in transaction blocks", "25P01");
-        this.transaction.savepoints.push({
-          name: stmt.savepointName as string,
-          statementCount: this.transaction.statements.length,
+        const tx = this.transaction;
+        if (!tx) throw pgError("internal", "SAVEPOINT can only be used in transaction blocks", "25P01");
+        tx.db.transactions.savepoint(stmt.savepointName!);
+        tx.savepoints.push({
+          name: stmt.savepointName!,
+          base: tx.base,
+          writes: tx.writes,
+          notifyCount: this.pendingNotifies.length,
+          listens: new Map(this.pendingListens),
+          locks: this.cluster.lockSnapshot(this),
         });
         return command("SAVEPOINT");
       }
       case "release": {
-        const index = this.findSavepoint(stmt.savepointName as string);
-        this.transaction?.savepoints.splice(index);
+        const index = this.findSavepoint(stmt.savepointName!);
+        this.transaction!.db.transactions.releaseSavepoint(stmt.savepointName!);
+        this.transaction!.savepoints.splice(index);
         return command("RELEASE");
       }
       case "rollback_to": {
-        const index = this.findSavepoint(stmt.savepointName as string);
-        const savepoint = this.transaction?.savepoints[index];
-        if (!this.transaction || !savepoint) throw pgError("internal", "savepoint does not exist", "3B001");
-        this.transaction.statements.splice(savepoint.statementCount);
-        this.transaction.savepoints.splice(index + 1);
+        const index = this.findSavepoint(stmt.savepointName!);
+        const tx = this.transaction!,
+          savepoint = tx.savepoints[index]!;
+        tx.db.transactions.rollbackToSavepoint(stmt.savepointName!);
+        tx.base = savepoint.base;
+        tx.writes = savepoint.writes;
+        this.pendingNotifies.splice(savepoint.notifyCount);
+        this.pendingListens = new Map(savepoint.listens);
+        this.cluster.restoreLocks(this, savepoint.locks);
+        tx.savepoints.splice(index + 1);
         this.aborted = false;
         return command("ROLLBACK");
       }
     }
   }
 
+  private copyWorkspaceSession(db: Database): void {
+    this.sequenceCurrval = db.state.sequenceCurrval;
+    this.lastSequence = db.state.lastSequence;
+    this.sqlPrepared = db.state.prepared;
+    this.hypotheticalIndexes = db.state.hypotheticalIndexes;
+  }
+
+  private endTransaction(commit: boolean): void {
+    const tx = this.transaction;
+    if (!tx) return;
+    try {
+      if (commit) {
+        if (
+          tx.writes &&
+          tx.db.state.getSetting("transaction_isolation") === "serializable" &&
+          tx.revision !== this.cluster.revision(this.databaseName)
+        )
+          throw serializationFailure(true);
+        // Refresh before deferred checks, then commit the actual tuples which RETURNING already described.
+        tx.base = refreshWorkspace(tx.base, tx.db.state, this.database.state);
+        this.cluster.as(this, () => tx.db.transactions.commit());
+        const merged = mergeWorkspace(tx.base, tx.db.state, this.database.state);
+        this.database.state.restoreFrom(merged);
+        this.settings = tx.db.state.settings;
+        this.cursors = tx.db.state.cursors;
+        if (tx.writes) this.cluster.changed(this.databaseName);
+        this.applyListens();
+      } else tx.db.transactions.rollback();
+    } catch (error) {
+      commit = false;
+      if (tx.db.transactions.inTransaction) tx.db.transactions.rollback();
+      throw error;
+    } finally {
+      recordTransaction(this.database.state, commit);
+      this.copyWorkspaceSession(tx.db);
+      tx.db.close();
+      this.transaction = null;
+      if (!commit) this.pendingNotifies.length = 0;
+      this.pendingListens.clear();
+    }
+  }
+
   private findSavepoint(name: string): number {
     if (!this.transaction) throw pgError("internal", "SAVEPOINT can only be used in transaction blocks", "25P01");
-    for (let i = this.transaction.savepoints.length - 1; i >= 0; i--) {
+    for (let i = this.transaction.savepoints.length - 1; i >= 0; i--)
       if (this.transaction.savepoints[i]?.name === name) return i;
-    }
     throw pgError("internal", `savepoint "${name}" does not exist`, "3B001");
   }
 
-  /** Rebase this transaction's successful writes onto the latest committed state. */
-  private openWorkspace(): Database {
-    const workspace = this.database.branch();
-    setDatabaseCatalogContext(workspace.state, this.cluster.catalogContext(this.databaseName));
-    // The workspace is this session's alone: a SET inside the block reaches the session at commit.
-    workspace.state.settings = new Map(this.settings);
-    // the session's held cursors, copied: replaying this block's FETCHes must not move the session's own
-    workspace.state.cursors = copyCursors(this.cursors);
-    workspace.state.settingDefaults = this.settingDefaults;
-    workspace.transactions.begin();
-    workspace.state.transactionXid = this.transaction?.xid ?? null;
-    workspace.state.transactionStart = this.transaction?.start ?? null;
-    // the session's open SAVEPOINTs are real subtransactions in the workspace, each at its place in the
-    // block: SET TRANSACTION's checks see them (#861), and not the workspace's own statement wrappers
-    const statements = this.transaction?.statements ?? [];
-    const savepoints = [...(this.transaction?.savepoints ?? [])];
-    for (let index = 0; index <= statements.length; index++) {
-      while (savepoints[0] && savepoints[0].statementCount <= index) {
-        workspace.transactions.savepoint(savepoints.shift()!.name);
-      }
-      const logged = statements[index];
-      if (logged) this.replay(workspace, logged);
+  private openWorkspace(text?: string): Database {
+    const tx = this.transaction!;
+    const isolation = tx.db.state.getSetting("transaction_isolation");
+    const takesSnapshot = text !== undefined && !/^(?:set|reset|show|prepare|deallocate)\b/i.test(text);
+    if (!tx.firstSnapshot || isolation === "read committed" || isolation === "read uncommitted") {
+      tx.base = refreshWorkspace(tx.base, tx.db.state, this.database.state);
+      if (!tx.firstSnapshot) tx.revision = this.cluster.revision(this.databaseName);
     }
-    return workspace;
+    if (takesSnapshot) tx.firstSnapshot = true;
+    syncSequences(this.database.state, tx.db.state);
+    return tx.db;
   }
 
-  private replay(db: Database, logged: LoggedStatement): void {
-    // a replay re-runs work already done (and timed) once: statement_timeout is for the new statement
-    withoutStatementTimeout(db.state, () => this.replayStatement(db, logged));
+  private takeLock(key: string, mode: LockMode, nowait = false): void {
+    if (this.cluster.tryLock(this, key, true, mode)) return;
+    if (nowait) throw pgError("internal", "could not obtain lock on relation", "55P03");
+    throw new LockWait(key);
   }
 
-  private replayStatement(db: Database, logged: LoggedStatement): void {
-    this.cluster.as(this, () => {
-      if (logged.kind === "sql") db.prepare(logged.sql).textResult(...logged.params);
-      else {
-        const env = { ctx: new EngineCtx(db.state), params: null, ctes: new Map(), outer: null };
-        executeCopyFromData(env, logged.stmt, logged.data);
+  private relationKey(table: TableData): string {
+    return `relation:${JSON.stringify([this.databaseName, table.oid])}`;
+  }
+
+  private lockRelations(db: Database, text: string): void {
+    const explicit = /^lock\s+(?:table\s+)?(.+?)(?:\s+in\s+(.+?)\s+mode)?(?:\s+(nowait))?$/i.exec(text);
+    if (explicit) {
+      if (!this.inTransaction) throw pgError("internal", "LOCK TABLE can only be used in transaction blocks", "25P01");
+      const modes: Record<string, RelationLockMode> = {
+        "access share": "AccessShareLock",
+        "row share": "RowShareLock",
+        "row exclusive": "RowExclusiveLock",
+        "share update exclusive": "ShareUpdateExclusiveLock",
+        share: "ShareLock",
+        "share row exclusive": "ShareRowExclusiveLock",
+        exclusive: "ExclusiveLock",
+        "access exclusive": "AccessExclusiveLock",
+      };
+      const mode = modes[(explicit[2] ?? "access exclusive").toLowerCase().replace(/\s+/g, " ")];
+      if (!mode) throw pgError("syntax", "invalid lock mode", "42601");
+      for (const name of explicit[1]!.split(",")) {
+        const parts = name
+          .trim()
+          .replace(/^only\s+/i, "")
+          .split(".")
+          .map((part) => part.replace(/^"|"$/g, ""));
+        const table = db.state.findTable(parts);
+        if (!table) throw pgError("internal", `relation "${name.trim()}" does not exist`, "42P01");
+        this.takeLock(this.relationKey(table), mode, !!explicit[3]);
       }
-    });
-  }
-
-  /**
-   * Hold the primary key until the transaction ends. PostgreSQL's unique index makes a
-   * second `INSERT` of the same key wait; `ON CONFLICT DO UPDATE` then sees the committed row.
-   * Without this, each session's workspace inserts the key and commit replay raises 23505.
-   */
-  private lockInsertedPrimaryKey(db: Database, text: string, params: readonly BindValue[]): void {
-    let statements: ReturnType<typeof parseSql>;
-    try {
-      statements = parseSql(text);
-    } catch {
       return;
     }
-    const stmt = statements.length === 1 ? statements[0] : undefined;
-    if (stmt?.type !== "insert" || stmt.source === "default_values" || stmt.source.body.type !== "values") return;
-    if (!stmt.columns) return;
-    const table = db.state.findTable(stmt.table);
-    const primary = table?.constraints.find((constraint) => constraint.kind === "primary_key");
-    if (!primary || primary.columns.length === 0) return;
-    const indexes = primary.columns.map((column) => stmt.columns?.indexOf(column) ?? -1);
-    if (indexes.some((index) => index < 0)) return;
-    const identities: (string | null)[][] = [];
-    for (const row of stmt.source.body.rows) {
-      const identity: (string | null)[] = [];
-      for (const index of indexes) {
-        const value = lockLiteral(row[index], params);
-        if (value === undefined) return;
-        identity.push(value);
+    const statements = parseSql(text);
+    const visit = (node: unknown): void => {
+      if (!node || typeof node !== "object") return;
+      if (Array.isArray(node)) {
+        for (const child of node) visit(child);
+        return;
       }
-      identities.push(identity);
+      const value = node as {
+        type?: string;
+        name?: string[];
+        table?: string[];
+        tables?: string[][];
+        concurrently?: boolean;
+      };
+      let names: string[][] = [],
+        mode: RelationLockMode = "AccessShareLock";
+      if (value.type === "from_table" && Array.isArray(value.name)) {
+        names = [value.name];
+        if (ROW_LOCK.test(text)) mode = "RowShareLock";
+      } else if (["insert", "update", "delete", "merge", "copy"].includes(value.type ?? "") && value.table) {
+        names = [value.table];
+        mode = "RowExclusiveLock";
+      } else if (value.type === "create_index" && value.table) {
+        names = [value.table];
+        mode = value.concurrently ? "ShareUpdateExclusiveLock" : "ShareLock";
+      } else if (value.type === "alter_table") {
+        names = value.table ? [value.table] : value.name ? [value.name] : [];
+        mode = "AccessExclusiveLock";
+      } else if (value.type === "truncate") {
+        names = value.tables ?? [];
+        mode = "AccessExclusiveLock";
+      }
+      for (const name of names) {
+        const table = db.state.findTable(name);
+        if (table) {
+          this.takeLock(this.relationKey(table), mode);
+          if (value.type === "create_index") {
+            const stmt = node as import("../ast/nodes.ts").CreateIndexStmt;
+            const env = { ctx: new EngineCtx(db.state), params: null, ctes: new Map(), outer: null };
+            if (stmt.concurrently && !this.pendingIndex) {
+              const prepared = prepareCreateIndex(env, stmt);
+              if (prepared) {
+                prepared.schema.indexes.set(prepared.index.name, { ...prepared.index, valid: false });
+                this.pendingIndex = { schema: prepared.schema.name, name: prepared.index.name };
+              }
+            }
+            const index =
+              this.pendingIndex && db.state.schemas.get(this.pendingIndex.schema)?.indexes.get(this.pendingIndex.name);
+            const blockers = this.cluster.blockers(this.relationKey(table), this, "ShareLock");
+            this.indexBuild = {
+              pid: this.pid,
+              datid: 5 + this.cluster.databaseNames().indexOf(this.databaseName),
+              datname: this.databaseName,
+              relid: table.oid,
+              indexRelid: index?.oid ?? 0,
+              command: stmt.concurrently ? "CREATE INDEX CONCURRENTLY" : "CREATE INDEX",
+              phase: blockers.length ? "waiting for writers before build" : "building index",
+              lockersTotal: blockers.length,
+              currentLockerPid: blockers[0]?.pid,
+            };
+            if (stmt.concurrently && blockers[0])
+              this.takeLock(`transaction:${this.databaseName}:${blockers[0].pid}`, "share");
+          }
+        }
+      }
+      for (const child of Object.values(node)) visit(child);
+    };
+    for (const stmt of statements) visit(stmt);
+    // DROP/REINDEX targets are catalog objects rather than FROM items.
+    const ddl =
+      /^(?:drop\s+table(?:\s+if\s+exists)?|truncate(?:\s+table)?|reindex\s+table(?:\s+concurrently)?)\s+([^\s;,]+)/i.exec(
+        text,
+      );
+    if (ddl) {
+      const table = db.state.findTable(ddl[1]!.replaceAll('"', "").split("."));
+      if (table) this.takeLock(this.relationKey(table), "AccessExclusiveLock");
     }
-    const relation = stmt.table.join(".");
-    for (const identity of identities) {
-      const key = `row:${this.databaseName}:${relation}:${JSON.stringify(identity)}`;
-      if (!this.cluster.tryLock(this, key, true)) throw new LockWait(key);
+  }
+
+  private uniqueKeys(
+    db: Database,
+    table: TableData,
+  ): Array<{ name: string; columns: string[]; nullsNotDistinct?: boolean }> {
+    const keys = table.constraints.filter(
+      (constraint): constraint is Extract<typeof constraint, { kind: "unique" | "primary_key" }> =>
+        constraint.kind === "unique" || constraint.kind === "primary_key",
+    );
+    return [
+      ...keys,
+      ...(db.state.schemas.get(table.schema)?.indexesOn(table.name) ?? [])
+        .filter(
+          (index) =>
+            index.unique &&
+            !index.isConstraint &&
+            index.valid !== false &&
+            !index.where &&
+            index.columns.every((column) => column.column !== null),
+        )
+        .map((index) => ({
+          name: index.name,
+          columns: index.columns.map((column) => column.column!),
+          nullsNotDistinct: index.nullsNotDistinct,
+        })),
+    ];
+  }
+
+  private uniqueKey(table: TableData, name: string, values: readonly (string | null)[]): string {
+    return `unique:${JSON.stringify([this.databaseName, table.oid, name, values])}`;
+  }
+
+  private lockInsertedPrimaryKey(db: Database, text: string, params: readonly BindValue[]): void {
+    const stmt = parseSql(text)[0];
+    if (stmt?.type !== "insert" || stmt.source === "default_values" || stmt.source.body.type !== "values") return;
+    const table = db.state.findTable(stmt.table);
+    if (!table) return;
+    const columns = stmt.columns ?? table.columns.map((column) => column.name);
+    for (const unique of this.uniqueKeys(db, table)) {
+      const indexes = unique.columns.map((column) => columns.indexOf(column));
+      if (indexes.some((index) => index < 0)) continue;
+      for (const row of stmt.source.body.rows) {
+        const values = indexes.map((index) => lockLiteral(row[index], params));
+        if (values.some((value) => value === undefined) || (!unique.nullsNotDistinct && values.includes(null)))
+          continue;
+        this.takeLock(this.uniqueKey(table, unique.name, values as (string | null)[]), "exclusive");
+      }
+    }
+  }
+
+  private lockChanges(db: Database, before: DatabaseState, text: string): void {
+    for (const change of tableChanges(before, db.state)) {
+      const table = change.after ?? change.before!;
+      const render = (row: import("../types/value.ts").Datum[]) =>
+        row.map((value, index) =>
+          value === null ? null : datumText(table.columns[index]!.type.id, value, new EngineCtx(db.state)),
+        );
+      for (const row of change.removed) {
+        const columns = table.columns.map((column) => column.name);
+        const old = render(row);
+        const sameKeys = change.added.some((candidate) => {
+          const next = render(candidate);
+          return this.uniqueKeys(db, table).every((key) =>
+            key.columns.every((column) => {
+              const at = columns.indexOf(column);
+              return old[at] === next[at];
+            }),
+          );
+        });
+        this.takeLock(this.tableRowLockKey(table, columns, old), sameKeys ? "no_key_update" : "update");
+      }
+      for (const row of [...change.removed, ...change.added]) {
+        const env = { ctx: new EngineCtx(db.state), params: null, ctes: new Map(), outer: null };
+        for (const spec of uniqueSpecsFor(env, table)) {
+          if (spec.keys.every((key) => !key.expr) && !spec.where) continue;
+          const key = uniqueKeyOf(env, table, spec, row);
+          if (key !== null) this.takeLock(this.uniqueKey(table, spec.name, [key]), "exclusive");
+        }
+        const values = render(row);
+        for (const unique of this.uniqueKeys(db, table)) {
+          const key = unique.columns.map(
+            (column) => values[table.columns.findIndex((item) => item.name === column)] ?? null,
+          );
+          if (unique.nullsNotDistinct || !key.includes(null))
+            this.takeLock(this.uniqueKey(table, unique.name, key), "exclusive");
+        }
+      }
+      for (const row of change.added) {
+        const tx = this.transaction;
+        if (tx && ["repeatable read", "serializable"].includes(db.state.getSetting("transaction_isolation") ?? "")) {
+          const baseline = new Set(
+            tx.base.schemas.get(table.schema)?.tables.get(table.name)?.serializationRows() ?? [],
+          );
+          const current = this.database.state.schemas.get(table.schema)?.tables.get(table.name);
+          const env = { ctx: new EngineCtx(db.state), params: null, ctes: new Map(), outer: null };
+          for (const spec of uniqueSpecsFor(env, table)) {
+            const key = uniqueKeyOf(env, table, spec, row);
+            if (
+              key === null ||
+              !current
+                ?.serializationRows()
+                .some((candidate) => !baseline.has(candidate) && uniqueKeyOf(env, table, spec, candidate) === key)
+            )
+              continue;
+            if (/\bon\s+conflict\b/i.test(text)) throw serializationFailure();
+            throw pgError("internal", `duplicate key value violates unique constraint "${spec.name}"`, "23505");
+          }
+        }
+        const values = render(row);
+        for (const fk of table.constraints) {
+          if (fk.kind !== "foreign_key") continue;
+          const keys = fk.columns.map(
+            (column) => values[table.columns.findIndex((item) => item.name === column)] ?? null,
+          );
+          if (keys.includes(null)) continue;
+          const parent = db.state.findTable([fk.refSchema, fk.refTable]);
+          if (!parent) continue;
+          const parentRow = parent.serializationRows().find((candidate) =>
+            fk.refColumns.every((column, index) => {
+              const at = parent.columns.findIndex((item) => item.name === column);
+              const value = candidate[at];
+              return (
+                value !== null &&
+                value !== undefined &&
+                datumText(parent.columns[at]!.type.id, value, new EngineCtx(db.state)) === keys[index]
+              );
+            }),
+          );
+          if (parentRow)
+            this.takeLock(
+              this.tableRowLockKey(
+                parent,
+                parent.columns.map((column) => column.name),
+                parentRow.map((value, index) =>
+                  value === null ? null : datumText(parent.columns[index]!.type.id, value, new EngineCtx(db.state)),
+                ),
+              ),
+              "key_share",
+            );
+        }
+      }
     }
   }
 
   private runQuery(db: Database, text: string, params: BindValue[]): TextResultSet {
+    if (this.pendingIndex) {
+      const stmt = parseSql(text)[0];
+      if (stmt?.type === "create_index" && stmt.concurrently) {
+        const schema = db.state.getSchema(this.pendingIndex.schema);
+        const index = schema.indexes.get(this.pendingIndex.name)!;
+        const table = schema.tables.get(index.table)!;
+        finishCreateIndex({ ctx: new EngineCtx(db.state), params: null, ctes: new Map(), outer: null }, stmt, {
+          schema,
+          index,
+          table,
+        });
+        return { columns: [], columnTypes: [], rows: [], rowCount: 0, command: "CREATE INDEX" };
+      }
+    }
+    if (/^lock\s/i.test(text)) return { columns: [], columnTypes: [], rows: [], rowCount: 0, command: "LOCK TABLE" };
     const lock = ROW_LOCK.exec(text);
     if (!lock) {
       const lockQuery = lockedMutationQuery(text);
-      if (lockQuery) this.lockRows(db, lockQuery, params, "wait");
+      if (lockQuery) {
+        const stmt = parseSql(text)[0];
+        const table =
+          stmt && (stmt.type === "update" || stmt.type === "delete") ? db.state.findTable(stmt.table) : null;
+        const changesKey =
+          stmt?.type === "update" &&
+          table &&
+          this.uniqueKeys(db, table).some((unique) =>
+            unique.columns.some((column) =>
+              stmt.sets.some((set) => set.columns.some((target) => target.name === column)),
+            ),
+          );
+        withoutUsageTracking(db.state, () =>
+          this.lockRows(
+            db,
+            lockQuery,
+            params,
+            "wait",
+            Infinity,
+            0,
+            stmt?.type === "delete" || changesKey ? "update" : "no_key_update",
+          ),
+        );
+      }
       this.lockInsertedPrimaryKey(db, text, params);
       return db.prepare(text).textResult(...params);
     }
@@ -1162,7 +1547,19 @@ export class Connection implements Session {
     const limit = limitText === undefined ? Number.POSITIVE_INFINITY : Number(limitText);
     const offset = offsetText === undefined ? 0 : Number(offsetText);
     if (limitMatch) query = query.slice(0, limitMatch.index).trimEnd();
-    return this.lockRows(db, query, params, lock[1]?.toLowerCase().replace(/\s+/g, "_") ?? "wait", limit, offset);
+    const strength = /\bfor\s+(no\s+key\s+update|key\s+share|update|share)/i
+      .exec(lock[0])?.[1]
+      ?.toLowerCase()
+      .replace(/\s+/g, "_");
+    const mode: RowLockMode =
+      strength === "share"
+        ? "row_share"
+        : strength === "key_share"
+          ? "key_share"
+          : strength === "no_key_update"
+            ? "no_key_update"
+            : "update";
+    return this.lockRows(db, query, params, lock[1]?.toLowerCase().replace(/\s+/g, "_") ?? "wait", limit, offset, mode);
   }
 
   private lockRows(
@@ -1172,12 +1569,45 @@ export class Connection implements Session {
     policy: string,
     limit = Number.POSITIVE_INFINITY,
     offset = 0,
+    mode: RowLockMode = "update",
   ): TextResultSet {
     const result = db.prepare(query).textResult(...params);
     const rows: (string | null)[][] = [];
-    for (const row of result.rows.slice(offset)) {
-      const key = this.rowLockKey(db, query, result.columns, row);
-      if (this.cluster.tryLock(this, key, true)) {
+    if (limit === 0) return { ...result, rows, rowCount: 0 };
+    const from = FROM_TABLE.exec(query);
+    const parts = from?.[1]?.replaceAll('"', "").split(".") ?? [];
+    const table = db.state.findTable(parts);
+    // Lock identity must include the underlying key even when the projection omits it.
+    const probe =
+      table && from
+        ? withoutUsageTracking(db.state, () => db.prepare(`SELECT * ${query.slice(from.index)}`).textResult(...params))
+        : result;
+    for (let index = offset; index < result.rows.length; index++) {
+      const row = result.rows[index]!;
+      const key = table
+        ? this.tableRowLockKey(table, probe.columns, probe.rows[index] ?? row)
+        : this.rowLockKey(db, query, result.columns, row);
+      if (this.cluster.tryLock(this, key, true, mode)) {
+        const tx = this.transaction;
+        if (
+          tx?.firstSnapshot &&
+          ["repeatable read", "serializable"].includes(tx.db.state.getSetting("transaction_isolation") ?? "") &&
+          table
+        ) {
+          const baseline = tx.base.schemas.get(table.schema)?.tables.get(table.name);
+          const current = this.database.state.schemas.get(table.schema)?.tables.get(table.name);
+          const original = baseline?.serializationRows().find(
+            (candidate) =>
+              this.tableRowLockKey(
+                baseline,
+                baseline.columns.map((column) => column.name),
+                candidate.map((value, at) =>
+                  value === null ? null : datumText(baseline.columns[at]!.type.id, value, UTC_OUTPUT),
+                ),
+              ) === key,
+          );
+          if (original && !current?.serializationRows().includes(original)) throw serializationFailure();
+        }
         rows.push(row);
         if (rows.length >= limit) break;
         continue;
@@ -1197,26 +1627,54 @@ export class Connection implements Session {
       .split(".")
       .map((part) => (part.startsWith('"') ? part.slice(1, -1).replaceAll('""', '"') : part.toLowerCase()));
     const table = db.state.findTable(parts);
-    const primary = table?.constraints.find((constraint) => constraint.kind === "primary_key");
+    if (table) return this.tableRowLockKey(table, columns, row);
+    return `row:${this.databaseName}:${parts.join(".")}:${JSON.stringify(row)}`;
+  }
+
+  private tableRowLockKey(table: TableData, columns: string[], row: (string | null)[]): string {
+    const primary = table.constraints.find((constraint) => constraint.kind === "primary_key");
     const indexes = primary?.columns.map((column) => columns.indexOf(column)) ?? [];
     const identity = indexes.length > 0 && indexes.every((index) => index >= 0) ? indexes.map((i) => row[i]) : row;
-    return `row:${this.databaseName}:${parts.join(".")}:${JSON.stringify(identity)}`;
+    return `row:${this.databaseName}:${table.oid}:${JSON.stringify(identity)}`;
   }
 
   private flushNotifies(): void {
-    for (const { channel, payload } of this.pendingNotifies.splice(0)) this.cluster.notify(this, channel, payload);
+    const seen = new Set<string>();
+    for (const { channel, payload } of this.pendingNotifies.splice(0)) {
+      const key = JSON.stringify([channel, payload]);
+      if (!seen.has(key)) this.cluster.notify(this, channel, payload);
+      seen.add(key);
+    }
   }
 
   private executeClusterDdl(text: string): Outcome {
     if (this.inTransaction) {
       throw pgError("internal", "CREATE/DROP/ALTER DATABASE cannot run inside a transaction block", "25001");
     }
-    const create = CREATE_DATABASE.exec(text);
+    const create = /^create\s+database\s+("(?:[^" ]|"")+"|[A-Za-z_][\w$]*)(.*)$/i.exec(text);
     if (create) {
-      const name = identifier(create[1], create[2]);
-      const template =
-        create[3] === undefined && create[4] === undefined ? undefined : identifier(create[3], create[4]);
-      this.cluster.createDatabase(name, template);
+      const name = create[1]!.startsWith('"')
+        ? create[1]!.slice(1, -1).replaceAll('""', '"')
+        : create[1]!.toLowerCase();
+      let options = create[2]!
+        .trim()
+        .replace(/^with\b/i, "")
+        .trim();
+      let template: string | undefined, locale: string | undefined;
+      while (options) {
+        const option =
+          /^(template|locale|lc_collate|lc_ctype)\s*(?:=\s*)?('(?:[^']|'')*'|"(?:[^"]|"")*"|[^\s]+)\s*/i.exec(options);
+        if (!option) throw pgError("syntax", "unsupported CREATE DATABASE option", "0A000");
+        const value = option[2]!
+          .replace(/^['"]|['"]$/g, "")
+          .replaceAll("''", "'")
+          .replaceAll('""', '"');
+        if (option[1]!.toLowerCase() === "template") template = value;
+        else if (option[1]!.toLowerCase() !== "lc_ctype") locale = value;
+        options = options.slice(option[0].length);
+      }
+      if (locale) resolveCollation(this.database.state, locale);
+      this.cluster.createDatabase(name, template, locale);
       return command("CREATE DATABASE");
     }
     const drop = DROP_DATABASE.exec(text);
@@ -1237,6 +1695,11 @@ export class Connection implements Session {
   }
 
   private listen(channel: string): Outcome {
+    if (this.inTransaction) {
+      this.pendingListens.delete(channel);
+      this.pendingListens.set(channel, true);
+      return command("LISTEN");
+    }
     const set = this.cluster.listeners.get(channel) ?? new Set<Session>();
     set.add(this);
     this.cluster.listeners.set(channel, set);
@@ -1244,9 +1707,26 @@ export class Connection implements Session {
   }
 
   private unlisten(channel: string): Outcome {
+    if (this.inTransaction) {
+      this.pendingListens.delete(channel);
+      this.pendingListens.set(channel, false);
+      return command("UNLISTEN");
+    }
     if (channel === "*") for (const set of this.cluster.listeners.values()) set.delete(this);
     else this.cluster.listeners.get(channel)?.delete(this);
     return command("UNLISTEN");
+  }
+
+  private applyListens(): void {
+    for (const [channel, listen] of this.pendingListens) {
+      if (channel === "*") {
+        for (const set of this.cluster.listeners.values()) set.delete(this);
+      } else if (listen) {
+        const set = this.cluster.listeners.get(channel) ?? new Set<Session>();
+        set.add(this);
+        this.cluster.listeners.set(channel, set);
+      } else this.cluster.listeners.get(channel)?.delete(this);
+    }
   }
 
   // --- simple query -------------------------------------------------------------------------
@@ -1358,7 +1838,9 @@ export class Connection implements Session {
     const workspace = this.transaction ? this.openWorkspace() : null;
     const database = workspace ?? this.database;
     const undo = workspace === null && this.cluster.durability ? this.checkpoint(database) : null;
-    this.inCopy({ database, workspace: workspace !== null }, () => database.transactions.begin());
+    this.inCopy({ database, workspace: workspace !== null }, () =>
+      workspace ? database.transactions.savepoint("__wire_copy", true) : database.transactions.begin(),
+    );
     this.copyIn = {
       stmt,
       sql,
@@ -1379,10 +1861,12 @@ export class Connection implements Session {
     try {
       copy.buffer += copy.decoder.decode();
       this.flushCopyRecords(copy, true);
-      tx.commit();
       if (copy.workspace) {
-        this.transaction?.statements.push({ kind: "copy", stmt: copy.stmt, data: copy.loggedData });
-        copy.database.close();
+        tx.releaseSavepoint("__wire_copy");
+        this.transaction!.writes = true;
+      } else {
+        tx.commit();
+        this.cluster.changed(this.databaseName);
       }
       const commit = copy.undo ? await this.persist(copy.sql, [copy.database], copy.undo) : null;
       this.copyIn = null;
@@ -1432,8 +1916,8 @@ export class Connection implements Session {
 
   private abortCopyIn(copy: CopyIn, error: unknown, drain: boolean): void {
     const tx = copy.database.transactions;
-    if (tx.inTransaction) this.inCopy(copy, () => tx.rollback());
-    if (copy.workspace) copy.database.close();
+    if (tx.inTransaction)
+      this.inCopy(copy, () => (copy.workspace ? tx.rollbackToSavepoint("__wire_copy") : tx.rollback()));
     if (this.inTransaction) this.aborted = true;
     this.cluster.releaseTurn(this);
     this.copyIn = null;
@@ -1634,13 +2118,7 @@ export class Connection implements Session {
   /** Run `fn` on the catalog this session sees: its open transaction's workspace, else the database. */
   private withCatalog<T>(fn: (db: Database) => T): T {
     if (this.transaction === null) return this.inSession(this.database, () => fn(this.database));
-    const workspace = this.openWorkspace();
-    try {
-      return fn(workspace);
-    } finally {
-      workspace.transactions.rollback();
-      workspace.close();
-    }
+    return fn(this.openWorkspace());
   }
 
   /**
@@ -1655,49 +2133,37 @@ export class Connection implements Session {
   private async shapeOf(prepared: Prepared, paramCount: number): Promise<TextResultSet | null> {
     const params = Array.from({ length: paramCount }, () => null);
     if (this.transaction !== null) {
-      await this.cluster.acquireTurn(this);
+      const source = this.openWorkspace();
+      const workspace = new Database({ now: source.now, seed: source.seed });
+      workspace.state.restoreFrom(capture(source.state));
+      workspace.state.systemFunctions = source.state.systemFunctions;
+      workspace.state.hypotheticalIndexes = new Map(source.state.hypotheticalIndexes);
       try {
-        return this.withCatalog(
-          (workspace) =>
-            returningShape(workspace, prepared.sql) ??
-            (RETURNS_ROWS.test(prepared.sql)
-              ? this.cluster.as(this, () => workspace.prepare(prepared.sql).textResult(...params))
-              : null),
+        return (
+          returningShape(workspace, prepared.sql) ??
+          (RETURNS_ROWS.test(prepared.sql)
+            ? withoutUsageTracking(workspace.state, () => workspace.prepare(prepared.sql).textResult(...params))
+            : null)
         );
       } catch {
         return null;
       } finally {
-        this.cluster.releaseTurn(this);
+        workspace.close();
       }
     }
     const described = this.inSession(this.database, () => returningShape(this.database, prepared.sql));
     if (described) return described;
     if (!RETURNS_ROWS.test(prepared.sql)) return null;
-    const db = this.database;
-    await this.cluster.acquireTurn(this);
+    const db = this.database.branch();
+    db.state.settings = new Map(this.settings);
+    db.state.settingDefaults = this.settingDefaults;
+    db.state.hypotheticalIndexes = new Map(this.hypotheticalIndexes);
     try {
-      return this.inSession(db, () => {
-        if (db.transactions.inTransaction) {
-          const name = `__describe_${this.pid}`;
-          db.transactions.savepoint(name, true);
-          try {
-            return this.cluster.as(this, () => db.prepare(prepared.sql).textResult(...params));
-          } finally {
-            db.transactions.rollbackToSavepoint(name);
-            db.transactions.releaseSavepoint(name);
-          }
-        }
-        db.transactions.begin();
-        try {
-          return this.cluster.as(this, () => db.prepare(prepared.sql).textResult(...params));
-        } finally {
-          db.transactions.rollback();
-        }
-      });
+      return withoutUsageTracking(db.state, () => db.prepare(prepared.sql).textResult(...params));
     } catch {
       return null;
     } finally {
-      if (!db.transactions.inTransaction) this.cluster.releaseTurn(this);
+      db.close();
     }
   }
 

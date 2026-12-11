@@ -47,7 +47,7 @@ export const VIBE_PRESETS: Record<string, FaultPreset> = {
   },
 }
 export type VibeRuntimeOptions = Omit<VibeAPIOptions, "now" | "namespace" | "publicNamespace"> & {
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: string | number
   adminKey?: string
   /** Admin controls to boot with: clock, latency, faults, seed, a starting snapshot. */

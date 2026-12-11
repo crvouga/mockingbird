@@ -164,6 +164,29 @@ const VISA = card("visa", "4242", "424242")
 
 /** Every test instrument, keyed by the token id the rest of the mock remembers. */
 const CARDS: Record<string, TestCard> = {
+  tok_refundFail: { details: card("visa", "5126", "400000"), outcome: { kind: "succeed" } },
+  tok_bypassPending: { details: card("visa", "0077", "400000"), outcome: { kind: "succeed" } },
+  tok_bypassPendingInternational: {
+    details: card("visa", "0278", "400000", { country: "IE" }),
+    outcome: { kind: "succeed" },
+  },
+  tok_jcb: {
+    details: card("jcb", "0505", "356600", { country: "JP" }),
+    outcome: { kind: "succeed" },
+  },
+  tok_diners: { details: card("diners", "0004", "305693"), outcome: { kind: "succeed" } },
+  tok_unionpay: {
+    details: card("unionpay", "0005", "620000", { country: "CN" }),
+    outcome: { kind: "succeed" },
+  },
+  tok_mastercard_prepaid: {
+    details: card("mastercard", "5100", "510510", { funding: "prepaid" }),
+    outcome: { kind: "succeed" },
+  },
+  tok_mastercard_debit: {
+    details: card("mastercard", "8210", "520082", { funding: "debit" }),
+    outcome: { kind: "succeed" },
+  },
   tok_visa: { details: VISA, outcome: { kind: "succeed" } },
   tok_visa_debit: {
     details: card("visa", "5556", "400005", { funding: "debit" }),
@@ -280,8 +303,88 @@ const CARDS: Record<string, TestCard> = {
   },
 }
 
+/** Public country-table fixtures from https://docs.stripe.com/testing (2026-12-10). */
+const COUNTRY_CARDS: ReadonlyArray<
+  readonly [string, string, string, string, CardDetails["funding"]]
+> = [
+  ["us", "4242424242424242", "US", "visa", "credit"],
+  ["ar", "4000000320000021", "AR", "visa", "credit"],
+  ["br", "4000000760000002", "BR", "visa", "credit"],
+  ["ca", "4000001240000000", "CA", "visa", "credit"],
+  ["cl", "4000001520000001", "CL", "visa", "credit"],
+  ["co", "4000001700000003", "CO", "visa", "credit"],
+  ["cr", "4000001880000005", "CR", "visa", "credit"],
+  ["ec", "4000002180000000", "EC", "visa", "credit"],
+  ["mx", "4000004840008001", "MX", "visa", "credit"],
+  ["pa", "4000005910000000", "PA", "visa", "credit"],
+  ["py", "4000006000000066", "PY", "visa", "credit"],
+  ["pe", "4000006040000068", "PE", "visa", "credit"],
+  ["uy", "4000008580000003", "UY", "visa", "credit"],
+  ["ae", "4000007840000001", "AE", "visa", "credit"],
+  ["ae_mastercard", "5200007840000022", "AE", "mastercard", "credit"],
+  ["at", "4000000400000008", "AT", "visa", "credit"],
+  ["be", "4000000560000004", "BE", "visa", "credit"],
+  ["bg", "4000001000000000", "BG", "visa", "credit"],
+  ["by", "4000001120000005", "BY", "visa", "credit"],
+  ["hr", "4000001910000009", "HR", "visa", "credit"],
+  ["cy", "4000001960000008", "CY", "visa", "credit"],
+  ["cz", "4000002030000002", "CZ", "visa", "credit"],
+  ["dk", "4000002080000001", "DK", "visa", "credit"],
+  ["ee", "4000002330000009", "EE", "visa", "credit"],
+  ["fi", "4000002460000001", "FI", "visa", "credit"],
+  ["fr", "4000002500000003", "FR", "visa", "credit"],
+  ["de", "4000002760000016", "DE", "visa", "credit"],
+  ["gi", "4000002920000005", "GI", "visa", "credit"],
+  ["gr", "4000003000000030", "GR", "visa", "credit"],
+  ["hu", "4000003480000005", "HU", "visa", "credit"],
+  ["ie", "4000003720000005", "IE", "visa", "credit"],
+  ["it", "4000003800000008", "IT", "visa", "credit"],
+  ["lv", "4000004280000005", "LV", "visa", "credit"],
+  ["li", "4000004380000004", "LI", "visa", "credit"],
+  ["lt", "4000004400000000", "LT", "visa", "credit"],
+  ["lu", "4000004420000006", "LU", "visa", "credit"],
+  ["mt", "4000004700000007", "MT", "visa", "credit"],
+  ["nl", "4000005280000002", "NL", "visa", "credit"],
+  ["no", "4000005780000007", "NO", "visa", "credit"],
+  ["pl", "4000006160000005", "PL", "visa", "credit"],
+  ["pt", "4000006200000007", "PT", "visa", "credit"],
+  ["ro", "4000006420000001", "RO", "visa", "credit"],
+  ["si", "4000007050000006", "SI", "visa", "credit"],
+  ["sk", "4000007030000001", "SK", "visa", "credit"],
+  ["es", "4000007240000007", "ES", "visa", "credit"],
+  ["se", "4000007520000008", "SE", "visa", "credit"],
+  ["ch", "4000007560000009", "CH", "visa", "credit"],
+  ["gb", "4000008260000000", "GB", "visa", "credit"],
+  ["gb_debit", "4000058260000005", "GB", "visa", "debit"],
+  ["gb_mastercard", "5555558265554449", "GB", "mastercard", "credit"],
+  ["au", "4000000360000006", "AU", "visa", "credit"],
+  ["cn", "4000001560000002", "CN", "visa", "credit"],
+  ["hk", "4000003440000004", "HK", "visa", "credit"],
+  ["in", "4000003560000008", "IN", "visa", "credit"],
+  ["jp", "4000003920000003", "JP", "visa", "credit"],
+  ["my", "4000004580000002", "MY", "visa", "credit"],
+  ["nz", "4000005540000008", "NZ", "visa", "credit"],
+  ["sg", "4000007020000003", "SG", "visa", "credit"],
+  ["tw", "4000001580000008", "TW", "visa", "credit"],
+  ["th_credit", "4000007640000003", "TH", "visa", "credit"],
+  ["th_debit", "4000057640000008", "TH", "visa", "debit"],
+]
+for (const [name, number, country, brand, funding] of COUNTRY_CARDS)
+  CARDS[`tok_${name}`] = {
+    details: card(brand, number.slice(-4), number.slice(0, 6), { country, funding }),
+    outcome: { kind: "succeed" },
+  }
+
 /** Magic payment method ids, each an alias of a token. */
 const PAYMENT_METHOD_ALIASES: Record<string, string> = {
+  pm_card_refundFail: "tok_refundFail",
+  pm_card_bypassPending: "tok_bypassPending",
+  pm_card_bypassPendingInternational: "tok_bypassPendingInternational",
+  pm_card_jcb: "tok_jcb",
+  pm_card_diners: "tok_diners",
+  pm_card_unionpay: "tok_unionpay",
+  pm_card_mastercard_prepaid: "tok_mastercard_prepaid",
+  pm_card_mastercard_debit: "tok_mastercard_debit",
   pm_card_visa: "tok_visa",
   pm_card_visa_debit: "tok_visa_debit",
   pm_card_mastercard: "tok_mastercard",
@@ -319,8 +422,18 @@ const PAYMENT_METHOD_ALIASES: Record<string, string> = {
   pm_card_createDispute: "tok_createDispute",
 }
 
+for (const [name] of COUNTRY_CARDS) PAYMENT_METHOD_ALIASES[`pm_card_${name}`] = `tok_${name}`
+
 /** Card numbers typed into the hosted page or the Stripe.js stand-in. */
 const CARD_NUMBERS: Record<string, string> = {
+  "4000000000005126": "tok_refundFail",
+  "4000000000000077": "tok_bypassPending",
+  "4000003720000278": "tok_bypassPendingInternational",
+  "3566002020360505": "tok_jcb",
+  "3056930009020004": "tok_diners",
+  "6200000000000005": "tok_unionpay",
+  "5105105105105100": "tok_mastercard_prepaid",
+  "5200828282828210": "tok_mastercard_debit",
   "4242424242424242": "tok_visa",
   "4000056655665556": "tok_visa_debit",
   "5555555555554444": "tok_mastercard",
@@ -343,6 +456,12 @@ const CARD_NUMBERS: Record<string, string> = {
   "4000000000000259": "tok_createDispute",
   "4000051230000072": "tok_hsa",
 }
+
+for (const [name, number] of COUNTRY_CARDS) CARD_NUMBERS[number] ??= `tok_${name}`
+
+export const bypassesPendingBalance = (token: string | null | undefined) =>
+  token === "tok_bypassPending" || token === "tok_bypassPendingInternational"
+export const failsRefund = (token: string | null | undefined) => token === "tok_refundFail"
 
 export type TestCardGroup = "succeeds" | "declines" | "authentication"
 

@@ -57,7 +57,7 @@ export const NOTION_PRESETS: Record<string, FaultPreset> = {
   connection_drop: { description: "Connection closes before write", rules: [{ drop: true }] },
 }
 export type NotionRuntimeOptions = Omit<NotionAPIOptions, "now" | "namespace"> & {
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: string | number
   adminPrefix?: string
   adminKey?: string

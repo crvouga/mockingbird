@@ -559,7 +559,8 @@ describe("GitHub App installation token flow", () => {
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ title: "Should be rejected" }),
       });
-      expect(outsideSelection.status).toBe(403);
+      // A private repository outside this installation's selection stays concealed (#1006).
+      expect(outsideSelection.status).toBe(404);
 
       const readOnlyMint = await app.request(`${base}/app/installations/101/access_tokens`, {
         method: "POST",
@@ -846,8 +847,8 @@ describe("GitHub App installation token flow", () => {
           permissions: { contents: "read" },
           repository_selection: "selected",
           repository_ids: [expect.any(Number)],
-          issued_at: "2026-08-28T12:00:00.000Z",
-          expires_at: "2026-08-28T13:00:00.000Z",
+          issued_at: "2026-08-28T12:00:00Z",
+          expires_at: "2026-08-28T13:00:00Z",
           status: "active",
         },
       ]);

@@ -78,7 +78,11 @@ const failingRenewal = async (h: Harness) => {
   await stripe.customers.update(customer.id, {
     invoice_settings: { default_payment_method: declining.id },
   })
-  const failedAt = subscription.current_period_end
+  await h.advanceTo(subscription.current_period_end)
+  const draft = await renewalInvoice(h, subscription.id)
+  expect(draft.status).toBe("draft")
+  expect(draft.attempt_count).toBe(0)
+  const failedAt = subscription.current_period_end + 3600
   await h.advanceTo(failedAt)
   return { customer, subscription, failedAt }
 }

@@ -261,15 +261,12 @@ runCatalog(API_SECTION, [
   },
   {
     id: "API-dump-01",
-    kind: "divergence",
-    fn: (db) => {
-      db.exec(`
-        CREATE TABLE t (id int);
-        DO $$ BEGIN RAISE NOTICE 'skip'; END $$;
-        ALTER TABLE t SET (fillfactor = 70);
-      `);
-      expect(db.query("SELECT count(*)::int AS c FROM t")[0]).toEqual({ c: 0 });
-    },
+    kind: "sequence",
+    setup: ["CREATE TABLE t (id int)"],
+    steps: [
+      { sql: "ALTER TABLE t SET (fillfactor=70)" },
+      { sql: "SELECT reloptions FROM pg_class WHERE relname='t'", query: true },
+    ],
   },
   {
     id: "API-do-01",
@@ -283,11 +280,11 @@ runCatalog(API_SECTION, [
   },
   {
     id: "API-set-01",
-    kind: "divergence",
-    fn: (db) => {
-      db.exec("CREATE TABLE t (id int)");
-      db.exec("ALTER TABLE t SET (fillfactor = 70, autovacuum_enabled = false)");
-      expect(db.query("SELECT count(*)::int AS c FROM t")[0]).toEqual({ c: 0 });
-    },
+    kind: "sequence",
+    setup: ["CREATE TABLE t (id int)"],
+    steps: [
+      { sql: "ALTER TABLE t SET (fillfactor=70, autovacuum_enabled=false)" },
+      { sql: "SELECT reloptions FROM pg_class WHERE relname='t'", query: true },
+    ],
   },
 ]);

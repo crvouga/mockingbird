@@ -80,7 +80,7 @@ export const POSTHOG_PRESETS: Record<string, FaultPreset> = {
 
 export type PostHogRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

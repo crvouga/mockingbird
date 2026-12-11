@@ -121,7 +121,7 @@ type WebhookHubOptionsSubset = {
 
 export type FlexRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

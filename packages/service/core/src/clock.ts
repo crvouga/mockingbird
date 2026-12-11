@@ -5,6 +5,8 @@
  * sleeping: appointment windows, result delays and expiries become reachable in
  * milliseconds. A frozen clock also makes timestamps reproducible from a seed.
  */
+import { ControlError } from "./controls.js"
+
 export type ClockState = {
   /** Current epoch milliseconds. */
   now: number
@@ -15,6 +17,8 @@ export type ClockState = {
 }
 
 export type Clock = {
+  /** Time is owned by the host; mutation controls are unavailable. */
+  readonly externallyDriven?: boolean
   now(): number
   /** Pin the clock to an exact instant, keeping it frozen if it already was. */
   set(epochMs: number): void
@@ -27,6 +31,36 @@ export type Clock = {
   /** Drop back to the underlying source, live. */
   reset(): void
   state(): ClockState
+}
+
+/** A host clock that the emulator may read but cannot control. */
+export type ClockSource = Pick<Clock, "now">
+
+/** Adapt a read-only source while making attempted clock mutations fail explicitly. */
+export const externalClock = (source: () => number): Clock => {
+  const refuse = (): never => {
+    throw new ControlError("clock is externally driven")
+  }
+  return {
+    externallyDriven: true,
+    now: source,
+    set: refuse,
+    advance: refuse,
+    freeze: refuse,
+    unfreeze: refuse,
+    reset: refuse,
+    state: () => ({ now: source(), frozen: false, offsetMs: 0 }),
+  }
+}
+
+/** Preserve full clocks; bind a now-only source to its original receiver. */
+export const runtimeClock = (clock: Clock | ClockSource): Clock => {
+  const methods = ["set", "advance", "freeze", "unfreeze", "reset", "state"] as const
+  if (methods.every((method) => typeof (clock as Clock)[method] === "function"))
+    return clock as Clock
+  if (methods.some((method) => method in clock))
+    throw new ControlError("clock: expected only now() or a complete controllable clock")
+  return externalClock(() => clock.now())
 }
 
 /** A {@link Clock} over `source` (default `Date.now`), live and unfrozen. */
@@ -80,6 +114,15 @@ export type DerivedClock = Clock & {
  * called after anything moves it, for whatever keeps a schedule by this clock.
  */
 export const deriveClock = (base: Clock, moved: () => void = () => {}): DerivedClock => {
+  if (base.externallyDriven) {
+    return {
+      ...externalClock(() => base.now()),
+      pinned: () => false,
+      place: () => {
+        throw new ControlError("clock is externally driven")
+      },
+    }
+  }
   const own = createClock(() => base.now())
   /** Tell whoever is driven by this clock that its time is no longer what it was. */
   const moving =

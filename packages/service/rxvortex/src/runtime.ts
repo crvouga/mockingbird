@@ -80,7 +80,7 @@ export const RXVORTEX_PRESETS: Record<string, FaultPreset> = {
 
 export type RxVortexRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

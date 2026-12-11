@@ -68,6 +68,7 @@ test("#326: server.fault interrupts a concurrent build; the invalid index is vis
     });
     // the failed statement did not roll the catalog entry back, and the session is not in a failed transaction
     expect((await other.query(invalid, ["app"])).rows).toEqual([{ name: "interrupted_idx", schema: "app" }]);
+    expect((await other.query("SELECT * FROM pg_stat_progress_create_index")).rows).toEqual([]);
     expect((await client.query(invalid, ["public"])).rows).toEqual([]);
     expect(server.faultState()).toEqual({});
     await other.query("REINDEX INDEX app.interrupted_idx");
@@ -79,6 +80,7 @@ test("#326: server.fault interrupts a concurrent build; the invalid index is vis
       code: "40P01",
     });
     expect((await other.query(invalid, ["app"])).rows).toEqual([{ name: "interrupted_idx_ccnew", schema: "app" }]);
+    expect((await other.query("SELECT * FROM pg_stat_progress_create_index")).rows).toEqual([]);
     await other.query("DROP INDEX CONCURRENTLY app.interrupted_idx_ccnew");
     expect((await client.query(invalid, ["app"])).rows).toEqual([]);
   }));

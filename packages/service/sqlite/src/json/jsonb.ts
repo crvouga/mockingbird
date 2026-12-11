@@ -50,6 +50,12 @@ function writeNode(node: JsonNode, out: number[]): void {
       break;
     }
     case "string": {
+      if (node.raw?.includes("\\")) {
+        const payload = utf8Encode(node.raw.slice(1, -1));
+        writeHeader(out, payload.length, JB.TEXTJ);
+        for (const byte of payload) out.push(byte);
+        break;
+      }
       const payload = utf8Encode(node.value);
       const needsEscape = [...node.value].some((ch) => {
         const c = ch.charCodeAt(0);
@@ -71,7 +77,10 @@ function writeNode(node: JsonNode, out: number[]): void {
     case "object": {
       const payload: number[] = [];
       for (const entry of node.entries) {
-        writeNode({ kind: "string", value: entry.key }, payload);
+        writeNode(
+          { kind: "string", value: entry.key, ...(entry.rawKey === undefined ? {} : { raw: entry.rawKey }) },
+          payload,
+        );
         writeNode(entry.value, payload);
       }
       writeHeader(out, payload.length, JB.OBJECT);
@@ -168,7 +177,7 @@ function decodeElement(blob: Uint8Array, el: JsonbElement): JsonNode {
       const raw = utf8Decode(blob.subarray(el.payloadOffset, el.end));
       if (el.type === JB.TEXT || el.type === JB.TEXTRAW) return { kind: "string", value: raw };
       // TEXTJ / TEXT5 store escaped content without quotes — unescape lightly
-      return { kind: "string", value: unescapeJsonPayload(raw) };
+      return { kind: "string", value: unescapeJsonPayload(raw), ...(el.type === JB.TEXTJ ? { raw: `"${raw}"` } : {}) };
     }
     case JB.ARRAY: {
       const elements: JsonNode[] = [];
@@ -181,7 +190,7 @@ function decodeElement(blob: Uint8Array, el: JsonbElement): JsonNode {
       return { kind: "array", elements };
     }
     case JB.OBJECT: {
-      const entries: Array<{ key: string; value: JsonNode }> = [];
+      const entries: Array<{ key: string; value: JsonNode; rawKey?: string }> = [];
       let pos = el.payloadOffset;
       while (pos < el.end) {
         const keyEl = readHeader(blob, pos);
@@ -189,7 +198,11 @@ function decodeElement(blob: Uint8Array, el: JsonbElement): JsonNode {
         if (keyNode.kind !== "string") throw new JsonParseError("malformed JSON", pos + 1);
         pos = keyEl.end;
         const valEl = readHeader(blob, pos);
-        entries.push({ key: keyNode.value, value: decodeElement(blob, valEl) });
+        entries.push({
+          key: keyNode.value,
+          value: decodeElement(blob, valEl),
+          ...(keyNode.raw === undefined ? {} : { rawKey: keyNode.raw }),
+        });
         pos = valEl.end;
       }
       return { kind: "object", entries };
@@ -200,9 +213,9 @@ function decodeElement(blob: Uint8Array, el: JsonbElement): JsonNode {
 }
 
 function normalizeIntText(text: string): string {
-  const n = Number(text);
-  if (Number.isFinite(n) && Number.isInteger(n)) return String(Math.trunc(n));
-  return text;
+  if (/^-?\d+$/.test(text)) return text;
+  const sign = text.startsWith("-") ? -1n : 1n;
+  return (sign * BigInt(text.replace(/^[+-]/, ""))).toString();
 }
 
 function unescapeJsonPayload(raw: string): string {

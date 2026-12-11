@@ -12,7 +12,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, resolve } from "node:path"
 import { stringify } from "yaml"
-import { currenciesWithMinimumCharge } from "../src/minimum-charge.js"
+import { SUPPORTED_CURRENCIES } from "../src/currencies.js"
 
 const UPSTREAM = {
   repository: "stripe/openapi",
@@ -86,8 +86,8 @@ const MISSING = {
   credit_note: "cn_mockingbird_missing",
 } as const
 
-/** The generator only needs a handful of currencies; the mock still knows Stripe's full list. */
-const CURRENCY: Schema = { type: "string", enum: ["usd", "eur", "gbp", "jpy", "cad", "aud"] }
+/** Validation and generated walks share the advertised presentment currencies. */
+const CURRENCY: Schema = { type: "string", enum: SUPPORTED_CURRENCIES }
 /** Stripe validates IETF language tags; keep the generator to well-formed ones. */
 const LOCALE_ITEM: Schema = {
   type: "string",
@@ -650,7 +650,7 @@ const BODY_SHAPES: Record<string, Shape> = {
   PostPaymentMethodsPaymentMethodDetach: {},
   PostPaymentIntents: {
     amount: { type: "integer", minimum: 1 },
-    currency: { type: "string", enum: currenciesWithMinimumCharge },
+    currency: { type: "string", enum: SUPPORTED_CURRENCIES },
     customer: ref("customer", MISSING.customer),
     payment_method: { type: "string" },
     description: { type: "string", maxLength: 1000 },
@@ -1492,7 +1492,11 @@ const OPERATIONS: Record<string, OperationConfig> = {
   GetChargesCharge: { safe: true },
   PostChargesCharge: { safe: false },
   GetRefunds: { safe: true },
-  PostRefunds: { safe: false },
+  PostRefunds: {
+    safe: false,
+    reason:
+      "refundFail succeeds then fails after 120 simulated seconds; delay and failure_reason are best guesses, not oracle-verified",
+  },
   GetRefundsRefund: { safe: true },
   PostRefundsRefund: { safe: false },
   GetDisputes: { safe: true },
@@ -1523,7 +1527,11 @@ const OPERATIONS: Record<string, OperationConfig> = {
   GetBalance: { safe: true },
   // checkout
   GetCheckoutSessions: { safe: true },
-  PostCheckoutSessions: { safe: false },
+  PostCheckoutSessions: {
+    safe: false,
+    reason:
+      "Payment-mode positive totals below the currency minimum are refused; creation-time validation is a best guess, not oracle-verified",
+  },
   GetCheckoutSessionsSession: { safe: true },
   PostCheckoutSessionsSession: {
     safe: false,
@@ -1576,7 +1584,11 @@ const OPERATIONS: Record<string, OperationConfig> = {
   DeleteInvoiceitemsInvoiceitem: { safe: false },
   // subscriptions
   GetSubscriptions: { safe: true },
-  PostSubscriptions: { safe: false },
+  PostSubscriptions: {
+    safe: false,
+    reason:
+      "Renewals remain draft for one simulated hour; webhook-ACK timing is not modelled (best guess, not oracle-verified)",
+  },
   GetSubscriptionsSubscriptionExposedId: { safe: true },
   PostSubscriptionsSubscriptionExposedId: { safe: false },
   DeleteSubscriptionsSubscriptionExposedId: { safe: false },
@@ -1611,7 +1623,11 @@ const OPERATIONS: Record<string, OperationConfig> = {
   GetProductsId: { safe: true },
   PostProductsId: { safe: true },
   DeleteProductsId: { safe: true },
-  PostPrices: { safe: true },
+  PostPrices: {
+    safe: true,
+    reason:
+      "Accepts the advertised currency list; account-country and payment-method eligibility are not modelled",
+  },
   GetPrices: { safe: true },
   GetPricesPrice: { safe: true },
   PostPricesPrice: { safe: true },
@@ -2640,6 +2656,16 @@ const main = async () => {
   for (const name of Object.keys(RESPONSE_SHAPES))
     if (!schemas[name]) throw new Error(`shape for unused component schema ${name}`)
 
+  for (const item of Object.values(paths)) {
+    for (const operation of Object.values(item)) {
+      if (!isObject(operation) || !Array.isArray(operation.parameters)) continue
+      for (const parameter of operation.parameters as Json[]) {
+        if (parameter.in === "query" && parameter.name === "limit")
+          parameter.schema = { ...(parameter.schema as Json), minimum: 1, maximum: 100 }
+      }
+    }
+  }
+
   openBareObjects(paths)
   openBareObjects(schemas)
 
@@ -2651,10 +2677,13 @@ const main = async () => {
       "x-mockingbird-upstream": { ...UPSTREAM, url: `https://github.com/${UPSTREAM.repository}` },
     },
     servers: [{ url: "https://api.stripe.com/" }],
-    security: [{ bearerAuth: [] }],
+    security: [{ bearerAuth: [] }, { basicAuth: [] }],
     paths: Object.fromEntries(Object.entries(paths).sort(([a], [b]) => a.localeCompare(b))),
     components: {
-      securitySchemes: { bearerAuth: { type: "http", scheme: "bearer" } },
+      securitySchemes: {
+        bearerAuth: { type: "http", scheme: "bearer" },
+        basicAuth: { type: "http", scheme: "basic" },
+      },
       schemas: Object.fromEntries(Object.entries(schemas).sort(([a], [b]) => a.localeCompare(b))),
     },
   }

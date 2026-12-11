@@ -1,6 +1,7 @@
 import type { FromTable } from "../ast/nodes.ts";
 import { pgError } from "../errors/error.ts";
 import { hashAnyUint32 } from "../functions/hash-fns.ts";
+import { recordSequentialScan } from "../schema/statistics.ts";
 import type { TableData } from "../storage/database-state.ts";
 import { castTo } from "../types/cast.ts";
 import type { Datum } from "../types/value.ts";
@@ -48,6 +49,7 @@ export function scanTableRows(
     if (rows) break;
   }
   rows ??= own();
+  if (!env.shapeOnly) recordSequentialScan(env.ctx.state, table, rows.length);
   // sampling picks rows by their place in the heap; quals (row security among them) apply after
   if (item?.tablesample) rows = sampleRows(env, table, rows, item.tablesample);
   for (const h of hooks) if (h.filter) rows = h.filter(env, table, rows);

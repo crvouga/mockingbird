@@ -12,7 +12,15 @@ import {
 } from "@crvouga/mockingbird-service"
 import type { SqliteClient } from "@crvouga/mockingbird-sqlite"
 import { md5 } from "@noble/hashes/legacy.js"
+import {
+  boundOutput,
+  ChatContractError,
+  type Logprobs,
+  logprobs,
+  validateChatOptions,
+} from "./chat-contract.js"
 import { document, type SupportedOperationId } from "./generated/openapi.js"
+import { responseFormat } from "./response-format.js"
 import {
   type AssistantMessage,
   type ChatRecord,
@@ -141,6 +149,8 @@ export class OpenAIAPI implements FetchAPI {
           return fn(c)
         } catch (e) {
           if (e instanceof Rejection) return e.response
+          if (e instanceof ChatContractError)
+            return vendorError(400, e.message, "invalid_request_error", e.param, e.code)
           throw e
         }
       }
@@ -212,8 +222,7 @@ export class OpenAIAPI implements FetchAPI {
       this.authenticate(request)
     } catch (e) {
       if (e instanceof Rejection) {
-        e.response.headers.set("x-request-id", requestId)
-        return e.response
+        return this.stamp(e.response, requestId)
       }
       throw e
     }
@@ -250,6 +259,21 @@ export class OpenAIAPI implements FetchAPI {
   }
   private stamp(response: Response, id: string): Response {
     response.headers.set("x-request-id", id)
+    response.headers.set("openai-version", "2020-10-01")
+    response.headers.set("openai-processing-ms", "0")
+    // Synthetic namespace-local accounting, not an account's production quota.
+    const window = Math.floor(this.now() / 60000)
+    const saved = this.state.rateUsage.get("current")
+    const current = saved?.window === window ? saved : { requests: 0, tokens: 0 }
+    const reset = `${Math.ceil((60000 - (((this.now() % 60000) + 60000) % 60000)) / 1000)}s`
+    for (const [kind, limit, used] of [
+      ["requests", 10000, current.requests],
+      ["tokens", 1000000, current.tokens],
+    ] as const) {
+      response.headers.set(`x-ratelimit-limit-${kind}`, String(limit))
+      response.headers.set(`x-ratelimit-remaining-${kind}`, String(Math.max(0, limit - used)))
+      response.headers.set(`x-ratelimit-reset-${kind}`, reset)
+    }
     return response
   }
   async reset(): Promise<void> {
@@ -490,6 +514,8 @@ export class OpenAIAPI implements FetchAPI {
     const model = required(b.model, "model")
     this.model(c, model, "chat")
     const messages = this.validateMessages(b.messages)
+    validateChatOptions(b)
+    const format = responseFormat(b.response_format)
     if (b.stream !== undefined && b.stream !== null && typeof b.stream !== "boolean")
       bad("Invalid stream value.", "stream")
     if (b.store !== undefined && b.store !== null && typeof b.store !== "boolean")
@@ -512,49 +538,71 @@ export class OpenAIAPI implements FetchAPI {
     let script: ChatScript =
       selected?.script.kind === "chat"
         ? selected.script
-        : { kind: "chat", message: { role: "assistant", content: "Fixture response" } }
+        : { kind: "chat", message: { role: "assistant", content: format.defaultContent() } }
     if (faultEffect(c.request, "content_refusal"))
       script = {
         ...script,
         message: { role: "assistant", content: null, refusal: "Fixture content refusal" },
         finish_reason: "content_filter",
       }
+    if (b.parallel_tool_calls === false && (script.message.tool_calls?.length ?? 0) > 1)
+      bad(
+        "The selected fixture has multiple tool calls, but parallel_tool_calls is false.",
+        "parallel_tool_calls",
+      )
+    format.validate(script.message, script.finish_reason)
+    const bounded = boundOutput(script, b)
+    format.validate(bounded.message, bounded.finish)
     const id = this.state.ids.next("chatcmpl-", 24)
-    const message: AssistantMessage = {
-      ...script.message,
-      ...(script.message.tool_calls
-        ? {
-            tool_calls: script.message.tool_calls.map((t) => ({
-              ...t,
-              id: t.id ?? this.state.ids.next("call_", 24),
-            })),
-          }
-        : {}),
-    }
+    const count = Number(b.n ?? 1)
+    const choices = Array.from({ length: count }, (_, index) => {
+      const message: AssistantMessage & { annotations: [] } = {
+        ...structuredClone(bounded.message),
+        refusal: bounded.message.refusal ?? null,
+        annotations: [],
+        ...(bounded.message.tool_calls
+          ? {
+              tool_calls: bounded.message.tool_calls.map((t) => ({
+                ...t,
+                id: index === 0 && t.id ? t.id : this.state.ids.next("call_", 24),
+              })),
+            }
+          : {}),
+      }
+      return {
+        index,
+        message,
+        finish_reason: bounded.finish,
+        logprobs: b.logprobs === true ? logprobs(message, Number(b.top_logprobs ?? 0)) : null,
+      }
+    })
     const prompt = script.usage?.prompt_tokens ?? Math.max(1, Math.ceil(meta.content_bytes / 4))
-    const completion =
-      script.usage?.completion_tokens ??
-      Math.max(1, Math.ceil(new TextEncoder().encode(JSON.stringify(message)).length / 4))
+    const completion = bounded.completion * count
     const usage = {
       prompt_tokens: prompt,
       completion_tokens: completion,
       total_tokens: prompt + completion,
-      prompt_tokens_details: { cached_tokens: script.usage?.cached_tokens ?? 0 },
+      prompt_tokens_details: { cached_tokens: script.usage?.cached_tokens ?? 0, audio_tokens: 0 },
+      completion_tokens_details: {
+        reasoning_tokens: 0,
+        audio_tokens: 0,
+        accepted_prediction_tokens: 0,
+        rejected_prediction_tokens: 0,
+      },
     }
     const result = {
       id,
       object: "chat.completion",
       created: Math.floor(this.now() / 1000),
       model,
-      choices: [
-        {
-          index: 0,
-          message,
-          finish_reason: script.finish_reason ?? (message.tool_calls ? "tool_calls" : "stop"),
-          logprobs: null,
-        },
-      ],
+      choices,
       usage,
+      service_tier:
+        b.service_tier === "fast"
+          ? "priority"
+          : !b.service_tier || b.service_tier === "auto"
+            ? "default"
+            : String(b.service_tier),
       system_fingerprint: null,
       ...(b.metadata ? { metadata: b.metadata } : {}),
     }
@@ -574,6 +622,17 @@ export class OpenAIAPI implements FetchAPI {
         script_id: selected?.record.id ?? null,
         response_id: id,
       })
+      const window = Math.floor(this.now() / 60000)
+      const previous = this.state.rateUsage.get("current")
+      const usageWindow =
+        previous?.window === window ? previous : { window, requests: 0, tokens: 0 }
+      const nextUsage = {
+        window,
+        requests: usageWindow.requests + 1,
+        tokens: usageWindow.tokens + usage.total_tokens,
+      }
+      if (previous) this.state.rateUsage.update("current", nextUsage)
+      else this.state.rateUsage.insert("current", nextUsage)
     })
     if (b.stream === true)
       return annotateResponse(
@@ -588,49 +647,64 @@ export class OpenAIAPI implements FetchAPI {
       id: string
       model: string
       created: number
-      choices: { message: AssistantMessage; finish_reason: string }[]
+      choices: {
+        index: number
+        message: AssistantMessage
+        finish_reason: string
+        logprobs: Logprobs | null
+      }[]
       usage: unknown
+      service_tier: string
     },
     script: ChatScript,
     includeUsage: boolean,
   ): Response {
-    const choice = result.choices[0]
-    if (!choice) throw new Error("Missing scripted choice")
     const frames: string[] = []
-    const add = (delta: unknown, finish: string | null = null) =>
-      frames.push(
-        `data: ${JSON.stringify({ id: result.id, object: "chat.completion.chunk", created: result.created, model: result.model, choices: [{ index: 0, delta, finish_reason: finish, logprobs: null }], ...(includeUsage ? { usage: null } : {}) })}\n\n`,
-      )
-    add({ role: "assistant", content: "" })
-    const chunks = (value: string): string[] => {
-      const chars = Array.from(value)
-      const size = script.chunk_size ?? 8
-      const parts: string[] = []
-      for (let i = 0; i < chars.length; i += size) parts.push(chars.slice(i, i + size).join(""))
-      return parts
+    for (const choice of result.choices) {
+      const add = (
+        delta: unknown,
+        finish: string | null = null,
+        probabilities: Logprobs | null = null,
+      ) =>
+        frames.push(
+          `data: ${JSON.stringify({ id: result.id, object: "chat.completion.chunk", created: result.created, model: result.model, service_tier: result.service_tier, choices: [{ index: choice.index, delta, finish_reason: finish, logprobs: probabilities }], ...(includeUsage ? { usage: null } : {}) })}\n\n`,
+        )
+      add({ role: "assistant", content: "" })
+      const chunks = (value: string): string[] => {
+        const chars = Array.from(value)
+        const size = script.chunk_size ?? 8
+        const parts: string[] = []
+        for (let i = 0; i < chars.length; i += size) parts.push(chars.slice(i, i + size).join(""))
+        return parts
+      }
+      for (const field of ["content", "refusal"] as const) {
+        const probabilities = choice.logprobs?.[field]
+        if (probabilities) {
+          for (const token of probabilities)
+            add({ [field]: token.token }, null, { content: null, refusal: null, [field]: [token] })
+        } else if (choice.message[field]) {
+          for (const part of chunks(choice.message[field])) add({ [field]: part })
+        }
+      }
+      for (const [index, call] of (choice.message.tool_calls ?? []).entries()) {
+        add({
+          tool_calls: [
+            {
+              index,
+              id: call.id,
+              type: "function",
+              function: { name: call.function.name, arguments: "" },
+            },
+          ],
+        })
+        for (const part of chunks(call.function.arguments))
+          add({ tool_calls: [{ index, function: { arguments: part } }] })
+      }
+      add({}, choice.finish_reason)
     }
-    if (choice.message.content)
-      for (const part of chunks(choice.message.content)) add({ content: part })
-    if (choice.message.refusal)
-      for (const part of chunks(choice.message.refusal)) add({ refusal: part })
-    for (const [index, call] of (choice.message.tool_calls ?? []).entries()) {
-      add({
-        tool_calls: [
-          {
-            index,
-            id: call.id,
-            type: "function",
-            function: { name: call.function.name, arguments: "" },
-          },
-        ],
-      })
-      for (const part of chunks(call.function.arguments))
-        add({ tool_calls: [{ index, function: { arguments: part } }] })
-    }
-    add({}, choice.finish_reason)
     if (includeUsage)
       frames.push(
-        `data: ${JSON.stringify({ id: result.id, object: "chat.completion.chunk", created: result.created, model: result.model, choices: [], usage: result.usage })}\n\n`,
+        `data: ${JSON.stringify({ id: result.id, object: "chat.completion.chunk", created: result.created, model: result.model, service_tier: result.service_tier, choices: [], usage: result.usage })}\n\n`,
       )
     frames.push("data: [DONE]\n\n")
     const id = this.id(c.request)

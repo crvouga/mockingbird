@@ -65,7 +65,7 @@ export const MAILOSAUR_PRESETS: Record<string, FaultPreset> = {
 
 export type MailosaurRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

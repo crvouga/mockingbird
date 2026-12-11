@@ -1,4 +1,3 @@
-import { expect } from "bun:test";
 import { TXN_SECTION } from "../../../compat/sections/txn.ts";
 import { runCatalog } from "./run.ts";
 
@@ -313,16 +312,15 @@ runCatalog(TXN_SECTION, [
   },
   {
     id: "TXN-abort-01",
-    kind: "divergence",
-    fn: (db) => {
-      db.exec("CREATE TABLE t (id int)");
-      db.exec("BEGIN");
-      db.exec("INSERT INTO t VALUES (1)");
-      expect(() => db.query("SELECT 1/0")).toThrow(/division by zero/);
-      // PostgreSQL would reject this with 25P02; postgres-mem keeps executing.
-      db.exec("INSERT INTO t VALUES (2)");
-      db.exec("COMMIT");
-      expect(db.query("SELECT count(*)::int AS n FROM t")[0]).toEqual({ n: 2 });
-    },
+    kind: "sequence",
+    setup: ["CREATE TABLE t (id int)"],
+    steps: [
+      { sql: "BEGIN" },
+      { sql: "INSERT INTO t VALUES (1)" },
+      { sql: "SELECT 1/0", query: true },
+      { sql: "INSERT INTO t VALUES (2)" },
+      { sql: "COMMIT" },
+      { sql: "SELECT count(*)::int AS n FROM t", query: true },
+    ],
   },
 ]);
