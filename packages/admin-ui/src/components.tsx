@@ -303,10 +303,13 @@ export function useHold(): () => void {
 export function FirstLoad({
   fallback,
   children,
+  pending: waiting = false,
   timeoutMs = FIRST_LOAD_TIMEOUT_MS,
 }: {
   fallback: ReactNode
   children: ReactNode
+  /** Also wait while this is true: a request made above the gate, by the component drawing it. */
+  pending?: boolean
   timeoutMs?: number
 }) {
   const parent = useContext(GateContext)
@@ -332,6 +335,11 @@ export function FirstLoad({
     if (open || !parent) return
     return parent.hold()
   }, [open, parent])
+  // Released before the check below: an effect's cleanup runs ahead of every effect of the commit.
+  useLayoutEffect(() => {
+    if (open || !waiting) return
+    return gate.hold()
+  }, [open, waiting, gate])
   // After the children's own layout effects, so a request a just-mounted child starts (a table
   // opened once the list of tables arrives) holds the gate before it is checked.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `settled` re-checks after a release.

@@ -511,7 +511,10 @@ function Workspace({ host, config }: { host: HTMLElement; config: AdminConfig })
         </>
       }
     >
-      <FirstLoad fallback={<LoadingState label="Loading administration…" />}>
+      <FirstLoad
+        pending={manifest.loading || namespaces.loading}
+        fallback={<LoadingState label="Loading administration…" />}
+      >
         <div
           className={narrow ? "flex flex-col gap-6" : "grid grid-cols-[14rem_minmax(0,1fr)] gap-8"}
         >
