@@ -1,4 +1,4 @@
-import { webSocketConnection } from "./emulators.js"
+import { webSocketConnection } from "./connection.js"
 import { createFleet, type InProcessFleetOptions, type InProcessService } from "./in-process.js"
 import type { FleetPersistence, FleetStorage } from "./persistence.js"
 
@@ -115,7 +115,8 @@ export async function routeToFleet(
   },
 ): Promise<FleetRoute | Response> {
   const names = { service: SERVICE_HEADER, key: KEY_HEADER, origin: ORIGIN_HEADER }
-  Object.assign(names, options.headers)
+  for (const name of ["service", "key", "origin"] as const)
+    names[name] = options.headers?.[name] ?? names[name]
   const perKey = options.objectPer === "key"
   const service = request.headers.get(names.service) ?? undefined
   const { pathname } = new URL(request.url)
@@ -181,6 +182,8 @@ type ServerSocket = Parameters<typeof webSocketConnection>[0] & { accept(): void
 declare const WebSocketPair: new () => { 0: unknown; 1: ServerSocket }
 
 const HOUR_MS = 3_600_000
+
+const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /**
  * A fleet in a Durable Object: emulators load when first used, their state survives the object
@@ -257,7 +260,7 @@ export function createDurableFleet<S extends Record<string, InProcessService>>(
       }
     }
     const active = () => {
-      usedAt = Date.now()
+      void used().catch(() => {})
       clearTimeout(idle)
       idle = setTimeout(() => close(1001, "idle"), connectionIdleMs)
     }
@@ -268,13 +271,45 @@ export function createDurableFleet<S extends Record<string, InProcessService>>(
       .then(
         () => close(1000, ""),
         (error: unknown) =>
-          close(1011, (error instanceof Error ? error.message : "failed").slice(0, 100)),
+          // A reason is at most 123 bytes.
+          close(
+            1011,
+            reasonOf(error)
+              .replace(/[^ -~]/g, "?")
+              .slice(0, 100),
+          ),
       )
       .finally(() => {
         connections--
         clearTimeout(idle)
       })
     return new Response(null, { status: 101, webSocket: theirs } as ResponseInit)
+  }
+
+  const answer = async (service: string, incoming: Request): Promise<Response> => {
+    const abandoned = new AbortController()
+    const response = fleet.fetch(
+      service,
+      new Request(incoming, { signal: AbortSignal.any([incoming.signal, abandoned.signal]) }),
+    )
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), answerMs)
+    })
+    try {
+      const first = await Promise.race([response, late])
+      if (first) return first
+      abandoned.abort()
+      // What it answers later has no reader, and unread would hold up every fleet control.
+      void response.then(({ body }) => body?.cancel()).catch(() => {})
+      return problem(504, `${service} did not answer within ${answerMs} ms`)
+    } catch (error) {
+      // In process, this is how an emulator told to drop the connection does it.
+      return problem(502, `${service} dropped the connection: ${reasonOf(error)}`)
+    } finally {
+      // A timer left running would keep the object awake, and billed.
+      clearTimeout(timer)
+    }
   }
 
   return {
@@ -290,26 +325,13 @@ export function createDurableFleet<S extends Record<string, InProcessService>>(
       const headers = new Headers(incoming.headers)
       headers.delete(SERVICE_HEADER)
       const request = new Request(incoming, { headers })
-      if (service === undefined) return fleet.control(request)
+      if (service === undefined)
+        return fleet
+          .control(request)
+          .catch((error: unknown) => problem(500, `the fleet failed: ${reasonOf(error)}`))
       if (request.headers.get("upgrade")?.toLowerCase() === "websocket")
         return connect(service, headers.get("x-mockingbird-namespace") ?? "default")
-      let timer: ReturnType<typeof setTimeout> | undefined
-      const late = new Promise<Response>((resolve) => {
-        timer = setTimeout(
-          () => resolve(problem(504, `${service} did not answer within ${answerMs} ms`)),
-          answerMs,
-        )
-      })
-      try {
-        return await Promise.race([fleet.fetch(service, request), late])
-      } catch (error) {
-        // In process, this is how an emulator told to drop the connection does it.
-        const reason = error instanceof Error ? error.message : String(error)
-        return problem(502, `${service} dropped the connection: ${reason}`)
-      } finally {
-        // A timer left running would keep the object awake, and billed.
-        clearTimeout(timer)
-      }
+      return answer(service, request)
     },
     /** The object's alarm: delete everything, unless it was used after the alarm was set. */
     async alarm(): Promise<void> {

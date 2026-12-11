@@ -612,6 +612,9 @@ import { restrictFetch } from "@crvouga/mockingbird-fleet/in-process"
 globalThis.fetch = restrictFetch(globalThis.fetch, { perMinute: 60 })
 ```
 
+Set `persistence: { maxBytes }` as well, so nobody fills an object, and put a rate limit in front of
+the Worker.
+
 Limits worth knowing: a change is saved a second after it is made, so an object that crashes can
 lose the last second; saved state rewrites an emulator's whole state, so this suits fixtures rather
 than gigabytes; and a webhook retry waits while the object is asleep, until its next request.
@@ -645,7 +648,7 @@ await fleet.flush() // save now, instead of shortly after
 | --- | --- | --- |
 | `delayMs` | 1000 | Save this long after a change; large state is saved less often |
 | `maxBytes` | none | Largest saved state of one emulator. Past it, everything but its admin API answers `507` |
-| `onRestoreError` | `"fail"` | When saved state cannot be read, usually after an upgrade: answer `503` and keep it, or `"empty"` to start afresh |
+| `onRestoreError` | `"fail"` | When saved state cannot be read, usually after an upgrade: answer `503` and keep it, or `"empty"` to start afresh. A reset always discards it |
 | `onError` | `console.error` | Told about a failed save or restore |
 | `waitUntil` | | Keeps the host alive until a save is done |
 

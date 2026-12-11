@@ -369,21 +369,69 @@ test("past its limit an emulator takes nothing but admin requests, until it is r
   expect((await call(fleet, "twilio", "/v1/anything")).status).not.toBe(507)
 })
 
-test("a failed save is tried again with the next change", async () => {
+test("a reset gives up saved state that cannot be read", async () => {
+  const garbage = new TextEncoder().encode("not gzip")
+  for (const reset of [
+    (fleet: Fleet) => call(fleet, "twilio", "/__admin/reset", {}),
+    (fleet: Fleet) => control(fleet, "/namespaces/default/reset", {}),
+  ]) {
+    const { storage, blobs } = memory()
+    blobs.set("twilio", garbage)
+    const fleet = host(storage)
+    const refused = await call(fleet, "twilio", "/__admin/health")
+    expect(refused).toMatchObject({ status: 503 })
+    expect(refused.body.error.message).toContain("reset the service")
+    await reset(fleet)
+    expect((await record(fleet, "SM1")).status).toBe(201)
+    await fleet.flush()
+    expect(await records(host(storage))).toEqual(["SM1"])
+  }
+})
+
+test("a fleet record that cannot be read does not stop the emulators", async () => {
   const { storage, blobs } = memory()
-  let broken = true
-  const fleet = host({
-    ...storage,
-    write: (name, bytes) => {
-      if (broken) throw new Error("disk full")
-      return storage.write(name, bytes)
+  const first = host(storage)
+  await record(first, "SM1")
+  await first.flush()
+  blobs.set(".fleet", new TextEncoder().encode("not gzip"))
+  expect(await records(host(storage))).toEqual(["SM1"])
+})
+
+test("a failed save is tried again by itself", async () => {
+  const { storage, blobs } = memory()
+  let failures = 2
+  const fleet = host(
+    {
+      ...storage,
+      write: (name, bytes) => {
+        if (failures-- > 0) throw new Error("disk full")
+        return storage.write(name, bytes)
+      },
     },
-  })
+    { saves: { delayMs: 1 } },
+  )
   await record(fleet, "SM1")
-  await expect(fleet.flush()).rejects.toThrow("disk full")
-  broken = false
-  await fleet.flush()
-  expect(blobs.has("twilio")).toBe(true)
+  for (let i = 0; i < 100 && !blobs.has("twilio"); i++) await sleep(5)
+  expect(await records(host(storage))).toEqual(["SM1"])
+})
+
+test("what has not changed is not written again", async () => {
+  const { storage, writes } = memory()
+  const first = host(storage)
+  await call(first, "postgres", "/__admin/clock", { advance: 5_000 })
+  await record(first, "SM1")
+  await call(first, "redis", "/", ["SET", "fixture", "x"])
+  await first.flush()
+  const once = writes.length
+  for (const name of ["postgres", "redis", "twilio"]) await call(first, name, "/__admin/clock")
+  await sleep(5)
+  await first.flush()
+  expect(writes.length).toBe(once)
+  const before = writes.length
+  const second = host(storage)
+  await records(second)
+  await second.flush()
+  expect(writes.slice(before)).toEqual([])
 })
 
 /** A client's half of a connection, speaking RESP. */
@@ -426,7 +474,11 @@ test("resetting an engine closes its connections", async () => {
   const client = dial(fleet, "redis")
   void client.send("SET fixture wire\r\n")
   await client.read()
-  await control(fleet, "/namespaces/default/reset", {})
+  // Blocked, as a queue worker is, which is no reason to refuse.
+  void client.send("BRPOP queue 0\r\n")
+  await sleep(5)
+  await control(fleet, "/clock", { advance: 1_000 })
+  expect((await control(fleet, "/namespaces/default/reset", {})).status).toBe("ok")
   await client.closed
   expect((await call(fleet, "redis", "/", ["GET", "fixture"])).body.result).toBeNull()
 })

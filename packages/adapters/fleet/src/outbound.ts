@@ -26,6 +26,9 @@ export function isPublicHost(url: URL): boolean {
  * A `fetch` for emulators that strangers can configure. They deliver webhooks wherever they are
  * told to, so a public host must limit where that is. Redirects are returned, never followed.
  *
+ * It goes by the name, not the address the name resolves to: on a network with private services,
+ * which a Worker is not on, keep the process from reaching them as well.
+ *
  * Pass it as the fleet's `fetch` for webhooks. A few emulators also call out by themselves; in a
  * Worker that runs nothing else, `globalThis.fetch = restrictFetch(globalThis.fetch)` covers all.
  */

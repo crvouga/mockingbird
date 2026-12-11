@@ -57,7 +57,7 @@ const start = async () => {
       {
         config: {
           name: "fleet",
-          compatibilityDate: "2026-03-01",
+          compatibilityDate: "2026-10-01",
           manifest: { mainModule: "worker.js", modules },
           exports: {
             Emulators: { type: "durable-object", storage: "sqlite" },
@@ -379,27 +379,51 @@ test("an unused object deletes itself; one in use does not", async () => {
   }
 })
 
-test("a slow answer is a 504, and a dropped connection a 502", async () => {
+test("a slow answer is a 504 that holds nothing up, and a dropped connection a 502", async () => {
   const { createRuntime } = await import("@crvouga/mockingbird-service-twilio")
-  let answer: () => Promise<Response> = () => new Promise(() => {})
+  let answer: (request: Request) => Promise<Response> = () => new Promise(() => {})
   const host = createDurableFleet(fakeStorage().ctx, {
     answerMs: 10,
+    controlTimeoutMs: 1_000,
     services: {
       twilio: {
         version: "test",
-        create: () => Object.assign(createRuntime(), { fetch: () => answer() }),
+        create: () => {
+          const runtime = createRuntime()
+          const { fetch } = runtime
+          return Object.assign(runtime, {
+            fetch: (request: Request) =>
+              request.url.includes("/__admin/") ? fetch(request) : answer(request),
+          })
+        },
       },
     },
   })
-  const ask = async () =>
-    (
-      await host.fetch(
-        new Request("http://host/", { headers: { "x-mockingbird-service": "twilio" } }),
-      )
-    ).status
-  expect(await ask()).toBe(504)
+  const ask = async (headers: Record<string, string>, path = "/", method = "GET") =>
+    (await host.fetch(new Request(`http://host${path}`, { method, headers }))).status
+  const twilio = { "x-mockingbird-service": "twilio" }
+  let cancelled = false
+  let aborted = false
+  answer = async (request) => {
+    await new Promise<void>((resolve) => {
+      request.signal.addEventListener("abort", () => {
+        aborted = true
+        resolve()
+      })
+    })
+    return new Response(
+      new ReadableStream({
+        cancel() {
+          cancelled = true
+        },
+      }),
+    )
+  }
+  expect(await ask(twilio)).toBe(504)
+  expect(await ask({}, "/__admin/fleet/namespaces/default/reset", "POST")).toBe(200)
+  expect({ aborted, cancelled }).toEqual({ aborted: true, cancelled: true })
   answer = () => Promise.reject(new Error("dropped"))
-  expect(await ask()).toBe(502)
+  expect(await ask(twilio)).toBe(502)
 })
 
 test("a route hides the key, the proxy and itself from the emulator", async () => {

@@ -1,4 +1,5 @@
 import type { InProcessRuntime } from "./in-process.js"
+import { type AdminChange, type Setting, SettingsLog } from "./settings.js"
 
 type Awaitable<T> = T | Promise<T>
 
@@ -46,15 +47,6 @@ export class FleetStateTooLarge extends Error {
   }
 }
 
-/** An admin setting (`PUT /__admin/settings` and the like) that a snapshot does not hold. */
-type Setting = {
-  method: string
-  path: string
-  namespace: string
-  contentType?: string
-  body: string
-}
-
 type ServiceState = {
   format: "mockingbird.service-state/v1"
   version: string
@@ -62,29 +54,6 @@ type ServiceState = {
   snapshots: Record<string, Record<string, unknown>>
   settings: Setting[]
 }
-
-/** Admin topics whose effect a snapshot already holds, or that change nothing to keep. */
-const NOT_SETTINGS = new Set([
-  "branches",
-  "checkpoints",
-  "clock",
-  "controls",
-  "faults",
-  "fleet",
-  "latency",
-  "metrics",
-  "namespaces",
-  "requests",
-  "reset",
-  "snapshots",
-  "state",
-  "timeline",
-  "ui",
-  "upstream",
-  "webhook-endpoints",
-  "webhooks",
-])
-const MAX_SETTINGS = 1000
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -112,8 +81,8 @@ const eachClock = (
 export const detachClock = (document: unknown): unknown =>
   eachClock(document, ({ now, offsetMs: _offset, ...rest }) => {
     const distance = typeof now === "number" ? now - Date.now() : 0
-    // An untouched clock may have been read a moment ago; that is not an offset.
-    return { ...rest, wallOffsetMs: Math.abs(distance) < 50 ? 0 : distance }
+    // It was read a moment ago. Rounded, two saves of an unchanged clock are the same.
+    return { ...rest, wallOffsetMs: Math.round(distance / 50) * 50 }
   })
 export const attachClock = (document: unknown): unknown =>
   eachClock(document, ({ wallOffsetMs, ...rest }) =>
@@ -121,6 +90,10 @@ export const attachClock = (document: unknown): unknown =>
       ? { ...rest, now: Date.now() + wallOffsetMs, offsetMs: wallOffsetMs }
       : rest,
   )
+
+/** Roughly how fast state is captured, encoded and compressed. */
+const CHARACTERS_PER_MS = 20_000
+const MAX_RETRY_MS = 60_000
 
 /** The fleet's own record: its name can never be a service's. */
 export const FLEET_RECORD = ".fleet"
@@ -146,15 +119,22 @@ export function createStateStore(
   const dirty = new Set<string>()
   const full = new Set<string>()
   const digests = new Map<string, string>()
-  const settings = new Map<string, Setting[]>()
-  /** Namespaces given a clock, faults or the like, which may hold no records to be listed for. */
-  const controlled = new Map<string, Set<string>>()
+  const logs = new Map<string, SettingsLog>()
+  const log = (name: string) => {
+    let found = logs.get(name)
+    if (!found) {
+      found = new SettingsLog(options.adminPrefix(name))
+      logs.set(name, found)
+    }
+    return found
+  }
   /** Exporting a named snapshot is not free and it rarely changes: kept until an admin request. */
   const named = new Map<string, Record<string, Record<string, unknown>>>()
   let hydrated: Promise<void> | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let scheduled: (() => void) | undefined
   let costMs = 0
+  let retryMs = 0
   let saving: Promise<void> = Promise.resolve()
   /** Writes and deletes, one at a time, so a delete is never undone by a write begun before it. */
   let operations: Promise<unknown> = Promise.resolve()
@@ -176,7 +156,13 @@ export function createStateStore(
     hydrated ??= (async () => {
       for (const name of await storage.list()) saved.add(name)
       const bytes = saved.has(FLEET_RECORD) ? await storage.read(FLEET_RECORD) : undefined
-      if (bytes) options.restoreFleet(await decode(bytes))
+      if (!bytes) return
+      // Its checkpoints and clocks are worth less than the emulators that would not start.
+      try {
+        options.restoreFleet(JSON.parse(await gunzip(bytes)))
+      } catch (error) {
+        report(error, { service: FLEET_RECORD, phase: "restore" })
+      }
     })().catch((error: unknown) => {
       hydrated = undefined
       throw error
@@ -199,7 +185,7 @@ export function createStateStore(
         }
       named.set(name, kept)
     }
-    for (const namespace of new Set([...instance.namespaces(), ...(controlled.get(name) ?? [])]))
+    for (const namespace of new Set([...instance.namespaces(), ...log(name).controlled]))
       namespaces[namespace] = detachClock(
         instance.fleetExport(instance.fleetSnapshot(namespace, { live: true })),
       )
@@ -209,7 +195,7 @@ export function createStateStore(
       version: options.version(name),
       namespaces,
       snapshots,
-      settings: settings.get(name) ?? [],
+      settings: [...log(name).all()],
     }
   }
 
@@ -232,7 +218,8 @@ export function createStateStore(
     const digest = await sha256(text)
     if (digests.get(name) === digest) return
     const bytes = await gzip(text)
-    costMs = Math.max(costMs / 2, Date.now() - startedAt)
+    // In a Worker the clock stands still while code runs, so the size has to tell.
+    costMs = Math.max(costMs / 2, Date.now() - startedAt, text.length / CHARACTERS_PER_MS)
     if (options.maxBytes !== undefined && bytes.length > options.maxBytes) {
       full.add(name)
       throw new FleetStateTooLarge(name, bytes.length, options.maxBytes)
@@ -264,6 +251,10 @@ export function createStateStore(
           failed.push(error)
           report(error, { service: name, phase: "save" })
         }
+      // A state too large stays so until something changes it; anything else may have passed.
+      const retry = failed.some((error) => !(error instanceof FleetStateTooLarge))
+      retryMs = retry ? Math.min(MAX_RETRY_MS, Math.max(delayMs, retryMs * 2)) : 0
+      if (retry && !closed) arm(retryMs)
       if (failed.length) throw failed[0]
     }
     const work = saving.then(run)
@@ -272,94 +263,21 @@ export function createStateStore(
     return work
   }
 
+  /** Save after a while, unless a save is on its way. */
+  const arm = (afterMs: number): void => {
+    if (timer !== undefined) return
+    timer = setTimeout(() => void flush().catch(() => {}), afterMs)
+    options.waitUntil?.(
+      new Promise<void>((resolve) => {
+        scheduled = resolve
+      }),
+    )
+  }
   const touch = (name: string): void => {
     if (closed) return
     dirty.add(name)
-    if (timer !== undefined) return
-    timer = setTimeout(
-      () => void flush().catch(() => {}),
-      // About 5% of the time, whatever the size.
-      Math.max(delayMs, costMs * 20),
-    )
-    if (options.waitUntil)
-      options.waitUntil(
-        new Promise<void>((resolve) => {
-          scheduled = resolve
-        }),
-      )
-  }
-
-  /** The setting a request makes, read before the emulator consumes its body. */
-  const settingOf = async (
-    name: string,
-    request: Request,
-    namespaceOf: (request: Request) => string,
-  ) => {
-    const url = new URL(request.url)
-    const prefix = options.adminPrefix(name)
-    const path = url.pathname.startsWith(`${prefix}/ns/`)
-      ? url.pathname.slice(`${prefix}/ns/`.length).replace(/^[^/]+/, "")
-      : url.pathname
-    const admin = path === prefix || path.startsWith(`${prefix}/`)
-    if (admin || [...request.headers.keys()].some((key) => key.startsWith("x-mockingbird-")))
-      named.delete(name)
-    if (!admin) return undefined
-    const topic = path.slice(prefix.length + 1).split("/")[0] ?? ""
-    const namespace = namespaceOf(request)
-    if (request.method !== "GET") {
-      const known = controlled.get(name) ?? new Set()
-      if (topic === "namespaces") known.delete(path.split("/").pop() ?? "")
-      else if (/^[A-Za-z0-9_.-]{1,64}$/.test(namespace)) known.add(namespace)
-      controlled.set(name, known)
-    }
-    if (topic === "reset" && request.method === "POST") return { reset: namespace }
-    if (NOT_SETTINGS.has(topic) || !["PUT", "PATCH", "DELETE"].includes(request.method))
-      return undefined
-    url.searchParams.delete("namespace")
-    const contentType = request.headers.get("content-type")
-    return {
-      setting: {
-        method: request.method,
-        path: path + url.search,
-        namespace,
-        ...(contentType ? { contentType } : {}),
-        body: request.method === "DELETE" ? "" : await request.clone().text(),
-      } satisfies Setting,
-    }
-  }
-
-  const keepSetting = (name: string, change: Awaited<ReturnType<typeof settingOf>>): void => {
-    if (!change) return
-    const list = settings.get(name) ?? []
-    if ("reset" in change) {
-      forgetSettings(name, change.reset)
-      return
-    }
-    const { setting } = change
-    const same = (other: Setting) =>
-      other.path === setting.path && other.namespace === setting.namespace
-    // A write replaces the ones it covers; a partial one is kept beside them, in order.
-    const kept = list.filter(
-      (other) => !same(other) || (setting.method !== "DELETE" && !covers(setting, other)),
-    )
-    if (setting.method !== "DELETE") kept.push(setting)
-    settings.set(name, kept.slice(-MAX_SETTINGS))
-  }
-
-  /** A reset returns a namespace to its boot settings. Credential mappings outlive it. */
-  const forgetSettings = (name: string, namespace: string): void => {
-    const list = settings.get(name) ?? []
-    settings.set(
-      name,
-      list.filter(
-        (setting) =>
-          (namespace !== "*" && setting.namespace !== namespace) ||
-          setting.path.startsWith(`${options.adminPrefix(name)}/credentials`),
-      ),
-    )
-    named.delete(name)
-    if (namespace === "*") controlled.delete(name)
-    else controlled.get(name)?.delete(namespace)
+    // About 5% of the time, whatever the size.
+    arm(Math.max(delayMs, costMs * 20))
   }
 
   /** Put back what was saved. `false` when nothing was. */
@@ -367,7 +285,8 @@ export function createStateStore(
     if (!saved.has(name)) return false
     const bytes = await storage.read(name)
     if (!bytes) return false
-    const state = (await decode(bytes)) as ServiceState
+    const text = await gunzip(bytes)
+    const state = JSON.parse(text) as ServiceState
     if (state?.format !== "mockingbird.service-state/v1")
       throw new Error(`unsupported saved state: ${name}`)
     const adminKey = options.adminKey(name)
@@ -392,7 +311,9 @@ export function createStateStore(
     for (const [namespace, documents] of Object.entries(state.snapshots))
       for (const [id, document] of Object.entries(documents))
         instance.snapshots.import?.(document as never, { name: id, namespace })
-    settings.set(name, state.settings)
+    logs.set(name, new SettingsLog(options.adminPrefix(name), state.settings))
+    // Saving what was just read would write the same again.
+    digests.set(name, await sha256(text))
     return true
   }
 
@@ -402,9 +323,11 @@ export function createStateStore(
     touch,
     restore,
     report,
-    settingOf,
-    keepSetting,
-    forgetSettings,
+    /** A request may have changed more than records: what it did, if it succeeded. */
+    changed(name: string, change: AdminChange): void {
+      named.delete(name)
+      log(name).apply(change)
+    },
     has: (name: string) => saved.has(name),
     full: (name: string) => full.has(name),
     limit: options.maxBytes,
@@ -413,9 +336,8 @@ export function createStateStore(
       dirty.delete(name)
       full.delete(name)
       digests.delete(name)
-      settings.delete(name)
+      logs.delete(name)
       named.delete(name)
-      controlled.delete(name)
       forgotten.set(name, (forgotten.get(name) ?? 0) + 1)
       await inOrder(async () => {
         saved.delete(name)
@@ -434,22 +356,6 @@ export function createStateStore(
   }
 }
 
-/** Whether repeating `later` alone has the effect of `earlier` and then `later`. */
-const covers = (later: Setting, earlier: Setting): boolean => {
-  if (later.body === earlier.body) return true
-  try {
-    const [a, b] = [JSON.parse(earlier.body), JSON.parse(later.body)] as unknown[]
-    // One level deep is as far as a partial write can be told from a whole one.
-    return (
-      isRecord(a) &&
-      isRecord(b) &&
-      Object.entries(a).every(([key, value]) => key in b && !isRecord(value))
-    )
-  } catch {
-    return false
-  }
-}
-
 const sha256 = async (text: string): Promise<string> =>
   [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))]
     .map((byte) => byte.toString(16).padStart(2, "0"))
@@ -462,11 +368,9 @@ const gzip = async (text: string): Promise<Uint8Array> =>
     ).arrayBuffer(),
   )
 
-const decode = async (bytes: Uint8Array): Promise<unknown> =>
-  JSON.parse(
-    await new Response(
-      new Blob([bytes as Uint8Array<ArrayBuffer>])
-        .stream()
-        .pipeThrough(new DecompressionStream("gzip")),
-    ).text(),
-  )
+const gunzip = (bytes: Uint8Array): Promise<string> =>
+  new Response(
+    new Blob([bytes as Uint8Array<ArrayBuffer>])
+      .stream()
+      .pipeThrough(new DecompressionStream("gzip")),
+  ).text()
