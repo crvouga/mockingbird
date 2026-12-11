@@ -37,12 +37,17 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/resource-groups"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/resource-groups#readme",
+  "homepage": "https://mockingbird.codes/services/resource-groups",
   "keywords": [
     "mockingbird",
     "aws",
     "resource-groups",
-    "emulator"
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

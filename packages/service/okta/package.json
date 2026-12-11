@@ -41,11 +41,17 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/okta"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/okta#readme",
+  "homepage": "https://mockingbird.codes/services/okta",
   "keywords": [
     "mockingbird",
     "service",
-    "okta"
+    "okta",
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

@@ -41,11 +41,17 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/microsoft"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/microsoft#readme",
+  "homepage": "https://mockingbird.codes/services/microsoft",
   "keywords": [
     "mockingbird",
     "service",
-    "microsoft"
+    "microsoft",
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

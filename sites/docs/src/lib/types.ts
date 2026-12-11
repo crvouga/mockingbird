@@ -90,10 +90,36 @@ export interface Service {
     /** Installed-package index for coding agents and tooling. */
     discovery: string
     support: string | null
+    /** COMPATIBILITY.md, for an engine whose coverage is a dialect rather than operations. */
+    compatibility: string | null
   }
   readme: { markdown: string; html: string; toc: TocEntry[] }
   /** First TypeScript example in the README that only imports the package's main entry. */
   example: { code: string; html: string } | null
+  /**
+   * The first TypeScript example under the README's "## Usage" heading (`pack:check` requires
+   * one), with the npm packages it imports besides this one: the vendor SDK it points at the
+   * emulator, when it uses one.
+   */
+  usage: { code: string; html: string; packages: string[] } | null
+  /**
+   * How this emulator differs from the vendor's own sandbox, test mode or a real server, from
+   * src/data/sandbox-comparisons.json. Null when there is nothing specific to say.
+   */
+  comparison: { text: string; vendorSources: string[] } | null
+  /** A transport scaffold: the package exists but emulates no vendor operation yet. */
+  scaffold: boolean
+  /**
+   * For an AWS emulator whose contract is the generic AWS transport (`AwsQuery`, `AwsRest*`),
+   * the AWS operations it actually implements and the ones its README lists as planned, from the
+   * README; the build checks each implemented name against the built module.
+   */
+  awsOperations: { implemented: string[]; planned: string[] } | null
+  /**
+   * The vendored contract routes some or all of the API through one RPC operation (`DynamoDbRpc`,
+   * `CognitoRpc`), so counting its operations understates what the emulator covers.
+   */
+  rpcContract: boolean
   examples: ServiceExample[]
   hue: number
   brand: Brand
@@ -125,9 +151,6 @@ export interface Catalog {
   guides: Guide[]
   /** The repo's generated llms.txt, served as-is so agents see one index. */
   llmsTxt: string
-  quickStart: {
-    steps: { id: string; title: string; file: string; description: string; html: string }[]
-  }
   services: Service[]
   categories: CategorySummary[]
   totals: {

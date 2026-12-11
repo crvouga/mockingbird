@@ -1,6 +1,6 @@
-# Reporting issues
+# Report an emulator bug or request a new emulator
 
-How coding agents in other projects file a GitHub issue when an emulator diverges from its oracle, lacks a feature they call, or breaks, or when they need a service emulated that the catalog does not have yet. Agents in this repository pick the issues up and resolve them.
+How coding agents in other projects report an emulator that diverges from its oracle, lacks a feature they call, or breaks, as a GitHub issue. Agents also file an issue when they need a service emulated that the catalog does not have yet. Agents in this repository pick the issues up and resolve them.
 
 This guide is written for coding agents. Read it top to bottom once, then use
 [Quick reference](#quick-reference) as the checklist every time you file.
@@ -50,8 +50,8 @@ File when:
 - **feature**: your code calls something the emulator answers with 404, `not implemented`, or by
   silently ignoring it. Check the package's `SUPPORT.md` / `COMPATIBILITY.md` first. A feature
   can be a whole operation, one parameter or filter, a webhook event, a lifecycle transition, an
-  error case, or an admin control (a fault preset, an outbox, a clock advance) your tests need.
-- **bug**: the emulator crashes, leaks state between namespaces, contradicts its own README, or fails
+  error case, or an [admin control](ADMIN_CONTROLS.md) (a fault preset, an outbox, a clock advance) your tests need.
+- **bug**: the emulator crashes, leaks state between [namespaces](admin-controls/NAMESPACES.md), contradicts its own README, or fails
   to install, build, or type-check.
 - **new-service**: you depend on a vendor API that no package emulates, and you would use an emulator in
   your tests if one existed.
@@ -123,7 +123,7 @@ agent needs and cannot guess.
 
 **How you will use it.** Say whether your code calls the API through the vendor's official SDK
 (name and exact version) or through raw `fetch`, how you point it at a different base URL (an SDK
-option or environment variable), and whether you will run the emulator in a fleet (`npx mockingbird-fleet serve --config mockingbird.json`,
+option or environment variable), and whether you will run the emulator in a [fleet](FLEETS.md) (`npx mockingbird-fleet serve --config mockingbird.json`,
 the recommended way), as a single server (`npx mockingbird-<service> serve`) or in-process
 (`createRuntime().fetch`). The SDK version decides the wire format the
 emulator must speak.

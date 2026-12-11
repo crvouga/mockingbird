@@ -1,8 +1,9 @@
 ---
 import Base from "../layouts/Base.astro"
+import { breadcrumbNode } from "../lib/structured-data.ts"
 import { Identity } from "../ui/identity.tsx"
 ---
 
-<Base title="Design system" description="The typography, colors, and components behind Mockingbird's emulator documentation.">
+<Base title="Design system" description="The typography, colors, and components behind Mockingbird's emulator documentation." jsonLd={[breadcrumbNode([{ name: "Design system" }])]}>
   <Identity />
 </Base>

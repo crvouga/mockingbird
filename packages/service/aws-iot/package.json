@@ -37,7 +37,7 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/aws-iot"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/aws-iot#readme",
+  "homepage": "https://mockingbird.codes/services/aws-iot",
   "keywords": [
     "mockingbird",
     "service",
@@ -46,7 +46,13 @@
     "iot-core",
     "mqtt",
     "mqtt5",
-    "sigv4"
+    "sigv4",
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

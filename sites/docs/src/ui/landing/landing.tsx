@@ -8,49 +8,55 @@ import { CodeFrame } from "../code.tsx"
 import { Icon, type IconName } from "../icon.tsx"
 import { ButtonLink, FeatureCard, Html, IconTile, Monogram, TextLink } from "../primitives.tsx"
 
+/**
+ * The first screen: the one-sentence definition, with headline services named in the H1, and
+ * those services as links beside it.
+ */
 export function Hero({
-  lead,
-  accent,
-  description,
-  config,
+  title,
+  definitionHtml,
+  headline,
 }: {
-  lead: string
-  accent: string
-  description: string
-  config: { file: string; configHtml: string; serveHtml: string }
+  title: string
+  /** The definition, as build-time HTML. */
+  definitionHtml: string
+  headline: { name: string; displayName: string; logo: string | null; parity: string }[]
 }) {
   return (
-    <section className="grid grid-cols-1 items-center gap-8 pt-4 pb-8 md:pt-8 lg:grid-cols-2 lg:gap-12">
+    <section className="grid grid-cols-[minmax(0,1fr)] items-center gap-8 pt-4 pb-8 md:pt-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-12">
       <div className="min-w-0">
-        <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">
-          {lead} {accent}
-        </h1>
-        <p className="mt-3 max-w-[60ch] text-base leading-relaxed text-muted">{description}</p>
+        <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">{title}</h1>
+        <Html
+          as="p"
+          html={definitionHtml}
+          className="mt-4 max-w-[62ch] text-base leading-relaxed text-muted [&_strong]:text-foreground"
+        />
         <div className="mt-5 flex flex-wrap gap-2.5">
-          <ButtonLink href="/docs/getting-started" variant="primary" arrow>
-            Get started
+          <ButtonLink href="#catalog" variant="primary" arrow>
+            Browse emulators by category
           </ButtonLink>
-          <ButtonLink href="/services">Browse emulators</ButtonLink>
+          <ButtonLink href="/docs/getting-started">Write your first test</ButtonLink>
         </div>
       </div>
-      <CodeFrame
-        ariaLabel="A fleet configuration and the command that starts it"
-        icon="file"
-        label={config.file}
-        badge={
-          <Chip color="accent" variant="soft" size="sm">
-            <Chip.Label>Fleet</Chip.Label>
-          </Chip>
-        }
-        html={config.configHtml}
-      >
-        <div className="flex items-center gap-2 border-y border-separator px-3 py-2 font-mono text-xs text-muted">
-          <Icon name="terminal" className="size-3.5" /> terminal
-        </div>
-        <div className="[&_pre]:m-0 [&_pre]:whitespace-pre-wrap [&_pre]:overflow-x-auto [&_pre]:bg-transparent! [&_pre]:p-3 [&_pre]:font-mono [&_pre]:text-[13px] [&_pre]:leading-relaxed">
-          <Html html={config.serveHtml} as="div" />
-        </div>
-      </CodeFrame>
+      <ul aria-label="Headline emulators" className="m-0 grid list-none gap-2.5 p-0">
+        {headline.map((s) => (
+          <li key={s.name}>
+            <a
+              href={`/services/${s.name}`}
+              className="group flex items-center gap-3 rounded-xl border border-separator bg-surface px-4 py-3 text-foreground no-underline transition-colors hover:bg-surface-secondary"
+            >
+              <Monogram name={s.displayName} logo={s.logo} size="sm" />
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold group-hover:text-accent">
+                  {s.displayName} emulator
+                </span>
+                <span className="block truncate text-xs text-muted">{s.parity}</span>
+              </span>
+              <Icon name="arrow-right" />
+            </a>
+          </li>
+        ))}
+      </ul>
     </section>
   )
 }
@@ -194,38 +200,50 @@ export type CategorySummary = {
   label: string
   count: number
   blurb: string
-  members: { name: string; displayName: string; logo: string | null }[]
+  members: { name: string; displayName: string; scaffold: boolean }[]
 }
 
+/**
+ * The catalog by category: every emulator, each a link to its page, so a visitor (or a crawler)
+ * reaches any of them in one click. Scaffolds are listed, muted, after the rest.
+ */
 export function Categories({ categories }: { categories: CategorySummary[] }) {
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {categories.map((category) => (
-        <a
-          key={category.slug}
-          href={`/services?category=${category.slug}`}
-          className="group block text-foreground no-underline"
-        >
-          <Card className="h-full transition-colors group-hover:bg-surface-secondary">
-            <Card.Header className="flex-row items-center justify-between gap-3">
-              <Card.Title className="text-[15px] font-semibold">{category.label}</Card.Title>
-              <span className="font-mono text-xs text-muted">{category.count}</span>
-            </Card.Header>
-            <Card.Content>
-              <p className="text-sm text-muted">{category.blurb}</p>
-            </Card.Content>
-            <Card.Footer className="gap-2">
-              {category.members.slice(0, 5).map((service) => (
-                <Monogram
-                  key={service.name}
-                  name={service.displayName}
-                  logo={service.logo}
-                  size="sm"
-                />
+        <Card key={category.slug} className="h-full">
+          <Card.Header className="flex-row items-baseline justify-between gap-3">
+            <h3 className="text-[15px] font-semibold">
+              <a
+                href={`/categories/${category.slug}`}
+                className="text-foreground hover:text-accent"
+              >
+                {category.label} emulators
+              </a>
+            </h3>
+            <span className="font-mono text-xs text-muted">{category.count}</span>
+          </Card.Header>
+          <Card.Content className="flex flex-col gap-3">
+            <p className="text-sm text-muted">{category.blurb}</p>
+            <ul className="m-0 flex list-none flex-wrap gap-x-3 gap-y-1.5 p-0 text-sm">
+              {category.members.map((service) => (
+                <li key={service.name}>
+                  <a
+                    href={`/services/${service.name}`}
+                    className={service.scaffold ? "text-muted hover:text-accent" : "text-link"}
+                    title={
+                      service.scaffold
+                        ? `${service.displayName} emulator (scaffold: no operations yet)`
+                        : `${service.displayName} emulator`
+                    }
+                  >
+                    {service.displayName}
+                  </a>
+                </li>
               ))}
-            </Card.Footer>
-          </Card>
-        </a>
+            </ul>
+          </Card.Content>
+        </Card>
       ))}
     </div>
   )

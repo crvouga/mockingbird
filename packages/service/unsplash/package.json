@@ -1,7 +1,7 @@
 {
   "name": "@crvouga/mockingbird-service-unsplash",
   "version": "0.0.0-development",
-  "description": "Deterministic Unsplash search and local synthetic image fixtures.",
+  "description": "Unsplash API emulator: deterministic search and local synthetic image fixtures.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -37,12 +37,18 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/unsplash"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/unsplash#readme",
+  "homepage": "https://mockingbird.codes/services/unsplash",
   "keywords": [
     "mockingbird",
     "service",
     "unsplash",
-    "photos"
+    "photos",
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

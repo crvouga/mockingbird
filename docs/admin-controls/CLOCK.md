@@ -1,6 +1,6 @@
-# Clock
+# Freeze and advance the emulator clock
 
-Every timestamp an emulator writes reads from its clock. Set it, freeze it or move it, and expiries, retry windows and renewals arrive in milliseconds instead of being waited for.
+Set, freeze or advance the clock that every emulator timestamp reads from. Expiries, retry windows and renewals then arrive in milliseconds instead of being waited for.
 
 <!-- search: time travel clock freeze frozen advance set now timestamp date expiry expire auto-advance tick fake timers -->
 
@@ -49,7 +49,7 @@ curl localhost:8787/__admin/clock
 
 | Field | Meaning |
 | --- | --- |
-| `now` | The namespace's current time, epoch ms |
+| `now` | The [namespace](NAMESPACES.md)'s current time, epoch ms |
 | `iso` | The same instant as ISO-8601 |
 | `frozen` | True while time does not move on its own |
 | `offsetMs` | Milliseconds a running clock is ahead of the base clock. `0` while frozen |

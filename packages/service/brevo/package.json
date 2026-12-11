@@ -37,12 +37,18 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/brevo"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/brevo#readme",
+  "homepage": "https://mockingbird.codes/services/brevo",
   "keywords": [
     "mockingbird",
     "service",
     "brevo",
-    "contacts"
+    "contacts",
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

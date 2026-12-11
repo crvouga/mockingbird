@@ -5,7 +5,7 @@
   "bugs": {
     "url": "https://github.com/crvouga/mockingbird/issues"
   },
-  "description": "Pure TypeScript in-memory PostgreSQL implementation with zero WASM/native dependencies",
+  "description": "PostgreSQL emulator: a pure TypeScript, in-memory PostgreSQL engine with zero WASM/native dependencies, for tests and the browser.",
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
     "@biomejs/biome": "^2.5.14",
@@ -80,7 +80,7 @@
     "CHANGELOG.md",
     "DISCOVERY.md"
   ],
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/postgres#readme",
+  "homepage": "https://mockingbird.codes/services/postgres",
   "keywords": [
     "mockingbird",
     "postgres",
@@ -88,7 +88,11 @@
     "typescript",
     "in-memory",
     "database",
-    "sql"
+    "sql",
+    "emulator",
+    "mock",
+    "fake",
+    "testing"
   ],
   "license": "MIT",
   "main": "./dist/index.js",

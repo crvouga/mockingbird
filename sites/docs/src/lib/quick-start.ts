@@ -92,3 +92,38 @@ console.log(order.paymentStatus)   // "succeeded"
     },
   ],
 } as const
+
+/**
+ * The shortest path to a passing test: one emulator, the vendor SDK, and a test runner. The
+ * homepage and `docs/GETTING_STARTED.md` show this file; the docs build runs it against the built
+ * Stripe emulator (integrations/catalog/quick-start.ts), and a test keeps the guide's copy equal
+ * to this one.
+ */
+export const FIRST_TEST = {
+  /** Installed together, as development dependencies. */
+  packages: ["@crvouga/mockingbird-service-stripe", "stripe", "vitest"],
+  emulator: "@crvouga/mockingbird-service-stripe",
+  sdk: "stripe",
+  runner: "vitest",
+  file: "stripe.test.ts",
+  run: "npx vitest run",
+  code: `import Stripe from "stripe"
+import { expect, test } from "vitest"
+import { createRuntime } from "@crvouga/mockingbird-service-stripe"
+
+// The Stripe emulator, inside the test process: no server, no network, no Stripe account.
+const emulator = createRuntime()
+
+// The official Stripe SDK. Only its HTTP client changes: requests go to the emulator.
+const stripe = new Stripe("sk_test_mockingbird", {
+  httpClient: Stripe.createFetchHttpClient((url: string, init: RequestInit) =>
+    emulator.fetch(new Request(url, init)),
+  ),
+})
+
+test("creates a customer and reads it back", async () => {
+  const created = await stripe.customers.create({ email: "ada@example.com" })
+  const found = await stripe.customers.retrieve(created.id)
+  expect(found).toMatchObject({ id: created.id, email: "ada@example.com" })
+})`,
+} as const

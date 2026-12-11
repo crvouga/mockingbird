@@ -37,13 +37,19 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/firstpromoter"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/firstpromoter#readme",
+  "homepage": "https://mockingbird.codes/services/firstpromoter",
   "keywords": [
     "mockingbird",
     "service",
     "firstpromoter",
     "affiliate",
-    "referrals"
+    "referrals",
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

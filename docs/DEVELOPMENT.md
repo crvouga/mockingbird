@@ -1,6 +1,6 @@
-# Developing Mockingbird
+# Developing Mockingbird: setup, packages and checks
 
-Working on this repo: requirements, how the packages are layered, and the quality gates every change passes.
+This guide covers working on the Mockingbird repository: requirements, how the packages are layered, and the quality gates every change passes.
 
 ## Requirements
 
@@ -19,7 +19,7 @@ That is the whole onboarding: no secrets, no accounts, nothing self-hosted. `bun
 
 **Naming (hard rule):** every package is `@crvouga/mockingbird-<kebab-case>`; the short names below drop that prefix. `bun run check:boundaries` fails CI on any other name.
 
-**Publishing (hard rule):** only emulator services (`service-<name>`), the shared `runtime` they depend on, and the fleet and notifications tools are published. Every other package is `"private": true`. [`packages/runtime`](../packages/runtime/README.md) bundles the runtime helpers once (`core`, `service`, `sqlite`, `openapi`, `http-codec`, the admin page, …) and re-exports each as `@crvouga/mockingbird-runtime/<helper>`. A service builds with [`scripts/bundle-service.ts`](../scripts/bundle-service.ts) and lists `@crvouga/mockingbird-runtime` in `dependencies`: its imports of those helpers become imports of the runtime ([`scripts/bundle-service-runtime.ts`](../scripts/bundle-service-runtime.ts)), so emulators installed or bundled together share one runtime, and the build fails if it inlines a copy anyway. Anything else it uses is inlined (JavaScript and `.d.ts`), so the tarball needs nothing unpublished. `bun run check:boundaries` fails CI on any other public package and on a bundled service without the runtime dependency.
+**Publishing (hard rule):** only emulator services (`service-<name>`), the shared `runtime` they depend on, and the [fleet](FLEETS.md) and [notifications](NOTIFICATIONS.md) tools are published. Every other package is `"private": true`. [`packages/runtime`](../packages/runtime/README.md) bundles the runtime helpers once (`core`, `service`, `sqlite`, `openapi`, `http-codec`, the admin page, …) and re-exports each as `@crvouga/mockingbird-runtime/<helper>`. A service builds with [`scripts/bundle-service.ts`](../scripts/bundle-service.ts) and lists `@crvouga/mockingbird-runtime` in `dependencies`: its imports of those helpers become imports of the runtime ([`scripts/bundle-service-runtime.ts`](../scripts/bundle-service-runtime.ts)), so emulators installed or bundled together share one runtime, and the build fails if it inlines a copy anyway. Anything else it uses is inlined (JavaScript and `.d.ts`), so the tarball needs nothing unpublished. `bun run check:boundaries` fails CI on any other public package and on a bundled service without the runtime dependency.
 
 | Layer | Packages | Published |
 | --- | --- | --- |

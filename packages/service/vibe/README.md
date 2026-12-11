@@ -1,6 +1,6 @@
 # @crvouga/mockingbird-service-vibe
 
-> Local emulators. Real API contracts. Part of [Mockingbird](https://github.com/crvouga/mockingbird).
+> **Vibe emulator** in isomorphic TypeScript: it runs in-process in Node, Bun, browsers, and Workers, with no Docker and no network. Part of [Mockingbird](https://mockingbird.codes), a catalog of emulators for the services your code depends on. [Docs, operation coverage and a live playground](https://mockingbird.codes/services/vibe).
 
 WIP Vibe revision **2026-06-01** OAuth and asynchronous campaign-spend reports.
 

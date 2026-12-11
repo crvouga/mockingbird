@@ -37,12 +37,17 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/cloudwatch"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/cloudwatch#readme",
+  "homepage": "https://mockingbird.codes/services/cloudwatch",
   "keywords": [
     "mockingbird",
     "aws",
     "cloudwatch",
-    "emulator"
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

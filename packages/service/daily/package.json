@@ -41,7 +41,7 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/daily"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/daily#readme",
+  "homepage": "https://mockingbird.codes/services/daily",
   "keywords": [
     "mockingbird",
     "service",
@@ -50,7 +50,13 @@
     "video",
     "webrtc",
     "meeting-tokens",
-    "webhooks"
+    "webhooks",
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

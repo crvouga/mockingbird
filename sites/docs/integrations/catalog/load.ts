@@ -2,14 +2,13 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join, posix } from "node:path"
 import { pathToFileURL } from "node:url"
 import { CATEGORIES, isCategory } from "../../src/lib/categories.ts"
-import { QUICK_START } from "../../src/lib/content.ts"
 import { guideInfo, sortGuides } from "../../src/lib/guides.ts"
 import { EXPECTED_ERROR_SNIPPETS, SQL_SNIPPETS, splitStatements } from "../../src/lib/sql.ts"
 import type { Brand, Catalog, Operation, Service, ServiceKind } from "../../src/lib/types.ts"
 import { exampleSource, readExamples } from "./examples.ts"
-import { highlight, renderMarkdown } from "./markdown.ts"
+import { highlight, highlightSource, renderMarkdown } from "./markdown.ts"
 import { authHint, extractOperations, serverOrigin } from "./openapi.ts"
-import { verifyCheckout } from "./quick-start.ts"
+import { verifyCheckout, verifyFirstTest } from "./quick-start.ts"
 
 // biome-ignore lint/suspicious/noExplicitAny: package.json and module shapes are checked at runtime.
 type Json = any
@@ -44,6 +43,7 @@ export function watchedFiles({ repoRoot }: CatalogPaths): string[] {
     ),
     join(repoRoot, "llms.txt"),
     join(docsRootOf(repoRoot), BRANDS),
+    join(docsRootOf(repoRoot), COMPARISONS),
     join(docsRootOf(repoRoot), "src/lib/quick-start.ts"),
   ]
 }
@@ -65,9 +65,14 @@ export async function loadCatalog({ repoRoot, docsRoot }: CatalogPaths): Promise
   const repo = repositoryUrl(packages[0]?.pkg)
   const brandsFile = join(docsRoot, BRANDS)
   const brands: Record<string, Brand> = existsSync(brandsFile) ? readJson(brandsFile) : {}
+  const comparisons: Record<string, { text: string; vendorSources: string[] }> = readJson(
+    join(docsRoot, COMPARISONS),
+  )
 
   const names = new Set(packages.map((p) => p.name))
-  const problems: string[] = []
+  const problems: string[] = Object.keys(comparisons)
+    .filter((key) => key !== "$comment" && !names.has(key))
+    .map((key) => `${COMPARISONS}: "${key}" is not a published service`)
 
   // Bound package loading so synchronous module/runtime work cannot starve sample deadlines.
   const loaded = await mapLimited(
@@ -162,12 +167,17 @@ export async function loadCatalog({ repoRoot, docsRoot }: CatalogPaths): Promise
 
       const readmePath = join(dir, "README.md")
       const readmeMarkdown = existsSync(readmePath) ? readFileSync(readmePath, "utf8") : ""
-      const readme = await renderMarkdown(readmeMarkdown, {
-        dir: `packages/service/${name}`,
-        repo,
-        services: names,
-      })
+      // The page says what the emulator is above the README, so leave out the README's epigraph.
+      const readme = await renderMarkdown(
+        readmeMarkdown.replace(/^(# [^\n]*\n\n)> [^\n]*\n\n/, "$1"),
+        {
+          dir: `packages/service/${name}`,
+          repo,
+          services: names,
+        },
+      )
       const exampleCode = findExample(readmeMarkdown, pkg.name)
+      const usageCode = findUsage(readmeMarkdown)
       const definitions = readExamples(meta.examples, dir)
       const examples = await Promise.all(
         definitions.map(async (example) => ({
@@ -191,6 +201,24 @@ export async function loadCatalog({ repoRoot, docsRoot }: CatalogPaths): Promise
       }
 
       const bin = pkg.bin && typeof pkg.bin === "object" ? (Object.keys(pkg.bin)[0] ?? null) : null
+      const comparison = comparisons[name]
+      const awsOperations = operations.every((o) => /^Aws(Query|Rpc|Rest)/.test(o.id))
+        ? readAwsOperations(readmeMarkdown)
+        : null
+      if (awsOperations) {
+        // The operation table lives in a chunk the entry imports; read every built module.
+        const built = readdirSync(join(dir, "dist"))
+          .filter((f) => f.endsWith(".js"))
+          .map((f) => readFileSync(join(dir, "dist", f), "utf8"))
+          .join("\n")
+        const missing = awsOperations.implemented.filter((op) => !built.includes(`"${op}"`))
+        if (missing.length > 0) {
+          problems.push(
+            `packages/service/${name}/README.md lists AWS operations the built module does not name: ${missing.join(", ")}`,
+          )
+        }
+      }
+      const opsSupported = operations.filter((o) => o.supported).length
       return {
         name,
         packageName: pkg.name,
@@ -209,7 +237,7 @@ export async function loadCatalog({ repoRoot, docsRoot }: CatalogPaths): Promise
           cli: bin,
         },
         operations,
-        opsSupported: operations.filter((o) => o.supported).length,
+        opsSupported,
         opsTotal: operations.length,
         playground: { operation: defaultOperation, authHint: document ? authHint(document) : null },
         origin,
@@ -225,11 +253,27 @@ export async function loadCatalog({ repoRoot, docsRoot }: CatalogPaths): Promise
           support: existsSync(join(dir, "SUPPORT.md"))
             ? `${repo}/blob/main/packages/service/${name}/SUPPORT.md`
             : null,
+          compatibility: existsSync(join(dir, "COMPATIBILITY.md"))
+            ? `${repo}/blob/main/packages/service/${name}/COMPATIBILITY.md`
+            : null,
         },
         readme: { markdown: readmeMarkdown, ...readme },
         example: exampleCode
           ? { code: exampleCode, html: await highlight(exampleCode, "ts") }
           : null,
+        usage: usageCode
+          ? {
+              code: usageCode,
+              html: await highlightSource(usageCode, "ts"),
+              packages: importedPackages(usageCode, pkg.name),
+            }
+          : null,
+        comparison: comparison
+          ? { text: comparison.text, vendorSources: comparison.vendorSources }
+          : null,
+        scaffold: /^Scaffold only/.test(parity) || (kind === "http" && opsSupported === 0),
+        awsOperations,
+        rpcContract: operations.some((o) => /Rpc$/.test(o.id)),
         examples,
         hue: hue(name),
         brand: {
@@ -286,22 +330,12 @@ export async function loadCatalog({ repoRoot, docsRoot }: CatalogPaths): Promise
   )
 
   await verifyCheckout(serviceDir)
+  await verifyFirstTest(serviceDir)
 
   return {
     repo,
     guides,
     llmsTxt: readFileSync(join(repoRoot, "llms.txt"), "utf8"),
-    quickStart: {
-      steps: await Promise.all(
-        QUICK_START.steps.map(async (step) => ({
-          id: step.id,
-          title: step.title,
-          file: step.file,
-          description: step.description,
-          html: await highlight(step.code, "ts"),
-        })),
-      ),
-    },
     services,
     categories,
     totals: {
@@ -314,6 +348,8 @@ export async function loadCatalog({ repoRoot, docsRoot }: CatalogPaths): Promise
 
 /** Written by scripts/brands.ts. */
 const BRANDS = "src/data/brands.json"
+/** Researched by hand, with sources; see the file's `$comment`. */
+const COMPARISONS = "src/data/sandbox-comparisons.json"
 const docsRootOf = (repoRoot: string) => join(repoRoot, "sites/docs")
 
 const readJson = (file: string): Json => JSON.parse(readFileSync(file, "utf8"))
@@ -331,6 +367,32 @@ function findExample(markdown: string, packageName: string): string | null {
     if (specifiers.length > 0 && specifiers.every((s) => s === packageName)) return code.trimEnd()
   }
   return null
+}
+
+/** The first TypeScript block under "## Usage": the example a package README leads with. */
+function findUsage(markdown: string): string | null {
+  const usage = /^## Usage\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(markdown)?.[1] ?? ""
+  return /```(?:ts|typescript)\n([\s\S]*?)```/.exec(usage)?.[1]?.trimEnd() ?? null
+}
+
+/** The `Implemented AWS operations:` and `**Planned, not implemented**, AWS operations:` lines. */
+function readAwsOperations(markdown: string): { implemented: string[]; planned: string[] } | null {
+  const list = (re: RegExp) =>
+    [...(re.exec(markdown)?.[1] ?? "").matchAll(/`([A-Za-z0-9]+)`/g)].map((m) => m[1] as string)
+  const implemented = list(/^Implemented AWS operations:(.*)$/m)
+  const planned = list(/^\*\*Planned, not implemented\*\*, AWS operations:(.*)$/m)
+  return implemented.length > 0 || planned.length > 0 ? { implemented, planned } : null
+}
+
+/** npm packages an example imports, other than the emulator's own and Node's built-ins. */
+export function importedPackages(code: string, own: string): string[] {
+  const names = [...code.matchAll(/(?:from|import)\s+["']([^"'./][^"']*)["']/g)]
+    .map((m) => m[1] as string)
+    .filter((s) => !s.startsWith("node:") && s !== own && !s.startsWith(`${own}/`))
+    .map((s) =>
+      s.startsWith("@") ? s.split("/").slice(0, 2).join("/") : (s.split("/")[0] as string),
+    )
+  return [...new Set(names)]
 }
 
 /** Run every console snippet against the real engine, in order, so a broken snippet fails the build. */

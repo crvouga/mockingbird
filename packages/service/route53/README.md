@@ -1,6 +1,6 @@
 # @crvouga/mockingbird-service-route53
 
-> Local emulators. Real API contracts. Part of [Mockingbird](https://github.com/crvouga/mockingbird).
+> **Amazon Route 53 emulator** in isomorphic TypeScript: it runs in-process in Node, Bun, browsers, and Workers, with no Docker and no network. Part of [Mockingbird](https://mockingbird.codes), a catalog of emulators for the services your code depends on. [Docs, operation coverage and a live playground](https://mockingbird.codes/services/route53).
 
 Transport scaffold for Amazon Route 53. ESM; Node 22+ or Bun 1.2+.
 

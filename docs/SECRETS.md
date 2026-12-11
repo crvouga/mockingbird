@@ -1,6 +1,6 @@
-# Secrets runbook
+# Secrets runbook: credentials and live parity
 
-Where every credential lives, who needs it, and how to run live parity without ever holding a sandbox key: GitHub Actions repo secrets are the only secret store.
+Where every credential lives, who needs it, and how to run live parity without ever holding a sandbox key. GitHub Actions repo secrets are the only secret store.
 
 There is no self-hosted secret store and no remote build cache to log in to. A fresh clone needs
 nothing but Bun:

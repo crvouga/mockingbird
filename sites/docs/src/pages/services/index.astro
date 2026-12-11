@@ -3,6 +3,8 @@ import catalog from "virtual:mockingbird/catalog"
 import { PageHeader } from "@crvouga/mockingbird-ui/react"
 import Base from "../../layouts/Base.astro"
 import { CATEGORIES, type CategorySlug } from "../../lib/categories.ts"
+import { RUNTIMES } from "../../lib/content.ts"
+import { breadcrumbNode } from "../../lib/structured-data.ts"
 import { Catalog, type CatalogEntry } from "../../ui/catalog.tsx"
 import { summarize } from "../../ui/service-card.tsx"
 
@@ -26,12 +28,20 @@ const entries: CatalogEntry[] = [...services]
   }))
 ---
 
-<Base title="Emulators" description={`Search and filter ${totals.services} stateful emulators by category. Every emulator runs in the browser, in a worker, and on a server.`}>
+<Base
+  title={`All ${totals.services} emulators: Stripe, Postgres, S3, Twilio and more`}
+  description={`Search and filter ${totals.services} emulators for third-party APIs and databases by category. Each runs in-process in ${RUNTIMES}, with no Docker.`}
+  jsonLd={[breadcrumbNode([{ name: "Emulators" }])]}
+>
   <PageHeader
     eyebrow="Emulator catalog"
-    title="Emulators"
-    description={`${totals.services} stateful emulators. Each one declares the parity it keeps with its vendor. Every emulator is isomorphic: the same package runs in the browser, in a worker, and on a server. Open one for a live playground backed by the real package.`}
+    title={`All ${totals.services} emulators`}
+    description={`${totals.services} emulators, written in isomorphic TypeScript: the same package runs in-process in ${RUNTIMES}. Each one declares the parity it keeps with its vendor. Open one for its install command, a usage example and a live playground backed by the real package.`}
   />
+  <nav aria-label="Categories" class="mb-6 flex flex-wrap gap-x-4 gap-y-1.5 text-sm">
+    {categories.map((c) => <a class="text-link" href={`/categories/${c.slug}`}>{c.label} ({c.count})</a>)}
+  </nav>
+  <h2 class="sr-only">Every emulator</h2>
   <Catalog
     client:load
     services={entries}

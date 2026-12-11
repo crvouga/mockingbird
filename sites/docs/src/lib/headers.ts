@@ -60,6 +60,8 @@ export const STORYBOOK_CSP = [
 export const DOCS_REDIRECTS: Readonly<Record<string, string>> = {
   "/docs/infrastructure-mocks": "/docs/infrastructure-emulators",
   "/docs/infrastructure-mocks.md": "/docs/infrastructure-emulators.md",
+  // Category pages live at /categories/<slug>; the bare prefix is the catalog.
+  "/categories": "/services",
 }
 
 /**

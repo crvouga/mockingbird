@@ -37,12 +37,17 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/s3-control"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/s3-control#readme",
+  "homepage": "https://mockingbird.codes/services/s3-control",
   "keywords": [
     "mockingbird",
     "aws",
     "s3-control",
-    "emulator"
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

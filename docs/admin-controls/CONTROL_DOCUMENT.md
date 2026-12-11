@@ -1,6 +1,6 @@
-# The control document
+# Control document: one JSON schema for every control
 
-Every control is described once, as JSON. The same document boots an emulator, is read and written over the admin API, and is what the request headers stand for. This page is its schema.
+The control document describes every admin control once, as JSON. The same document boots an emulator, is read and written over the admin API, and is what the request headers stand for. This page is its schema.
 
 <!-- search: control document config configuration schema json settings options adminControls all controls at once PUT controls -->
 
@@ -43,7 +43,7 @@ Every key is optional.
 | `clock.autoAdvance` | duration | Step the clock this much before every vendor request | [Clock](CLOCK.md) |
 | `virtualTime` | boolean | Spend injected waits on the mock clock instead of the wall clock | [Latency and timeouts](LATENCY_AND_TIMEOUTS.md#virtual-time) |
 | `latency` | duration, or `{delay, jitter, operations}` | Baseline response time. A bare duration is its `delay` | [Latency and timeouts](LATENCY_AND_TIMEOUTS.md) |
-| `faults` | list of fault rules and presets | Replaces the namespace's rules | [Faults](FAULTS.md) |
+| `faults` | list of fault rules and presets | Replaces the [namespace](NAMESPACES.md)'s rules | [Faults](FAULTS.md) |
 | `snapshot` | snapshot document | Start from, or restore, this state | [Snapshot and restore](SNAPSHOT_AND_RESTORE.md) |
 
 At boot only, the document takes two more keys; see [Boot](BOOT.md):

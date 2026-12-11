@@ -41,11 +41,17 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/linear"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/linear#readme",
+  "homepage": "https://mockingbird.codes/services/linear",
   "keywords": [
     "mockingbird",
     "service",
-    "linear"
+    "linear",
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

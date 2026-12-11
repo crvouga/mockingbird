@@ -1,4 +1,4 @@
-# Testing and parity
+# Testing emulators for parity with vendor APIs
 
 How every emulator is proven to behave like its vendor: differential contracts, property-based walks, and live parity against real sandboxes.
 

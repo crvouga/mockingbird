@@ -37,11 +37,17 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/whoop"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/whoop#readme",
+  "homepage": "https://mockingbird.codes/services/whoop",
   "keywords": [
     "mockingbird",
     "service",
-    "whoop"
+    "whoop",
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

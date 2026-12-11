@@ -11,6 +11,8 @@ export type ServiceSummary = Pick<
 > & {
   logo: string | null
   opsSupported: number
+  /** What the card says about coverage: "12 operations", "18 AWS operations", "SQL engine". */
+  coverage: string
   cli: boolean
 }
 
@@ -23,7 +25,20 @@ export const summarize = (s: Service): ServiceSummary => ({
   featured: s.featured,
   parity: s.parity,
   logo: s.brand.logo,
-  opsSupported: s.opsSupported,
+  // An AWS emulator's contract is the generic transport; count the AWS operations it implements.
+  opsSupported: s.awsOperations ? s.awsOperations.implemented.length : s.opsSupported,
+  coverage:
+    s.kind === "sql"
+      ? "SQL engine"
+      : s.kind === "node"
+        ? "Real server"
+        : s.scaffold
+          ? "Scaffold"
+          : s.awsOperations
+            ? `${s.awsOperations.implemented.length} AWS operations`
+            : s.rpcContract
+              ? "RPC contract"
+              : `${s.opsSupported} operations`,
   cli: Boolean(s.surfaces.cli),
 })
 
@@ -40,12 +55,7 @@ export function ServiceCard({
   service: ServiceSummary
   view?: "grid" | "list"
 }) {
-  const what =
-    s.kind === "sql"
-      ? "SQL engine"
-      : s.kind === "node"
-        ? "Real server"
-        : `${s.opsSupported} operations`
+  const what = s.coverage
   if (view === "list") {
     return (
       <a

@@ -1,4 +1,4 @@
-# Authoring a Mockingbird service
+# Build a custom emulator or add one to the catalog
 
 Build a custom HTTP emulator in your own project with the public runtime, or contribute a vendor emulator to the Mockingbird catalog.
 
@@ -6,7 +6,7 @@ Build a custom HTTP emulator in your own project with the public runtime, or con
 
 Install `@crvouga/mockingbird-runtime` and import `defineHttpService` from its `/authoring` entry.
 The [job queue example](../packages/runtime/examples/jobs.ts) is a complete TypeScript implementation.
-It compiles against the packed npm runtime and runs alongside installed emulators in the fleet consumer test.
+It compiles against the packed npm runtime and runs alongside installed emulators in the [fleet](FLEETS.md) consumer test.
 
 1. Give the service a stable lowercase, hyphen-separated name and the version of the implementation.
    Fleet archives use that version for compatibility. Set `document.info.version` to the API contract version.
@@ -15,7 +15,7 @@ It compiles against the packed npm runtime and runs alongside installed emulator
    Handlers receive a decoded request and may use `bodyIssues(context)` to return vendor-specific validation
    errors. Override `before`, `notFound`, `unsupported` or `onError` to match the vendor's HTTP behavior.
 3. Construct collections and ID sequences inside the handler factory with its injected `sqlite` and
-   `namespace`. Use its `clock` and `rng` for timestamps and randomness. This puts service state in the
+   `namespace` (see [Namespaces](admin-controls/NAMESPACES.md)). Use its `clock` and `rng` for timestamps and randomness. This puts service state in the
    same reset, snapshot and restore path as built-ins. Declare collection names in `state` to make empty
    collections discoverable. Keep private fixtures in the consuming project.
 4. Export the returned `createRuntime` and `serveTarget`. Call `createRuntime()` per isolated test.
@@ -107,7 +107,7 @@ Mockingbird-specific paths into the vendor contract without that annotation.
 
 | Contract item | How |
 | --- | --- |
-| `GET /__admin/health`, `/__admin/*`, reset, snapshots, Timeline checkpoints/branches, clock, latency, metrics (with unmatched paths), journal (`GET /__admin/requests`), `x-mockingbird` response header | automatic. The user-facing guide is [Admin controls](ADMIN_CONTROLS.md), with a page per control in `docs/admin-controls/`; `ADMIN_ROUTE_REFERENCE`, `CONTROL_HEADER_REFERENCE` and `ADMIN_CONTROL_PAGES` are the lists, and a test fails when a page misses a route or a header, or shows an example the runtime does not answer that way. |
+| `GET /__admin/health`, `/__admin/*`, reset, snapshots, Timeline checkpoints/branches, clock, latency, metrics (with unmatched paths), [journal](admin-controls/JOURNAL_AND_STATE.md) (`GET /__admin/requests`), `x-mockingbird` response header | automatic. The user-facing guide is [Admin controls](ADMIN_CONTROLS.md), with a page per control in `docs/admin-controls/`; `ADMIN_ROUTE_REFERENCE`, `CONTROL_HEADER_REFERENCE` and `ADMIN_CONTROL_PAGES` are the lists, and a test fails when a page misses a route or a header, or shows an example the runtime does not answer that way. |
 | Boot controls (`adminControls`), control headers (`x-mockingbird-time`, `-fault`, `-delay`, …) | automatic once your `createRuntime` forwards `adminControls` beside `adminKey` and `seed`, and your `./server` forwards `common.adminControls`. `packages/service/conformance` boots every emulator with them and fails when one does not. |
 | Generated ids that differ per boot (`--id-base`, `MOCKINGBIRD_ID_BASE`, a fleet `idBase`) | automatic: the CLI and fleet call `runtime.setIdBase` on the runtime your `serveTarget.create` returns, and `IdSequence` honors it. Ids you derive some other way, without an `IdSequence`, do not. |
 | Boot settings (`--settings`, `MOCKINGBIRD_SETTINGS`, a fleet entry's `settings`) | opt in. If the service has a settings document, give `serveTarget` a `parseSettings(raw)` that validates and returns it (throwing a message that names the bad field), and forward `common.settings` to your runtime's `settings` option. Without `parseSettings` the flag is refused. |

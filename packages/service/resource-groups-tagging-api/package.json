@@ -37,12 +37,17 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/resource-groups-tagging-api"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/resource-groups-tagging-api#readme",
+  "homepage": "https://mockingbird.codes/services/resource-groups-tagging-api",
   "keywords": [
     "mockingbird",
     "aws",
     "resource-groups-tagging-api",
-    "emulator"
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

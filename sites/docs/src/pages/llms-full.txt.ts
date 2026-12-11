@@ -1,14 +1,29 @@
 import catalog from "virtual:mockingbird/catalog"
 import type { APIRoute } from "astro"
-import { FLEET } from "../lib/content.ts"
+import { DEFINITION, FLEET } from "../lib/content.ts"
+import { FIRST_TEST } from "../lib/quick-start.ts"
 
 export const GET: APIRoute = () => {
   const parts = [
     "# Mockingbird",
     "",
+    `> ${DEFINITION}`,
+    "",
     "Every service README, generated from the packages. The HTML site is a view of this same text.",
     "",
-    "## Run the emulators as a fleet",
+    "## One emulator in a test",
+    "",
+    "```sh",
+    `npm install -D ${FIRST_TEST.packages.join(" ")}`,
+    "```",
+    "",
+    "```ts",
+    FIRST_TEST.code,
+    "```",
+    "",
+    `Run it with \`${FIRST_TEST.run}\`. Every HTTP emulator works the same way with its own SDK. Guide: https://mockingbird.codes/docs/getting-started`,
+    "",
+    "## Several emulators: a fleet",
     "",
     FLEET.intro,
     "",

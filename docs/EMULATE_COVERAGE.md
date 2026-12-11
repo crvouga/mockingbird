@@ -1,6 +1,6 @@
-# Emulate coverage audit
+# Emulate coverage audit: providers and parity
 
-Mockingbird covers the 14 public providers in [Emulate](https://emulate.dev/) and
+This audit records how Mockingbird covers the 14 public providers in [Emulate](https://emulate.dev/) and
 [vercel-labs/emulate](https://github.com/vercel-labs/emulate). The comparison target is the npm
 package `emulate@0.12.1`, pinned in `packages/parity/package-oracle/package.json` and `bun.lock`.
 Licensed handler sources are pinned to commit `c77cb73e7ab525c5260dd36c04c91a54a23e7e75`;
@@ -8,7 +8,7 @@ Licensed handler sources are pinned to commit `c77cb73e7ab525c5260dd36c04c91a54a
 
 The competitor is an independent test oracle. Its npm package is a development dependency of
 one private parity package. Public services expose vendor APIs through Mockingbird's existing
-Fetch runtime, SQLite namespaces, Timeline, clock, faults and admin controls. They do not import
+Fetch runtime, SQLite [namespaces](admin-controls/NAMESPACES.md), Timeline, clock, faults and [admin controls](ADMIN_CONTROLS.md). They do not import
 Emulate's runtime, CLI, server, adapters, persistence engine or npm package. Apache-2.0 source
 ports retain their attribution and license in every service that distributes them.
 

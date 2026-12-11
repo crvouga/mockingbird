@@ -1,6 +1,6 @@
-# Seed and determinism
+# Seed an emulator for deterministic responses
 
-Given the same boot controls and the same requests in the same order, an emulator answers the same bytes: ids, timestamps, which requests a fault hits, jitter, and the journal. The seed is what fixes every random choice.
+Given the same boot controls and the same requests in the same order, an emulator answers the same bytes. That covers ids, timestamps, which requests a fault hits, jitter, and the [journal](JOURNAL_AND_STATE.md). The seed is what fixes every random choice.
 
 <!-- search: seed deterministic determinism reproducible replay random rng flaky same ids stable repeatable -->
 
@@ -18,7 +18,7 @@ A seed is a number or a string. A string of digits is that number, so `--seed 7`
 
 ## Admin page
 
-**Overview** shows the namespace's seed and does not edit it. Change it with `PUT /__admin/controls` and `{"seed": …}`, from [Routes](REFERENCE.md#admin-page) or the API. [Reset](RESET.md#admin-page) returns the seed to the value the process booted with.
+**Overview** shows the [namespace](NAMESPACES.md)'s seed and does not edit it. Change it with `PUT /__admin/controls` and `{"seed": …}`, from [Routes](REFERENCE.md#admin-page) or the API. [Reset](RESET.md#admin-page) returns the seed to the value the process booted with.
 
 ## The recipe
 

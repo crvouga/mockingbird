@@ -2,7 +2,7 @@ import { createRequire } from "node:module"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { ModuleKind, ScriptTarget, transpileModule } from "typescript"
-import { CHECKOUT } from "../../src/lib/quick-start.ts"
+import { CHECKOUT, FIRST_TEST } from "../../src/lib/quick-start.ts"
 
 // Use Node's loader: Vite's config module runner is closed when pages load.
 // biome-ignore lint/suspicious/noExplicitAny: this executes the public, build-verified snippets.
@@ -69,5 +69,46 @@ export async function verifyCheckout(serviceDir: string): Promise<void> {
     }
   } finally {
     data.db.close()
+  }
+}
+
+/** The `vitest` the first test imports, reduced to what it calls. */
+const TEST_SHIM = `export const tests = []
+export const test = (name, fn) => { tests.push({ name, fn }) }
+export const expect = (actual) => ({
+  toMatchObject(expected) {
+    for (const [key, value] of Object.entries(expected)) {
+      if (actual?.[key] !== value) {
+        throw new Error(\`expected \${key} to be \${JSON.stringify(value)}, got \${JSON.stringify(actual?.[key])}\`)
+      }
+    }
+  },
+})`
+
+/** Runs the getting-started test file, as shown, against the built Stripe emulator. */
+export async function verifyFirstTest(serviceDir: string): Promise<void> {
+  // A fresh module per run, so a dev-server reload starts with no collected tests.
+  const shim = `data:text/javascript;base64,${Buffer.from(`${TEST_SHIM}\n// ${crypto.randomUUID()}`).toString("base64")}`
+  const sdk = pathToFileURL(
+    createRequire(join(serviceDir, "stripe", "package.json")).resolve(FIRST_TEST.sdk),
+  ).href
+  const emulator = pathToFileURL(join(serviceDir, "stripe", "dist/index.js")).href
+  const code = (FIRST_TEST.code as string)
+    .replaceAll(JSON.stringify(FIRST_TEST.emulator), JSON.stringify(emulator))
+    .replaceAll(JSON.stringify(FIRST_TEST.sdk), JSON.stringify(sdk))
+    .replaceAll(JSON.stringify(FIRST_TEST.runner), JSON.stringify(shim))
+  const source = transpileModule(`${code}\n// ${crypto.randomUUID()}`, {
+    compilerOptions: { module: ModuleKind.ESNext, target: ScriptTarget.ESNext },
+  }).outputText
+  await nativeImport(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`)
+  const { tests } = await nativeImport(shim)
+  if (tests.length !== 1)
+    throw new Error(`the first test defines ${tests.length} tests, expected 1`)
+  for (const { name, fn } of tests) {
+    try {
+      await fn()
+    } catch (error) {
+      throw new Error(`the getting-started test "${name}" fails: ${(error as Error).message}`)
+    }
   }
 }

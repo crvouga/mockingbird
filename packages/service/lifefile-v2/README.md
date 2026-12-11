@@ -1,6 +1,6 @@
 # @crvouga/mockingbird-service-lifefile-v2
 
-> Local emulators. Real API contracts. Part of [Mockingbird](https://github.com/crvouga/mockingbird).
+> **LifeFile API v2 emulator** in isomorphic TypeScript: it runs in-process in Node, Bun, browsers, and Workers, with no Docker and no network. Part of [Mockingbird](https://mockingbird.codes), a catalog of emulators for the services your code depends on. [Docs, operation coverage and a live playground](https://mockingbird.codes/services/lifefile-v2).
 
 Stateful emulator of **LifeFile API v2**, the order platform compounding pharmacies run on, for
 test suites and long-running local stacks. Its behaviour is matched to **recorded sandbox

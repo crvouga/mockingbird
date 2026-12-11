@@ -41,14 +41,19 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/elevenlabs"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/elevenlabs#readme",
+  "homepage": "https://mockingbird.codes/services/elevenlabs",
   "keywords": [
     "mockingbird",
     "service",
     "elevenlabs",
     "text-to-speech",
     "tts",
-    "testing"
+    "testing",
+    "emulator",
+    "mock",
+    "fake",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

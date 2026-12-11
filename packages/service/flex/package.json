@@ -37,7 +37,7 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/flex"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/flex#readme",
+  "homepage": "https://mockingbird.codes/services/flex",
   "keywords": [
     "mockingbird",
     "service",
@@ -46,7 +46,13 @@
     "hsa",
     "fsa",
     "payments",
-    "checkout"
+    "checkout",
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

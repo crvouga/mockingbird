@@ -2,13 +2,14 @@
 import catalog from "virtual:mockingbird/catalog"
 import GuideArticle from "../components/GuideArticle.astro"
 import Base from "../layouts/Base.astro"
+import { articleNode, breadcrumbNode } from "../lib/structured-data.ts"
 import { Actions, ButtonLink } from "../ui/primitives.tsx"
 
 const guide = catalog.guides.find((g) => g.file === "WHY")
 if (!guide) throw new Error("docs/WHY.md is missing: the /why page renders it")
 ---
 
-<Base title={guide.title} description={guide.summary} markdown={`/docs/${guide.slug}.md`} type="article">
+<Base title={guide.title} description={guide.summary} markdown={`/docs/${guide.slug}.md`} type="article" jsonLd={[articleNode(guide, "/why"), breadcrumbNode([{ name: guide.title }])]}>
   <GuideArticle guide={guide} repo={catalog.repo}>
     <Actions className="mt-12">
       <ButtonLink href="/services" variant="primary" arrow>Browse the {catalog.totals.services} emulators</ButtonLink>

@@ -1,6 +1,6 @@
 # @crvouga/mockingbird-service-unsplash
 
-> Local emulators. Real API contracts. Part of [Mockingbird](https://github.com/crvouga/mockingbird).
+> **Unsplash emulator** in isomorphic TypeScript: it runs in-process in Node, Bun, browsers, and Workers, with no Docker and no network. Part of [Mockingbird](https://mockingbird.codes), a catalog of emulators for the services your code depends on. [Docs, operation coverage and a live playground](https://mockingbird.codes/services/unsplash).
 
 WIP Unsplash v1 photo search with deterministic results and synthetic local image bytes.
 

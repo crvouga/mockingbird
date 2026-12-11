@@ -1,6 +1,6 @@
-# Snapshot and restore
+# Snapshot and restore emulator state
 
-A snapshot is a saved copy of a whole namespace. Take one after setting up the state a test needs, and restore it before each test: the namespace goes back to exactly that state, so the requests that follow give the same responses every time.
+A snapshot is a saved copy of a whole [namespace](NAMESPACES.md). Take one after setting up the state a test needs, and restore it before each test: the namespace goes back to exactly that state, so the requests that follow give the same responses every time.
 
 <!-- search: snapshot snapshots restore save load rollback roll back baseline fixture seed data export import backup state dump admin page ui button -->
 

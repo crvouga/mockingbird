@@ -8,10 +8,14 @@ import { ServiceGrid, type ServiceSummary } from "./service-card.tsx"
 export function DocsIndexHeader() {
   return (
     <PageHeader
-      title="Docs"
+      title="Documentation"
       description={
         <>
-          Guides for using, testing and contributing to Mockingbird, from{" "}
+          Guides for using, testing and contributing to Mockingbird emulators. New here? Start with{" "}
+          <Link href="/docs/getting-started" className="text-sm">
+            getting started
+          </Link>
+          : a passing test against one emulator. The guides come from{" "}
           <code className="font-mono">docs/</code>, as rendered on GitHub. Read each emulator’s
           README on its{" "}
           <Link href="/services" className="text-sm">

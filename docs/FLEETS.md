@@ -1,8 +1,9 @@
-# Fleets
+# Fleets: run every emulator from one mockingbird.json
 
-A fleet is the recommended way to run Mockingbird: one `mockingbird.json`, one process, every
-emulator your application calls on its own port, one controller that resets and snapshots them
-together, and one dashboard for their admin UIs and the notifications your app sent.
+A fleet is a set of emulators started together from one `mockingbird.json`, and it is the
+recommended way to run Mockingbird. One process runs every emulator your application calls on its
+own port, one controller resets and snapshots them together, and one dashboard shows their admin
+UIs and the notifications your app sent.
 
 <!-- search: fleet mockingbird.json mockingbird-fleet serve dashboard ready file connections controller namespace reset snapshot ports -->
 
@@ -41,7 +42,7 @@ the same steps.
 | --- | --- |
 | One config, one process | `services` lists every emulator; Ctrl+C stops them all |
 | A port per emulator | A fixed `port`, or `0` for a free one; the ready file lists what was bound |
-| One controller | `control.port`, then `/__admin/fleet`: reset, snapshot, restore, clock, namespaces |
+| One controller | `control.port`, then `/__admin/fleet`: reset, snapshot, restore, clock, [namespaces](admin-controls/NAMESPACES.md) |
 | One dashboard | `--dashboard`: every admin UI on one page |
 | Notifications | The same `--dashboard`: phone, inbox and chat views, and a JSON API for tests |
 
@@ -291,7 +292,7 @@ checkpoints 404, conflicting/active work 409, and failed transactions 500. Unkno
 non-string or over-256-character labels, and service selection on checkpoint restore are rejected
 before any checkpoint/mutation. Restore always covers the checkpoint's recorded services.
 Numeric protocol seeds must be finite. Ready/private output destinations must differ after path
-and symlink resolution. Common configuration, policies, target loading and control documents are preflighted before any listener starts; service factory failures close all started listeners.
+and symlink resolution. Common configuration, policies, target loading and [control documents](admin-controls/CONTROL_DOCUMENT.md) are preflighted before any listener starts; service factory failures close all started listeners.
 Startup failures retain their cause and install remediation. Shutdown attempts every child and
 returns a failing exit status if any child fails to close.
 

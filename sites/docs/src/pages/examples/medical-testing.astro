@@ -4,6 +4,7 @@ import { highlightSource } from "../../../integrations/catalog/markdown.ts"
 import ExampleLauncher from "../../components/ExampleLauncher.astro"
 import Base from "../../layouts/Base.astro"
 import { APP_EXAMPLES } from "../../lib/appExamples.ts"
+import { breadcrumbNode } from "../../lib/structured-data.ts"
 import {
   MedicalTestingCapabilities,
   MedicalTestingHowTo,
@@ -21,7 +22,11 @@ const services: Record<string, ServiceRef> = Object.fromEntries(
 const runHtml = await highlightSource(example.runCommand, "bash")
 ---
 
-<Base title={example.title} description={example.description}>
+<Base
+  title={example.title}
+  description={example.description}
+  jsonLd={[breadcrumbNode([{ name: "Examples", path: "/examples" }, { name: example.title }])]}
+>
   <MedicalTestingIntro example={example} services={services} />
   <MedicalTestingCapabilities />
   <MedicalTestingHowTo />

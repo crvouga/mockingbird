@@ -1,133 +1,161 @@
-# Getting started
+# Getting started: your first test against an emulator
 
-Run the emulators your application depends on as a fleet: one `mockingbird.json`, one command, each emulator on its own port, and one dashboard for their admin UIs and the notifications your app sends. A fleet is the recommended way to use Mockingbird; a single emulator and in-process use come after it on this page.
+Install one emulator, point the vendor's own SDK at it, and run a passing test, with no Docker, no network and no vendor account.
 
-<!-- search: quick start install fleet mockingbird.json mockingbird-fleet serve dashboard ready file ports base url sdk in-process createRuntime serve one emulator -->
+<!-- search: quick start first test install vitest stripe sdk in-process createRuntime fetch serve one emulator fleet mockingbird.json -->
 
-## Choose your emulators
+An emulator is an npm package that answers the same HTTP requests as a real service (Stripe,
+Twilio, Amazon S3 and [the rest of the catalog](https://mockingbird.codes/services)) from state
+it keeps in memory. It is written in isomorphic TypeScript: the same package runs in-process in Node 22+,
+Bun 1.2+, browsers, and Workers. This page uses the Stripe emulator; every other HTTP emulator works
+the same way with its own SDK.
 
-Browse the [emulator catalog](https://mockingbird.codes/services) for your vendors and
-databases. Read each package README and coverage matrix before relying on an operation. HTTP
-emulators expose a Fetch handler; database emulators expose their documented SQL or protocol
-interfaces. Each package declares the vendor surface it implements and its parity evidence.
+## 1. Install
 
-## Featured emulators
-
-The docs star four featured emulators as starting points for common integrations:
-
-- ⭐ [Stripe](https://mockingbird.codes/services/stripe): payments, billing, and webhooks.
-- ⭐ [PostgreSQL](https://mockingbird.codes/services/postgres): SQL data and a compatible wire protocol.
-- ⭐ [Amazon S3](https://mockingbird.codes/services/s3): buckets and object storage.
-- ⭐ [Junction](https://mockingbird.codes/services/junction): healthcare integrations and lab orders.
-
-Use the [Featured filter](https://mockingbird.codes/services?featured=1) to find them in the catalog. Stars mark editorial selections; check each emulator's coverage and parity separately.
-
-## Run a fleet
-
-This fleet runs Stripe for payments, Twilio for SMS and WhatsApp, and Resend for email. Swap in
-the emulators your app calls: a service is named by its package suffix
-(`@crvouga/mockingbird-service-stripe` is `stripe`). Node 22 or newer.
-
-1. **Install** the fleet tool and one package per emulator:
-
-   ```bash
-   npm install -D @crvouga/mockingbird-fleet @crvouga/mockingbird-service-stripe @crvouga/mockingbird-service-twilio @crvouga/mockingbird-service-resend
-   ```
-
-2. **Declare** the fleet in `mockingbird.json`, next to your `package.json`:
-
-   ```json
-   {
-     "control": { "port": 9000 },
-     "services": {
-       "stripe": { "port": 9001 },
-       "twilio": { "port": 9002 },
-       "resend": { "port": 9003 }
-     }
-   }
-   ```
-
-3. **Start** it. One process runs every emulator, the controller and the dashboard; Ctrl+C stops them all:
-
-   ```bash
-   npx mockingbird-fleet serve --config mockingbird.json --dashboard --ready-file ready.json
-   # fleet ready: http://127.0.0.1:9000/__admin/fleet
-   # dashboard:   http://127.0.0.1:8790
-   ```
-
-4. **Point your app at it.** `ready.json` has every emulator's URL as `services.<name>.url`. Set
-   each SDK's base URL to it, with any synthetic key; no vendor account is needed:
-
-   ```bash
-   STRIPE_API_HOST=127.0.0.1 STRIPE_API_PORT=9001 STRIPE_API_PROTOCOL=http   # new Stripe(key, { host, port, protocol })
-   TWILIO_API_BASE_URL=http://127.0.0.1:9002                                 # twilioMockUrl(uri, base)
-   RESEND_BASE_URL=http://127.0.0.1:9003                                     # read by the resend SDK itself
-   ```
-
-   The variable names are your application's own, except `RESEND_BASE_URL`. Each
-   [package README](https://mockingbird.codes/services) shows the SDK option to set.
-
-5. **Open the dashboard** at `http://127.0.0.1:8790`. The **Emulators** tab is every emulator's
-   admin UI: state, clock, faults, request journal and snapshots. The **Notifications** tab shows
-   every SMS, WhatsApp message, email, push and chat message your app sent, on a phone, a webmail
-   inbox and a chat window.
-
-Send a text through the Twilio emulator and watch it arrive in the Notifications tab:
+Install the emulator, the official SDK it stands in for, and a test runner:
 
 ```bash
-curl http://127.0.0.1:9002/api/2010-04-01/Accounts/AC00000000000000000000000000000000/Messages.json \
-  -u AC00000000000000000000000000000000:fixture-token \
-  --data-urlencode "To=+12025550123" --data-urlencode "From=+12025550100" \
-  --data-urlencode "Body=Your code is 123456"
+npm install -D @crvouga/mockingbird-service-stripe stripe vitest
 ```
 
-### What the fleet gives you
+## 2. Write a test
 
-- **One config, one process.** `mockingbird.json` is the whole stack: HTTP emulators, PostgreSQL
-  and Redis. A failed boot names the service and closes the listeners that already started.
-- **A port per emulator.** Each emulator has its own listener. Give it a fixed port, or
-  `"port": 0` for a free one so parallel fleets never collide; `ready.json` (`--ready-file`, or
-  `--ready-json` on standard output) lists the URLs that were actually bound.
-- **One controller.** `http://127.0.0.1:9000/__admin/fleet` resets, snapshots and restores a
-  namespace across every emulator in one call, and moves their clocks together.
-- **One dashboard.** `--dashboard` serves every emulator's admin UI from one origin, with no
-  further install. `--dashboard-port <n>` moves it; `"dashboard": true` in the config turns it on
-  without a flag.
-- **Notifications, with the same flag.** The Notifications tab reads the Twilio, Resend, FCM, SES,
-  SNS, Customer.io, Mailosaur, Slack and Cognito emulators in the fleet. Tests read the same messages from
-  the dashboard's JSON API: `GET http://127.0.0.1:8790/api/wait?to=%2B12025550123`. See
-  [Notifications](NOTIFICATIONS.md).
+Save this as `stripe.test.ts`:
 
-### Control the fleet
+```ts
+import Stripe from "stripe"
+import { expect, test } from "vitest"
+import { createRuntime } from "@crvouga/mockingbird-service-stripe"
 
-The controller applies one operation to every emulator. Between tests:
+// The Stripe emulator, inside the test process: no server, no network, no Stripe account.
+const emulator = createRuntime()
+
+// The official Stripe SDK. Only its HTTP client changes: requests go to the emulator.
+const stripe = new Stripe("sk_test_mockingbird", {
+  httpClient: Stripe.createFetchHttpClient((url: string, init: RequestInit) =>
+    emulator.fetch(new Request(url, init)),
+  ),
+})
+
+test("creates a customer and reads it back", async () => {
+  const created = await stripe.customers.create({ email: "ada@example.com" })
+  const found = await stripe.customers.retrieve(created.id)
+  expect(found).toMatchObject({ id: created.id, email: "ada@example.com" })
+})
+```
+
+`createRuntime()` starts the emulator inside the test process and returns its `fetch`. The SDK's
+`httpClient` is the one option that changes: the Stripe SDK sends its requests to that `fetch`
+instead of `api.stripe.com`, and the emulator answers with the same JSON, status codes and errors.
+
+## 3. Run it
 
 ```bash
-# Every emulator back to its boot state
-curl -X POST http://127.0.0.1:9000/__admin/fleet/namespaces/default/reset
-
-# Save the whole fleet, then put it back
-curl -X POST http://127.0.0.1:9000/__admin/fleet/namespaces/default/snapshots
-curl -X POST http://127.0.0.1:9000/__admin/fleet/namespaces/default/snapshots/<id>/restore
+npx vitest run
 ```
 
-Each emulator also answers its own [admin controls](ADMIN_CONTROLS.md) on its own port
-(`http://127.0.0.1:9001/__admin/...`), and a request can pick a
-[namespace](admin-controls/NAMESPACES.md) with `x-mockingbird-namespace`, so parallel test workers
-share one fleet without sharing state. [Fleets](FLEETS.md) covers the configuration, discovery,
-the controller's routes, archives and the dashboard.
+```text
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+```
 
-## Other ways to run it
+The customer was created and read back by the Stripe SDK, against state the emulator holds in
+memory. Nothing left the process, and the next `createRuntime()` starts from the same boot state.
 
-A fleet is the default. Use one of these when it is more than the job needs:
+## Use another emulator
 
-| Way | Use it when | Where |
-| --- | --- | --- |
-| In-process, in a test | The test can hand the SDK a `fetch`; no port, no server | [Run in-process](#run-in-process-in-a-test) |
-| One emulator on a port | The app talks to one vendor | [Serve one emulator](#serve-an-emulator-on-a-local-port) |
-| Mounted in your app | The emulator should share your app's origin | [Mount an emulator](#mount-an-emulator-inside-your-app) |
-| A fleet from code | A test runner's global setup should own the fleet | [`startFleet`](FLEETS.md#dashboard) |
-| In a container | The fleet ships as one image | [Single-container reference](../packages/examples/fleet-reference/README.md) |
+Every HTTP emulator has the same `createRuntime().fetch(request)` entry point. Each one's page in
+the [emulator catalog](https://mockingbird.codes/services) leads with its install command and a
+usage example with that vendor's own SDK, then lists the operations it supports and the ones it
+does not. Database emulators expose their documented SQL or wire protocol instead of `fetch`.
+
+Starting points for common integrations:
+
+- [Stripe emulator](https://mockingbird.codes/services/stripe): payments, billing, and webhooks.
+- [PostgreSQL emulator](https://mockingbird.codes/services/postgres): the PostgreSQL SQL dialect, in memory, with an optional wire-protocol server.
+- [Amazon S3 emulator](https://mockingbird.codes/services/s3): buckets and object storage.
+- [Twilio emulator](https://mockingbird.codes/services/twilio): Verify, Lookup, Messaging and voice.
+
+Read each package README and its coverage notes before relying on an operation: each package
+declares the vendor surface it implements and the evidence for its parity.
+
+## Next steps
+
+Once a test passes, these cover the other ways to run emulators and to control them:
+
+- [Serve an emulator on a local port](#serve-an-emulator-on-a-local-port), when your app takes a base URL instead of a `fetch`.
+- [Control an emulator](#control-an-emulator): reset, snapshot, move the clock and inject faults between tests.
+- [Build a checkout in-process](#run-in-process-in-a-test) with the PostgreSQL and Stripe emulators together.
+- [Mount an emulator inside your app](#mount-an-emulator-inside-your-app), under your own origin.
+- [Run a fleet](#run-a-fleet): several emulators from one `mockingbird.json`, each on its own port, with one dashboard.
+
+## Serve an emulator on a local port
+
+When the app talks to one vendor, serve that emulator alone. Every service package has a CLI:
+
+```bash
+npx mockingbird-stripe serve --port 8787
+```
+
+Point your SDK's base URL at the printed endpoint. HTTP emulators share the same
+[admin controls](ADMIN_CONTROLS.md) under `/__admin`:
+
+| Route | Purpose |
+| --- | --- |
+| `GET /__admin/health` | Readiness |
+| `GET /__admin` | Every route and control header, with a summary each |
+| `GET /__admin/controls` | The namespace's seed, clock, latency, faults and snapshots. [Control document](admin-controls/CONTROL_DOCUMENT.md) |
+| `POST /__admin/reset` | Return the namespace to its boot state. [Reset](admin-controls/RESET.md) |
+| `POST /__admin/snapshots` | Save the namespace. [Snapshot and restore](admin-controls/SNAPSHOT_AND_RESTORE.md) |
+| `POST /__admin/snapshots/<id>/restore` | Put that namespace back. Same page: the admin screen is **Snapshot & restore** |
+| `POST /__admin/clock` | Set, freeze or advance time. [Clock](admin-controls/CLOCK.md) |
+| `POST /__admin/faults` | Make requests fail. [Faults](admin-controls/FAULTS.md) |
+| `GET /__admin/state` | Collections and stored records. [Journal, metrics and state](admin-controls/JOURNAL_AND_STATE.md) |
+| `GET /__admin/requests` | Request journal |
+| `GET /__admin/ui` | Interactive runtime administration |
+
+## Control an emulator
+
+The same controls apply at boot, over `/__admin`, and in request headers. Start with a frozen
+clock and a seed, then let each test isolate, shape and rewind its own state:
+
+```bash
+npx mockingbird-stripe serve --port 8787 --seed 7 --clock 2030-01-01T00:00:00Z --freeze
+```
+
+```ts
+// Each worker gets its own records, clock, faults and ids.
+const headers = { "x-mockingbird-namespace": `worker-${workerId}` }
+
+// Fail the next charge, then prove the retry works.
+await fetch("http://localhost:8787/__admin/faults", {
+  method: "POST",
+  headers: { ...headers, "content-type": "application/json" },
+  body: JSON.stringify({ preset: "rate_limited", count: 1 }),
+})
+
+// Or shape one request from its own headers.
+await fetch("http://localhost:8787/v1/customers", {
+  headers: { ...headers, authorization: "Bearer sk_test_mockingbird", "x-mockingbird-delay": "2s" },
+})
+
+// Between tests: back to exactly the boot state.
+await fetch("http://localhost:8787/__admin/reset", { method: "POST", headers })
+```
+
+Each control has its own page with its full interface:
+[namespaces](admin-controls/NAMESPACES.md), [reset](admin-controls/RESET.md),
+[snapshot and restore](admin-controls/SNAPSHOT_AND_RESTORE.md) (`POST /__admin/snapshots/<id>/restore`, or **Restore** on the **Snapshot & restore** screen), [clock](admin-controls/CLOCK.md),
+[checkpoints and branches](admin-controls/CHECKPOINTS_AND_BRANCHES.md),
+[faults](admin-controls/FAULTS.md), [latency and timeouts](admin-controls/LATENCY_AND_TIMEOUTS.md),
+[seed and determinism](admin-controls/SEED_AND_DETERMINISM.md),
+[boot](admin-controls/BOOT.md) and [request headers](admin-controls/REQUEST_HEADERS.md).
+[Admin controls](ADMIN_CONTROLS.md) is the map, and the
+[reference](admin-controls/REFERENCE.md) lists every route and header.
+
+Use `adminPrefix` or `--admin-prefix` to relocate the control routes. Configure an admin
+key when you need one; see [Authoring a service](AUTHORING_A_SERVICE.md) for the shared
+control interface and [Fleets](FLEETS.md) for coordinating several emulators.
 
 ## Run in-process, in a test
 
@@ -255,74 +283,6 @@ The client prints `201` and `succeeded`. The paid order remains in PostgreSQL, a
 
 When your SDK accepts a Fetch implementation, inject the emulator's handler as documented in the service guide. When the SDK requires a base URL, [run a fleet](#run-a-fleet) or start a single listening server.
 
-## Serve an emulator on a local port
-
-When the app talks to one vendor, serve that emulator alone. Every service package has a CLI:
-
-```bash
-npx mockingbird-stripe serve --port 8787
-```
-
-Point your SDK's base URL at the printed endpoint. HTTP emulators share the same
-[admin controls](ADMIN_CONTROLS.md) under `/__admin`:
-
-| Route | Purpose |
-| --- | --- |
-| `GET /__admin/health` | Readiness |
-| `GET /__admin` | Every route and control header, with a summary each |
-| `GET /__admin/controls` | The namespace's seed, clock, latency, faults and snapshots. [Control document](admin-controls/CONTROL_DOCUMENT.md) |
-| `POST /__admin/reset` | Return the namespace to its boot state. [Reset](admin-controls/RESET.md) |
-| `POST /__admin/snapshots` | Save the namespace. [Snapshot and restore](admin-controls/SNAPSHOT_AND_RESTORE.md) |
-| `POST /__admin/snapshots/<id>/restore` | Put that namespace back. Same page: the admin screen is **Snapshot & restore** |
-| `POST /__admin/clock` | Set, freeze or advance time. [Clock](admin-controls/CLOCK.md) |
-| `POST /__admin/faults` | Make requests fail. [Faults](admin-controls/FAULTS.md) |
-| `GET /__admin/state` | Collections and stored records. [Journal, metrics and state](admin-controls/JOURNAL_AND_STATE.md) |
-| `GET /__admin/requests` | Request journal |
-| `GET /__admin/ui` | Interactive runtime administration |
-
-## Control an emulator
-
-The same controls apply at boot, over `/__admin`, and in request headers. Start with a frozen
-clock and a seed, then let each test isolate, shape and rewind its own state:
-
-```bash
-npx mockingbird-stripe serve --port 8787 --seed 7 --clock 2030-01-01T00:00:00Z --freeze
-```
-
-```ts
-// Each worker gets its own records, clock, faults and ids.
-const headers = { "x-mockingbird-namespace": `worker-${workerId}` }
-
-// Fail the next charge, then prove the retry works.
-await fetch("http://localhost:8787/__admin/faults", {
-  method: "POST",
-  headers: { ...headers, "content-type": "application/json" },
-  body: JSON.stringify({ preset: "rate_limited", count: 1 }),
-})
-
-// Or shape one request from its own headers.
-await fetch("http://localhost:8787/v1/customers", {
-  headers: { ...headers, authorization: "Bearer sk_test_mockingbird", "x-mockingbird-delay": "2s" },
-})
-
-// Between tests: back to exactly the boot state.
-await fetch("http://localhost:8787/__admin/reset", { method: "POST", headers })
-```
-
-Each control has its own page with its full interface:
-[namespaces](admin-controls/NAMESPACES.md), [reset](admin-controls/RESET.md),
-[snapshot and restore](admin-controls/SNAPSHOT_AND_RESTORE.md) (`POST /__admin/snapshots/<id>/restore`, or **Restore** on the **Snapshot & restore** screen), [clock](admin-controls/CLOCK.md),
-[checkpoints and branches](admin-controls/CHECKPOINTS_AND_BRANCHES.md),
-[faults](admin-controls/FAULTS.md), [latency and timeouts](admin-controls/LATENCY_AND_TIMEOUTS.md),
-[seed and determinism](admin-controls/SEED_AND_DETERMINISM.md),
-[boot](admin-controls/BOOT.md) and [request headers](admin-controls/REQUEST_HEADERS.md).
-[Admin controls](ADMIN_CONTROLS.md) is the map, and the
-[reference](admin-controls/REFERENCE.md) lists every route and header.
-
-Use `adminPrefix` or `--admin-prefix` to relocate the control routes. Configure an admin
-key when you need one; see [Authoring a service](AUTHORING_A_SERVICE.md) for the shared
-control interface and [Fleets](FLEETS.md) for coordinating several emulators.
-
 ## Mount an emulator inside your app
 
 HTTP runtimes expose `mount(prefix)`, which shares the runtime's state and controls while
@@ -354,6 +314,120 @@ admin UI stay under that path. Absolute OAuth callback URLs keep their configure
 Non-HTML binary and streaming responses pass through; HTML pages are rewritten. An explicit `baseUrl` overrides the advertised
 origin, for example when a reverse proxy provides the public address. Socket Mode still uses
 Slack's Node listener.
+
+## Run a fleet
+
+A fleet is several emulators started together from one `mockingbird.json`: one command starts
+each emulator on its own port, with one controller to reset, snapshot and
+[namespace](admin-controls/NAMESPACES.md) them together, and one dashboard for their admin UIs
+and the notifications your app sends. Use it when your app talks to more than one service, or
+when it takes base URLs rather than a `fetch`.
+
+This fleet runs Stripe for payments, Twilio for SMS and WhatsApp, and Resend for email. Swap in
+the emulators your app calls: a service is named by its package suffix
+(`@crvouga/mockingbird-service-stripe` is `stripe`). Node 22 or newer.
+
+1. **Install** the fleet tool and one package per emulator:
+
+   ```bash
+   npm install -D @crvouga/mockingbird-fleet @crvouga/mockingbird-service-stripe @crvouga/mockingbird-service-twilio @crvouga/mockingbird-service-resend
+   ```
+
+2. **Declare** the fleet in `mockingbird.json`, next to your `package.json`:
+
+   ```json
+   {
+     "control": { "port": 9000 },
+     "services": {
+       "stripe": { "port": 9001 },
+       "twilio": { "port": 9002 },
+       "resend": { "port": 9003 }
+     }
+   }
+   ```
+
+3. **Start** it. One process runs every emulator, the controller and the dashboard; Ctrl+C stops them all:
+
+   ```bash
+   npx mockingbird-fleet serve --config mockingbird.json --dashboard --ready-file ready.json
+   # fleet ready: http://127.0.0.1:9000/__admin/fleet
+   # dashboard:   http://127.0.0.1:8790
+   ```
+
+4. **Point your app at it.** `ready.json` has every emulator's URL as `services.<name>.url`. Set
+   each SDK's base URL to it, with any synthetic key; no vendor account is needed:
+
+   ```bash
+   STRIPE_API_HOST=127.0.0.1 STRIPE_API_PORT=9001 STRIPE_API_PROTOCOL=http   # new Stripe(key, { host, port, protocol })
+   TWILIO_API_BASE_URL=http://127.0.0.1:9002                                 # twilioMockUrl(uri, base)
+   RESEND_BASE_URL=http://127.0.0.1:9003                                     # read by the resend SDK itself
+   ```
+
+   The variable names are your application's own, except `RESEND_BASE_URL`. Each
+   [package README](https://mockingbird.codes/services) shows the SDK option to set.
+
+5. **Open the dashboard** at `http://127.0.0.1:8790`. The **Emulators** tab is every emulator's
+   admin UI: state, clock, faults, request journal and snapshots. The **Notifications** tab shows
+   every SMS, WhatsApp message, email, push and chat message your app sent, on a phone, a webmail
+   inbox and a chat window.
+
+Send a text through the Twilio emulator and watch it arrive in the Notifications tab:
+
+```bash
+curl http://127.0.0.1:9002/api/2010-04-01/Accounts/AC00000000000000000000000000000000/Messages.json \
+  -u AC00000000000000000000000000000000:fixture-token \
+  --data-urlencode "To=+12025550123" --data-urlencode "From=+12025550100" \
+  --data-urlencode "Body=Your code is 123456"
+```
+
+### What the fleet gives you
+
+- **One config, one process.** `mockingbird.json` is the whole stack: HTTP emulators, PostgreSQL
+  and Redis. A failed boot names the service and closes the listeners that already started.
+- **A port per emulator.** Each emulator has its own listener. Give it a fixed port, or
+  `"port": 0` for a free one so parallel fleets never collide; `ready.json` (`--ready-file`, or
+  `--ready-json` on standard output) lists the URLs that were actually bound.
+- **One controller.** `http://127.0.0.1:9000/__admin/fleet` resets, snapshots and restores a
+  namespace across every emulator in one call, and moves their clocks together.
+- **One dashboard.** `--dashboard` serves every emulator's admin UI from one origin, with no
+  further install. `--dashboard-port <n>` moves it; `"dashboard": true` in the config turns it on
+  without a flag.
+- **Notifications, with the same flag.** The Notifications tab reads the Twilio, Resend, FCM, SES,
+  SNS, Customer.io, Mailosaur, Slack and Cognito emulators in the fleet. Tests read the same messages from
+  the dashboard's JSON API: `GET http://127.0.0.1:8790/api/wait?to=%2B12025550123`. See
+  [Notifications](NOTIFICATIONS.md).
+
+### Control the fleet
+
+The controller applies one operation to every emulator. Between tests:
+
+```bash
+# Every emulator back to its boot state
+curl -X POST http://127.0.0.1:9000/__admin/fleet/namespaces/default/reset
+
+# Save the whole fleet, then put it back
+curl -X POST http://127.0.0.1:9000/__admin/fleet/namespaces/default/snapshots
+curl -X POST http://127.0.0.1:9000/__admin/fleet/namespaces/default/snapshots/<id>/restore
+```
+
+Each emulator also answers its own [admin controls](ADMIN_CONTROLS.md) on its own port
+(`http://127.0.0.1:9001/__admin/...`), and a request can pick a
+[namespace](admin-controls/NAMESPACES.md) with `x-mockingbird-namespace`, so parallel test workers
+share one fleet without sharing state. [Fleets](FLEETS.md) covers the configuration, discovery,
+the controller's routes, archives and the dashboard.
+
+## Other ways to run it
+
+Every way to run an emulator, and when to use it:
+
+| Way | Use it when | Where |
+| --- | --- | --- |
+| A fleet | The app talks to several services, each at a base URL | [Run a fleet](#run-a-fleet) |
+| In-process, in a test | The test can hand the SDK a `fetch`; no port, no server | [Run in-process](#run-in-process-in-a-test) |
+| One emulator on a port | The app talks to one vendor | [Serve one emulator](#serve-an-emulator-on-a-local-port) |
+| Mounted in your app | The emulator should share your app's origin | [Mount an emulator](#mount-an-emulator-inside-your-app) |
+| A fleet from code | A test runner's global setup should own the fleet | [`startFleet`](FLEETS.md#dashboard) |
+| In a container | The fleet ships as one image | [Single-container reference](../packages/examples/fleet-reference/README.md) |
 
 ## Load synthetic provider fixtures
 

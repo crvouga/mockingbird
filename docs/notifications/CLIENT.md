@@ -1,6 +1,6 @@
-# Client and in-process harness
+# Notifications client and in-process harness
 
-Read what your application sent from a test, with no browser: wait for a text, pull the one-time code out of it, or check an email's HTML. Use `NotificationClient` against a running harness, or run the harness inside the test process.
+Read what your application sent from a test, with no browser: wait for a text, pull the one-time code out of it, or check an email's HTML. Use `NotificationClient` against a running [notifications harness](../NOTIFICATIONS.md), or run the harness inside the test process.
 
 <!-- search: NotificationClient waitFor waitForCode list latest link createNotificationHarness in-process harness test bun test vitest jest one-time code otp sync -->
 
@@ -29,7 +29,7 @@ const url = notifications.link({ id: invite?.id })
 | `waitFor(filter, {timeoutMs, count})` | Resolves once `count` (default 1) match; throws with what was found after the timeout. |
 | `waitForCode(to)` | Waits for an SMS to `to` and returns its one-time code (the Twilio Verify code, or the first run of 4 to 8 digits); throws when it has none. |
 | `sources()` | Each emulator the harness reads, with its count and last error. |
-| `link({ channel, to, id })` | A URL to the [devices](DEVICES.md) page, opened on one device, recipient or notification, in the client's namespace. |
+| `link({ channel, to, id })` | A URL to the [devices](DEVICES.md) page, opened on one device, recipient or notification, in the client's [namespace](../admin-controls/NAMESPACES.md). |
 
 A filter takes `channel` (`sms`, `email`, `push`, `chat`), `service`, `source`, `namespace`, `to`, `contains` and `since`, as the [HTTP API](HTTP_API.md) does.
 

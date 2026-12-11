@@ -1,6 +1,6 @@
 # @crvouga/mockingbird-service-stripe
 
-> Local emulators. Real API contracts. Part of [Mockingbird](https://github.com/crvouga/mockingbird).
+> **Stripe emulator** in isomorphic TypeScript: it runs in-process in Node, Bun, browsers, and Workers, with no Docker and no network. Part of [Mockingbird](https://mockingbird.codes), a catalog of emulators for the services your code depends on. [Docs, operation coverage and a live playground](https://mockingbird.codes/services/stripe).
 
 Stateful, in-process emulator of the [Stripe API](https://docs.stripe.com/api) for test suites: accounts
 chosen by API key, customers and balances, payment methods, payment and setup intents, charges,
@@ -41,10 +41,30 @@ npx mockingbird-stripe serve --config mockingbird.json   # every service in one 
 import Stripe from "stripe"
 import { createRuntime } from "@crvouga/mockingbird-service-stripe"
 
+// The emulator, inside this process: no server, no network, no Stripe account.
+const emulator = createRuntime()
+
+// The Stripe SDK your application already uses. Only its HTTP client changes:
+// requests reach the emulator in this process instead of api.stripe.com.
+const stripe = new Stripe("sk_test_mockingbird", {
+  httpClient: Stripe.createFetchHttpClient((url: string, init: RequestInit) =>
+    emulator.fetch(new Request(url, init)),
+  ),
+})
+const customer = await stripe.customers.create({ email: "ada@example.com" })
+console.log(customer.id) // cus_…
+```
+
+Several accounts, each chosen by the API key a request carries:
+
+```ts
+import Stripe from "stripe"
+import { createRuntime } from "@crvouga/mockingbird-service-stripe"
+
 // Test setup: the emulator, with one account per API key the app uses.
 const emulator = createRuntime({
   accounts: [
-    // Legacy STRIPE_API_KEY, STRIPE_MSO_API_KEY and the EMR key all act as MSO and share state.
+    // Several keys can share one account and its state.
     { id: "acct_mso", keys: ["sk_test_legacy", "sk_test_mso", "sk_test_emr", "pk_test_mso"], corpus: true },
     { id: "acct_pc", keys: ["sk_test_pc"] },
     { id: "acct_pp", keys: ["sk_test_pp"], apiVersion: "2025-02-24.acacia" },

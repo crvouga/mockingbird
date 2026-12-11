@@ -3,6 +3,7 @@ import catalog from "virtual:mockingbird/catalog"
 import { PageHeader } from "@crvouga/mockingbird-ui/react"
 import Base from "../layouts/Base.astro"
 import { CATEGORIES, type CategorySlug } from "../lib/categories.ts"
+import { breadcrumbNode } from "../lib/structured-data.ts"
 import { CoverageLegend, type CoverageRow, CoverageTable } from "../ui/coverage.tsx"
 
 const { services, totals } = catalog
@@ -21,7 +22,7 @@ const rows: CoverageRow[] = services.map((s) => ({
 }))
 ---
 
-<Base title="Coverage" description="Operations emulated and surfaces shipped by every Mockingbird service, computed from the packages at build time.">
+<Base title="Emulator coverage: operations emulated per service" description="Operations emulated and surfaces shipped by every Mockingbird emulator, computed from the packages at build time." jsonLd={[breadcrumbNode([{ name: "Emulators", path: "/services" }, { name: "Coverage" }])]}>
   <PageHeader
     title="Coverage"
     description={`${totals.services} emulators. Each one declares its own parity, and every emulator is isomorphic: the same package runs in the browser, in a worker, and on a server. Across all of them, ${totals.opsSupported} of ${totals.opsTotal} contract operations are emulated, computed from each package at build time. Click a column to sort.`}

@@ -1,6 +1,6 @@
 # @crvouga/mockingbird-service-pgbouncer
 
-> Local emulators. Real API contracts. Part of [Mockingbird](https://github.com/crvouga/mockingbird).
+> **PgBouncer emulator** in isomorphic TypeScript: it runs in-process in Node, Bun, browsers, and Workers, with no Docker and no network. Part of [Mockingbird](https://mockingbird.codes), a catalog of emulators for the services your code depends on. [Docs, operation coverage and a live playground](https://mockingbird.codes/services/pgbouncer).
 
 A PgBouncer stand-in for tests: a TCP proxy that speaks the PostgreSQL protocol 3.0 and pools
 upstream connections the way PgBouncer 1.25 does with `pool_mode = transaction` and

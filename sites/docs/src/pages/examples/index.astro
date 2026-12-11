@@ -2,6 +2,7 @@
 import catalog from "virtual:mockingbird/catalog"
 import Base from "../../layouts/Base.astro"
 import { APP_EXAMPLES } from "../../lib/appExamples.ts"
+import { breadcrumbNode } from "../../lib/structured-data.ts"
 import { ExamplesIndex, type ServiceRef } from "../../ui/examples/examples.tsx"
 
 const services: Record<string, ServiceRef> = Object.fromEntries(
@@ -10,6 +11,7 @@ const services: Record<string, ServiceRef> = Object.fromEntries(
 ---
 
 <Base
+  jsonLd={[breadcrumbNode([{ name: "Examples" }])]}
   title="Examples"
   description="Full-stack demo apps built entirely on Mockingbird emulators — client, server and database, one process, no real network."
 >

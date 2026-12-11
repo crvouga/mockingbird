@@ -1,6 +1,6 @@
 # @crvouga/mockingbird-service-resource-groups-tagging-api
 
-> Local emulators. Real API contracts. Part of [Mockingbird](https://github.com/crvouga/mockingbird).
+> **Amazon Resource Groups Tagging API emulator** in isomorphic TypeScript: it runs in-process in Node, Bun, browsers, and Workers, with no Docker and no network. Part of [Mockingbird](https://mockingbird.codes), a catalog of emulators for the services your code depends on. [Docs, operation coverage and a live playground](https://mockingbird.codes/services/resource-groups-tagging-api).
 
 Stateful local emulator of Amazon Resource Groups Tagging API. ESM; Node 22+ or Bun 1.2+.
 

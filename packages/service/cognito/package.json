@@ -37,14 +37,19 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/cognito"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/cognito#readme",
+  "homepage": "https://mockingbird.codes/services/cognito",
   "keywords": [
     "mockingbird",
     "aws",
     "cognito",
     "authentication",
     "user-pools",
-    "emulator"
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

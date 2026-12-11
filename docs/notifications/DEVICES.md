@@ -1,6 +1,6 @@
-# Devices
+# Notification devices: phone, lock screen, inbox, chat
 
-The harness page shows four devices side by side: a phone's Messages app, a push lock screen or notification shade, a webmail inbox, and a team chat window. Each one behaves like the real app, in a generic style with no vendor marks.
+The [notifications harness](../NOTIFICATIONS.md) page shows each message on one of four devices, side by side. They are a phone's Messages app, a push lock screen or notification shade, a webmail inbox, and a team chat window. Each one behaves like the real app, in a generic style with no vendor marks.
 
 <!-- search: ui page devices messages app lock screen notification shade webmail inbox chat slack channel whatsapp tabs narrow small screen mobile responsive timeline inspector follow new sound motion gestures swipe long press deep link query view namespace -->
 
@@ -8,7 +8,7 @@ The harness page shows four devices side by side: a phone's Messages app, a push
 
 `/` shows the four devices. Each has a recipient picker (phone number, push token, mailbox, chat channel) that follows the newest arrival unless **Follow new** is off. The **Timeline** tab lists everything in one table; double-click any message, or click a timeline row, to inspect the normalized record and the emulator's raw one. Read state is kept per browser.
 
-Everything around the devices (the header, filters, tabs, timeline and inspector) is the same Mockingbird UI as the admin, in light or dark. The header holds the **Live** status and the **Devices** and **Timeline** switch. Under it are a search box that filters by recipient, sender or text, the **Namespace** select, **Follow new**, **Sound**, and one status chip per emulator the harness reads, with its count. On a phone the select, switches and chips fold behind a **More options** button.
+Everything around the devices (the header, filters, tabs, timeline and inspector) is the same Mockingbird UI as the admin, in light or dark. The header holds the **Live** status and the **Devices** and **Timeline** switch. Under it are a search box that filters by recipient, sender or text, the **Namespace** select (see [Namespaces](../admin-controls/NAMESPACES.md)), **Follow new**, **Sound**, and one status chip per emulator the harness reads, with its count. On a phone the select, switches and chips fold behind a **More options** button.
 
 ## Channel tabs
 

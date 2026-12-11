@@ -1,0 +1,351 @@
+{
+  "$comment": "How each emulator differs from the vendor's own sandbox, test mode or a real server: 2-3 sentences, shown on /services/<name>. Vendor claims were checked against vendorSources; emulator claims come from repoSources. A service with nothing specific to say has no entry.",
+  "aws-secrets": {
+    "repoSources": ["packages/service/aws-secrets/README.md"],
+    "text": "In AWS Secrets Manager, rotation calls a Lambda function through the createSecret, setSecret, testSecret and finishSecret steps, and the previous version keeps the AWSPREVIOUS label. This emulator runs no Lambda: `POST /__admin/secrets/:name/rotate` moves AWSCURRENT to AWSPREVIOUS in one step, and `PUT /__admin/controls/:name` can simulate an access denial, a stale version read or a decryption failure. SSM SecureString values are not encrypted with KMS (ciphertext returned without decryption is deterministic emulator output), and resource policies and replication are not modelled.",
+    "vendorSources": [
+      "https://docs.aws.amazon.com/pdfs/secretsmanager/latest/userguide/secretsmanager-userguide.pdf"
+    ]
+  },
+  "bedrock": {
+    "repoSources": ["packages/service/bedrock/README.md"],
+    "text": "Amazon Bedrock bills on-demand inference by the tokens each call processes. This emulator never runs a model: it replays scripts registered at `/__admin/scripts`, matched on model ID, the last user message and available tools, so tool-use turns, guardrail interventions and throttling come back the same on every run. `ApplyGuardrail` evaluation, `InvokeModelWithResponseStream` and SigV4 signature checks are not modelled.",
+    "vendorSources": [
+      "https://docs.aws.amazon.com/bedrock/latest/userguide/cost-mgmt-request-metadata.html",
+      "https://docs.aws.amazon.com/bedrock/latest/userguide/rft-evaluate-model.html"
+    ]
+  },
+  "checkr": {
+    "repoSources": ["packages/service/checkr/README.md", "packages/service/checkr/SUPPORT.md"],
+    "text": "A Checkr staging account has to be arranged through Checkr and is typically provisioned in one to two business days; staging reports run against mocked candidate records that must be entered exactly as Checkr specifies, and usually finish within minutes. The emulator needs no account and covers ten v1 operations (packages, nodes, candidates, invitations, reports and report ETAs), with report status and ETA set directly as fixtures through its admin state routes. Inviting a candidate never produces a report on its own, and it sends no invitation emails or webhooks.",
+    "vendorSources": ["https://docs.checkr.com/"]
+  },
+  "clerk": {
+    "repoSources": [
+      "packages/service/clerk/README.md",
+      "packages/service/clerk/SUPPORT.md",
+      "packages/service/clerk/API_EVIDENCE.md"
+    ],
+    "text": "A Clerk development instance is capped at 100 users by default, and Clerk skips sending email only for `+clerk_test` test addresses, which verify with the fixed code 424242. The emulator serves 44 Backend API and OAuth/OIDC operations (users, email addresses, organizations, memberships, invitations, sessions, JWKS) from SQLite state you can reset or checkpoint between tests. It is checked against a pinned package oracle rather than live Clerk, and `@clerk/backend` returns its resources as unparsed JSON strings because the emulator's `content-type` includes `charset=UTF-8`, so the examples use plain `fetch`.",
+    "vendorSources": [
+      "https://clerk.com/docs/guides/development/managing-environments",
+      "https://clerk.com/docs/guides/development/testing/test-emails-and-phones"
+    ]
+  },
+  "cognito": {
+    "repoSources": ["packages/service/cognito/README.md"],
+    "text": "With Cognito's default email configuration, a user pool can send at most 50 email messages per day per AWS account. This emulator sends no email or SMS: verification and reset codes are recorded in `/__admin/outbox` and readable from `/__admin/codes`, and the hosted UI's `/oauth2/authorize` shows a picker of the pool's users instead of managed login or the Google and Apple sign-in pages. MFA, the `CUSTOM_AUTH` and `USER_AUTH` flows, Identity Pools and refresh-token rotation are not modelled, and most validation and trigger behavior is a best guess from the AWS docs rather than checked against a live pool.",
+    "vendorSources": [
+      "https://docs.aws.amazon.com/cognito/latest/developerguide/quotas.html",
+      "https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-email.html"
+    ]
+  },
+  "daily": {
+    "repoSources": ["packages/service/daily/README.md"],
+    "text": "On Daily, registering a webhook (`POST /v1/webhooks`) first sends a signed test request that your endpoint must answer with 200 within 8 seconds, and `transcript.ready-to-download` arrives only after a call has actually been transcribed. The emulator takes its webhook receivers from configuration instead, and one admin call (`POST /__admin/rooms/:name/session`) ends a session: it writes the transcript to your S3 endpoint and emits the transcription and recording webhooks. It does not run the media plane (SFU, WebRTC, recording or transcription), and its browser call-object stand-in covers only part of the daily-js lifecycle.",
+    "vendorSources": [
+      "https://docs.daily.co/reference/rest-api/webhooks",
+      "https://docs.daily.co/reference/rest-api/webhooks/events/transcript-ready-to-download",
+      "https://docs.daily.co/reference/rest-api/webhooks/events/transcript-started"
+    ]
+  },
+  "dynamodb": {
+    "repoSources": ["packages/service/dynamodb/README.md"],
+    "text": "In DynamoDB, items past their TTL are removed by a background process, typically within a few days, and keep appearing in reads until then; in this emulator, TTL items expire when a test advances the shared clock. Stream records (INSERT, MODIFY, REMOVE) are read from `/__admin/streams` rather than through an asynchronous DynamoDB Streams API. Only CreateTable and DescribeTable are modelled from the control plane, and PartiQL, IAM policy evaluation, capacity accounting and global table replication are not.",
+    "vendorSources": [
+      "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/TTL.html",
+      "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ttl-expired-items.html"
+    ]
+  },
+  "easypost": {
+    "repoSources": ["packages/service/easypost/README.md"],
+    "text": "In EasyPost test mode, trackers accept only the test codes `EZ1000000001` through `EZ7000000007`, each returning a canned status and sending a webhook event; any other code is refused with `TRACKER.INVALID_TEST_CODE`. The emulator answers the same seven codes, but it also accepts any other tracking code and moves it to whatever status a test sets with `POST /__admin/trackers/:idOrCode/transition`. It covers only the trackers endpoints and sends no tracker webhooks; shipments, rates and labels are not modelled.",
+    "vendorSources": [
+      "https://docs.easypost.com/docs/trackers",
+      "https://docs.easypost.com/guides/errors-guide",
+      "https://docs.easypost.com/guides/tracking-guide"
+    ]
+  },
+  "fcm": {
+    "repoSources": ["packages/service/fcm/README.md"],
+    "text": "Against real FCM, a send goes to your Firebase project and needs a registration token that a client app received from FCM; the documented way to test without delivering is `validate_only` (the Admin SDK's dry run), which validates the message but sends nothing. The emulator accepts `firebase-admin` sends against fixture projects and tokens, records each message in an outbox and per-device inbox, and lets a test mark a token `unregistered` to get FCM's 404 `UNREGISTERED` response or script any error for the next sends. It supports only single-token sends (topics and conditions are rejected), does not deliver to APNs or Android devices, and is still marked work in progress.",
+    "vendorSources": [
+      "https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages/send",
+      "https://firebase.google.com/docs/reference/admin/python/firebase_admin.messaging",
+      "https://firebase.google.com/docs/reference/fcm/rest/v1/ErrorCode",
+      "https://firebase.google.com/docs/cloud-messaging/error-codes"
+    ]
+  },
+  "github": {
+    "repoSources": [
+      "packages/service/github/README.md",
+      "packages/service/github/SUPPORT.md",
+      "packages/service/github/API_EVIDENCE.md"
+    ],
+    "text": "Against GitHub itself, test writes create real refs and pull requests, and content-generating requests fall under secondary rate limits of about 80 per minute and 500 per hour. The emulator seeds a synthetic repository and commit graph and implements repository reads, refs and same-repository pull request create/get/list/update for API version `2026-03-10`, which it also selects when the `X-GitHub-Api-Version` header is omitted (GitHub defaults to `2022-11-28`). There is no Git transport, merge execution, review, comment, permission or branch-protection model, and unsupported features return an emulator-only 501.",
+    "vendorSources": [
+      "https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api",
+      "https://docs.github.com/en/rest/about-the-rest-api/api-versions"
+    ]
+  },
+  "google-maps": {
+    "repoSources": [
+      "packages/service/google-maps/README.md",
+      "packages/service/google-maps/SUPPORT.md"
+    ],
+    "text": "Google's Places API requires billing enabled on the Cloud project and an API key on every request, and usage is charged per SKU. The emulator answers legacy Places Autocomplete, Place Details, Find Place, Geocoding and Address Validation (with USPS CASS/DPV fields) from a fixed corpus of 59 addresses plus streets synthesized in corpus cities, serves a Maps JavaScript shim for `google.maps.places` and `Geocoder`, and has presets that force answers such as `OVER_QUERY_LIMIT` or a USPS not-deliverable result. Addresses outside the corpus do not resolve, `long_name` keeps the corpus spelling instead of Google's expansion, and map rendering, the new Places API and reverse geocoding are not modelled.",
+    "vendorSources": [
+      "https://developers.google.com/maps/documentation/places/web-service/usage-and-billing",
+      "https://developers.google.com/maps/documentation/places/web-service/get-api-key"
+    ]
+  },
+  "healthie": {
+    "repoSources": ["packages/service/healthie/README.md", "packages/service/healthie/SUPPORT.md"],
+    "text": "Healthie's sandbox (`staging-api.gethealthie.com/graphql`) requires a Healthie account with API access and an API key, and its webhooks carry an HMAC `Signature` computed over a `Content-Digest` header. The emulator runs GraphQL documents with the reference `graphql` implementation against a hand-written subset of Healthie's schema covering sign-in, users, documents and folders with multipart uploads, requested forms and form answers, offerings and billing items, so a field outside that subset fails validation instead of returning data. Its webhook deliveries are unsigned, and appointments, providers, charting and chat are not modelled.",
+    "vendorSources": [
+      "https://docs.gethealthie.com/guides/api-concepts/environments",
+      "https://docs.gethealthie.com/guides/quick-start",
+      "https://docs.gethealthie.com/guides/webhooks"
+    ]
+  },
+  "intercom": {
+    "repoSources": ["packages/service/intercom/README.md"],
+    "text": "Intercom's development workspaces are US-only, hold at most 20 users or leads, send no outbound email, and deliver webhooks only to an HTTPS endpoint set in the Developer Hub. The emulator serves the 2.11 contacts, conversations and messaging calls, sends `X-Hub-Signature`-signed `notification_event` webhooks to plain local URLs, and has admin routes that post a teammate reply or close a conversation as a support agent would. It leaves out tickets, companies, notes, segments, articles and the Messenger SDK and widget, and sends rate-limit headers only through the `rate_limited` preset.",
+    "vendorSources": [
+      "https://developers.intercom.com/docs/build-an-integration/getting-started",
+      "https://developers.intercom.com/docs/webhooks/setting-up-webhooks",
+      "https://developers.intercom.com/docs/references/webhooks/webhook-models"
+    ]
+  },
+  "junction": {
+    "repoSources": ["packages/service/junction/README.md", "packages/service/junction/SUPPORT.md"],
+    "text": "Junction's sandbox allows at most 50 users per team and moves lab orders through their lifecycle with the order-simulation endpoint (`POST /v3/order/{order_id}/test`). The emulator has no user cap unless a test turns one on (returning the sandbox's error body), serves the same simulate endpoint plus an admin route that moves an order straight to any status and fires the matching `labtest.order.*` webhook, and has a clock you can advance so delayed simulations complete without waiting; its lab-testing behavior is checked by differential tests against the Junction sandbox. Results, requisition PDFs and appointment slots are synthetic unless you install fixtures, and the wearables surface is a best guess not verified against Junction.",
+    "vendorSources": [
+      "https://docs.junction.com/api-details/junction-api",
+      "https://docs.junction.com/home/quickstart",
+      "https://docs.junction.com/api-reference/lab-testing/simulate-order"
+    ]
+  },
+  "kms": {
+    "repoSources": ["packages/service/kms/README.md", "packages/service/kms/src/index.ts"],
+    "text": "In AWS KMS, `ScheduleKeyDeletion` starts a 7 to 30 day waiting period (30 by default), after which KMS deletes the key and its key material. This emulator checks the same window and marks the key `PendingDeletion`, and its ciphertext is an emulator-specific envelope encrypted with AES-GCM under key material generated in the emulator. Key policies are stored and returned without IAM enforcement, and `Sign`, `Verify` and other operations outside the documented symmetric key, alias, policy, rotation and tagging set fail explicitly.",
+    "vendorSources": [
+      "https://docs.aws.amazon.com/kms/latest/developerguide/deleting-keys.html",
+      "https://docs.aws.amazon.com/code-library/latest/ug/kms_example_kms_ScheduleKeyDeletion_section.html"
+    ]
+  },
+  "livekit": {
+    "repoSources": ["packages/service/livekit/README.md", "packages/service/livekit/BROWSER.md"],
+    "text": "On a LiveKit server, an explicit agent dispatch only reaches an agent registered with a matching `agentName`, so testing it means running that agent. The emulator serves the RoomService and AgentDispatchService Twirp APIs with real HS256 grant checks, and its admin routes join synthetic participants, publish tracks, set a dispatch's job status and advance SIP and egress state, each with webhooks the SDK's `WebhookReceiver` accepts. It does not run agent workers, SFU media transport or PSTN calls, and its opt-in WebRTC signaling fixtures are not checked against a production SFU.",
+    "vendorSources": [
+      "https://docs.livekit.io/reference/server-sdk-js/classes/AgentDispatchClient.html",
+      "https://docs.livekit.io/reference/agents/agent-dispatch-service-api/",
+      "https://docs.livekit.io/agents/server/agent-dispatch/"
+    ]
+  },
+  "mailosaur": {
+    "repoSources": ["packages/service/mailosaur/README.md"],
+    "text": "A Mailosaur inbox is a virtual SMTP server with its own domain, such as `abcd1234.mailosaur.net`, and the SDK's `messages.get` waits up to 10 seconds by default for a matching message to arrive. The emulator has no SMTP listener: mail arrives through an HTTP ingest route or another Mockingbird emulator's forward, and `messages.get` returns about 20 ms after it lands, with codes and links parsed. Inbox (server) ids are not checked against an account, and previews, spam analysis, TOTP devices and attachment downloads are not modelled.",
+    "vendorSources": [
+      "https://mailosaur.com/docs/email-testing/sending-to-mailosaur",
+      "https://mailosaur.com/docs/email-testing/nodejs"
+    ]
+  },
+  "medplum": {
+    "repoSources": ["packages/service/medplum/README.md", "packages/service/medplum/SUPPORT.md"],
+    "text": "A self-hosted Medplum server needs PostgreSQL and a Redis-compatible datastore running alongside it. The emulator runs in-process on an in-memory SQLite engine, reuses Medplum's own FHIR router (v5.1.37) for validation, search and OperationOutcomes, and is checked exchange by exchange against a self-hosted Medplum v5.1.37 across 32 recorded scenarios. Bots run a handler your test supplies instead of deployed bot code, and terminology operations, bulk `$export`, email delivery and WebSocket subscriptions are not emulated.",
+    "vendorSources": [
+      "https://www.medplum.com/docs/contributing/run-the-stack",
+      "https://www.medplum.com/docs/self-hosting/install-on-kubernetes"
+    ]
+  },
+  "okta": {
+    "repoSources": [
+      "packages/service/okta/README.md",
+      "packages/service/okta/SUPPORT.md",
+      "packages/service/okta/API_EVIDENCE.md"
+    ],
+    "text": "Okta's Integrator Free Plan org for development is limited to 10 active users and reduced per-minute rate limits, and it is deactivated after 90 consecutive days without a user sign-in. The emulator serves 56 operations across users, groups, apps, authorization servers and the OAuth/OIDC endpoints (authorize, token, userinfo, introspect, revoke, logout), and the official `@okta/okta-sdk-nodejs` client uses it by changing only `orgUrl`. Its behavior is checked against a pinned package oracle, not a live Okta org.",
+    "vendorSources": [
+      "https://developer.okta.com/docs/reference/org-defaults/",
+      "https://developer.okta.com/docs/concepts/okta-organizations/"
+    ]
+  },
+  "openai": {
+    "repoSources": ["packages/service/openai/README.md", "packages/service/openai/SUPPORT.md"],
+    "text": "Calls to the OpenAI API are priced by the tokens they use, and rate limits depend on the organization's usage tier. The emulator runs no model: each Chat Completions or embeddings call returns a reply or vectors the test queued in advance, with exact token usage, tool calls and SSE chunking, and it also covers models, files and staged uploads, tested with the official `openai` SDK and the Vercel AI SDK. The Responses API and the realtime, audio, image, batch and fine-tuning endpoints are not modelled, and token counts come from the script or a byte-length estimate, not real tokenization.",
+    "vendorSources": [
+      "https://developers.openai.com/api/docs/pricing",
+      "https://developers.openai.com/api/docs/models/gpt-5.2",
+      "https://developers.openai.com/api/docs/guides/rate-limits"
+    ]
+  },
+  "paddle": {
+    "repoSources": ["packages/service/paddle/README.md", "packages/service/paddle/SUPPORT.md"],
+    "text": "In Paddle's sandbox (`sandbox-api.paddle.com`), a test payment means opening Paddle Checkout and entering a test card, and a renewal can be pulled forward only by setting `next_billed_at` at least 30 minutes ahead. The emulator replaces the checkout and the billing engine with admin routes that pay a transaction, complete a checkout, run a renewal or fail a payment in one call, and each change sends a `Paddle-Signature` webhook that the Node SDK verifies. It does not compute tax, discounts or proration: totals carry zero tax and discount, and an immediate item change bills the added items in full, where Paddle prorates to the minute.",
+    "vendorSources": [
+      "https://developer.paddle.com/concepts/payment-methods/card/",
+      "https://developer.paddle.com/build/go-live-checklist/",
+      "https://developer.paddle.com/errors/subscriptions/subscription_next_billed_at_too_soon/",
+      "https://developer.paddle.com/build/subscriptions/change-billing-dates/"
+    ]
+  },
+  "persona": {
+    "repoSources": ["packages/service/persona/README.md", "packages/service/persona/SUPPORT.md"],
+    "text": "Persona's sandbox performs no real verifications: you force passes or fails with a dashboard toggle or the simulate-actions endpoint, using a sandbox API key from a Persona account. The emulator covers the inquiry API (create, list, get), a stand-in hosted flow page, and `Persona-Signature`-signed webhooks with secret rotation and Persona's published retry schedule, plus test controls that send mis-signed, duplicated, reordered or dropped events on purpose. Verifications, reports, documents and selfies are not modelled (those relationships stay empty), and inquiries expire only when a test expires them.",
+    "vendorSources": [
+      "https://docs.withpersona.com/environments",
+      "https://docs.withpersona.com/api-reference/inquiries/perform-simulate-actions",
+      "https://docs.withpersona.com/integration-guide-database-verification-via-api"
+    ]
+  },
+  "postgres": {
+    "repoSources": ["packages/service/postgres/README.md"],
+    "text": "Real PostgreSQL puts a transaction into an aborted state after an error and rejects every command except COMMIT and ROLLBACK; this emulator keeps executing, which is a documented divergence. By default `now()` is fixed at a date in 2000 and `random()` is seeded, where PostgreSQL's `now()` returns the start time of the current transaction, and the wire server does not model isolation levels above READ COMMITTED, predicate or table locks, or binary COPY. The SQL dialect is checked by differential tests against PostgreSQL 18.3 (PGlite by default, or a native server).",
+    "vendorSources": [
+      "https://www.postgresql.org/docs/current/tutorial-transactions.html",
+      "https://www.postgresql.org/docs/current/functions-datetime.html"
+    ]
+  },
+  "posthog": {
+    "repoSources": ["packages/service/posthog/README.md", "packages/service/posthog/SUPPORT.md"],
+    "text": "PostHog recommends separate projects for local development, staging and production, but the free plan includes only one project and usage from every project counts toward the same bill. The emulator answers `/flags` and `/decide` from flags a test sets per namespace (booleans, variants, JSON payloads, per-user overrides, rollout percentages) and stores captured events so a test can assert on them through `/__admin/events`; posthog-node, posthog-js and posthog-react-native are tested against it. Cohorts, group targeting and local evaluation are not modelled, release-condition matching is a best guess not verified against PostHog, and HogQL queries return canned results.",
+    "vendorSources": [
+      "https://posthog.com/docs/settings/projects",
+      "https://posthog.com/docs/feature-flags/cutting-costs"
+    ]
+  },
+  "recaptcha": {
+    "repoSources": [
+      "packages/service/recaptcha/README.md",
+      "packages/service/recaptcha/SUPPORT.md"
+    ],
+    "text": "Google's reCAPTCHA v3 docs say scores are learned from real traffic, so scores on a staging site or a new integration can differ from production. The emulator serves a stand-in `api.js` (`grecaptcha.ready`/`execute`) and a Siteverify endpoint where a test sets the score globally or per action, with presets such as `bot` and `threshold_boundary`; tokens are bound to site key, hostname and action, accepted once, and expire after two minutes, as Google's tokens do. It does not model Google's risk analysis, v2 checkbox challenges or reCAPTCHA Enterprise.",
+    "vendorSources": ["https://developers.google.com/recaptcha/docs/v3"]
+  },
+  "redis": {
+    "repoSources": ["packages/service/redis/README.md", "packages/service/redis/SUPPORT.md"],
+    "text": "Redis approximates `PFCOUNT` with a 0.81% standard error, and `XADD`/`XTRIM` with `MAXLEN ~` can leave a few extra entries; this emulator returns exact counts and trims exactly. It behaves as one standalone node with no cluster `MOVED`/`ASK`, replicas or Redis 8 modules, and keys expire on an injected clock that a test moves with `emulator.advance(ms)`. Replies were spot-checked against Redis 8.4.0, and the BullMQ client suite runs against both the emulator and a local `redis-server`.",
+    "vendorSources": [
+      "https://redis.io/docs/latest/commands/pfcount/",
+      "https://redis.io/docs/latest/commands/xadd/",
+      "https://github.com/redis/docs/blob/main/content/commands/pfcount.md",
+      "https://github.com/redis/docs/blob/main/content/commands/xadd.md"
+    ]
+  },
+  "resend": {
+    "repoSources": ["packages/service/resend/README.md"],
+    "text": "Until you verify a domain, Resend sends only to your own account's address, and you test bounces and spam complaints by sending to addresses such as `bounced@resend.dev` and `complained@resend.dev`. The emulator stores every send in an outbox that a test reads back, including the links in each email, and an `Idempotency-Key` replay returns the first send's id. It does not model delivery: there are no bounces, complaints, opens or `email.delivered` webhooks, and `last_event` is `delivered` as soon as the email is sent.",
+    "vendorSources": [
+      "https://resend.com/docs/dashboard/emails/send-test-emails",
+      "https://resend.com/docs/knowledge-base/what-email-addresses-to-use-for-testing",
+      "https://resend.com/docs/knowledge-base/403-error-resend-dev-domain",
+      "https://resend.com/docs/api-reference/errors"
+    ]
+  },
+  "s3": {
+    "repoSources": ["packages/service/s3/README.md"],
+    "text": "This emulator is checked against transcripts recorded from MinIO `RELEASE.2025-10-15T17-29-55Z` (370 scenarios replayed byte for byte), not against an AWS account, so where MinIO and Amazon S3 differ it answers as MinIO does; bucket CORS is the exception and follows the S3 API reference without oracle verification. By default it runs in lenient mode, where unsigned requests act as the bucket owner and header signatures are not checked, while `authentication: \"strict\"` requires every request to be signed. SSE-C and SSE-KMS, IAM users and policies, and actually applying lifecycle or replication rules are not modelled.",
+    "vendorSources": []
+  },
+  "sentry": {
+    "repoSources": ["packages/service/sentry/README.md", "packages/service/sentry/SUPPORT.md"],
+    "text": "Events sent to a Sentry project count toward a monthly quota that Sentry bills on, and spike protection can drop events when volume jumps. The emulator accepts the envelope, store and minidump ingest endpoints used by the official `@sentry/node` and `@sentry/nextjs` SDKs and lets a test read back captured events and issues immediately, including forced `429` responses with `X-Sentry-Rate-Limits` to exercise SDK quota handling. Issue grouping is a deterministic test policy rather than Sentry's production algorithm, and source-map or native symbolication, alerts, replays and profiling are not modelled.",
+    "vendorSources": [
+      "https://docs.sentry.io/pricing/quotas/spike-protection/",
+      "https://docs.sentry.io/product/explore/dropped-data/"
+    ]
+  },
+  "ses": {
+    "repoSources": ["packages/service/ses/README.md", "packages/service/ses/src/index.ts"],
+    "text": "A new Amazon SES account starts in a sandbox, separate for each Region, where it can send only to verified addresses and domains, at most 200 messages per 24 hours and 1 per second, and verifying an address means clicking a link SES emails to it. This emulator marks an identity verified as soon as `VerifyEmailIdentity` or `VerifyDomainIdentity` is called, checks only that a `SendEmail` `Source` is verified, and stores messages instead of sending them. `GetSendQuota` reports the sandbox figures of 200 and 1, but the emulator does not enforce them.",
+    "vendorSources": [
+      "https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html",
+      "https://docs.aws.amazon.com/ses/latest/dg/quotas.html",
+      "https://docs.aws.amazon.com/ses/latest/dg/creating-identities.html"
+    ]
+  },
+  "shopify": {
+    "repoSources": ["packages/service/shopify/README.md", "packages/service/shopify/src/index.ts"],
+    "text": "A Shopify development store serves the full Admin GraphQL API under cost-based rate limits, and webhook subscriptions there point at an HTTPS endpoint. The emulator runs a hand-authored subset of the Admin GraphQL schema (orders, draft orders, products, metafields and five webhook topics), accepts `http` callback URLs so a local receiver works, and throttles only when you enable the `throttled` preset. Fulfilments are created through an admin route rather than a mutation, and its behaviour is a best guess from Shopify's documentation that has not yet been checked against a development store.",
+    "vendorSources": [
+      "https://shopify.dev/docs/api/admin-graphql/latest",
+      "https://shopify.dev/docs/api/admin-graphql/latest/objects/WebhookHttpEndpoint",
+      "https://shopify.dev/docs/api/admin-graphql/latest/input-objects/WebhookSubscriptionInput"
+    ]
+  },
+  "sinch": {
+    "repoSources": ["packages/service/sinch/README.md"],
+    "text": "In Sinch trial mode, SMS verifications go only to numbers listed under Verified numbers in your dashboard, and the Verification Request Event goes to the callback URL configured for your Verification app. The emulator puts each code for a `+1` number in an outbox a test reads, takes the callback URL as a setting, and can make a number look like a landline, withhold the SMS, or answer 429 or 503. It covers only SMS verification and LineType lookups: flash call, voice and WhatsApp verification, result callbacks and delivery receipts are not modelled, and several error mappings are best guesses.",
+    "vendorSources": [
+      "https://developers.sinch.com/docs/verification/getting-started/php/sms-pin-verify/initiate-verification.md",
+      "https://developers.sinch.com/docs/verification/getting-started/android/flashcall-verify/setup-application.md",
+      "https://developers.sinch.com/docs/verification/api-reference/verification/section/how-to-use-the-verification-apis",
+      "https://developers.sinch.com/docs/verification/api-reference/verification.md"
+    ]
+  },
+  "slack": {
+    "repoSources": ["packages/service/slack/README.md"],
+    "text": "Slack's developer sandboxes are Enterprise org workspaces you provision through the Developer Program, where each Web API method is rate-limited by its tier and Socket Mode connections are refreshed every few hours. The emulator records every message the app posts, through incoming webhooks or the Web API, in an outbox, and admin routes and presets return a 429 with `retry-after`, send a Socket Mode `disconnect` envelope or drop the socket whenever a test asks. It does not deliver Events API or interactivity payloads, and it does not enforce channel membership or the real per-method rate-limit tiers.",
+    "vendorSources": [
+      "https://docs.slack.dev/tools/developer-sandboxes/",
+      "https://docs.slack.dev/apis/web-api/rate-limits/",
+      "https://docs.slack.dev/apis/events-api/using-socket-mode/"
+    ]
+  },
+  "sns": {
+    "repoSources": ["packages/service/sns/README.md", "packages/service/sns/src/index.ts"],
+    "text": "Amazon SNS starts accounts in an SMS sandbox where SMS can go only to verified destination phone numbers, up to 10 of them. This emulator has no sandbox: a direct `Publish` to any E.164 number is accepted and stored, readable at `GET /__admin/state/sns_messages`, and nothing is sent. Topic publishes are also recorded instead of delivered to subscribed endpoints, and IAM enforcement, quotas and billing are not modelled.",
+    "vendorSources": [
+      "https://docs.aws.amazon.com/sns/latest/dg/sns-sms-sandbox.html",
+      "https://docs.aws.amazon.com/sns/latest/api/API_VerifySMSSandboxPhoneNumber.html"
+    ]
+  },
+  "sqlite": {
+    "repoSources": ["packages/service/sqlite/README.md"],
+    "text": "Unlike the SQLite library, this emulator keeps the whole database in memory and saves it as a custom `SQLM` snapshot, not a `.sqlite` file, and it does not support user-defined functions. By default `random()` is seeded and `'now'` is fixed, where SQLite returns a pseudo-random integer and the current time from the VFS. The SQL dialect is checked by differential tests against SQLite 3.51.0 and 3.53.0 through `bun:sqlite`, and the README lists FTS3/4/5 as only partly covered.",
+    "vendorSources": [
+      "https://www.sqlite.org/lang_corefunc.html",
+      "https://www.sqlite.org/lang_datefunc.html"
+    ]
+  },
+  "sqs": {
+    "repoSources": ["packages/service/sqs/README.md", "packages/service/sqs/SUPPORT.md"],
+    "text": "On Amazon SQS a long poll holds `ReceiveMessage` for up to 20 seconds of real time; this emulator measures that wait, visibility timeouts and delays on its own clock, so a test can advance time instead of sleeping. Queue permissions, message move tasks, server-side encryption and IAM policies are not modelled, and a missing queue answers with the legacy `AWS.SimpleQueueService.NonExistentQueue` code. Long polling and the AWS query protocol were built from the AWS documentation and have not been checked against live SQS.",
+    "vendorSources": [
+      "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-short-and-long-polling.html"
+    ]
+  },
+  "stripe": {
+    "repoSources": ["packages/service/stripe/README.md", "packages/service/stripe/SUPPORT.md"],
+    "text": "Stripe's sandbox moves billing time only through test clocks, each simulating up to three customers and advancing asynchronously until its status is `ready`, and it limits sandbox traffic to 25 requests per second. The emulator supports test clocks too, and also has an emulator-wide clock (`POST /__admin/clock`) that runs renewals, payment retries and their signed webhooks before the call returns, plus fault presets for 429s, 500s and dropped or reordered webhooks. It does not model Connect, tax, payouts or non-card payment methods, and it prorates by day fraction.",
+    "vendorSources": [
+      "https://docs.stripe.com/billing/testing/test-clocks/api-advanced-usage",
+      "https://docs.stripe.com/api/test_clocks/advance",
+      "https://docs.stripe.com/rate-limits",
+      "https://docs.stripe.com/testing"
+    ]
+  },
+  "turnstile": {
+    "repoSources": [
+      "packages/service/turnstile/README.md",
+      "packages/service/turnstile/SUPPORT.md"
+    ],
+    "text": "Cloudflare's Turnstile test secret keys return a fixed outcome: `1x0000000000000000000000000000000AA` always passes, `2x…AA` always fails, and `3x…AA` always returns a `timeout-or-duplicate` error. The emulator instead issues tokens bound to a hostname and action, expires them after five minutes on its controllable clock, accepts each token only once, and replays the original answer for a retry with the same `idempotency_key`. It does not render the browser widget or do any bot detection; tests get tokens from an `/__admin/issue` route.",
+    "vendorSources": ["https://developers.cloudflare.com/turnstile/troubleshooting/testing/"]
+  },
+  "twilio": {
+    "repoSources": ["packages/service/twilio/README.md", "packages/service/twilio/SUPPORT.md"],
+    "text": "Twilio's test credentials work only for Messages, Calls, IncomingPhoneNumbers and Lookup (any other resource, Verify included, returns 403), and messages sent with them never trigger status callbacks. The emulator serves Verify v2 with its state machine (wrong codes, attempt limits, 10-minute expiry) and an admin route that returns each OTP, and it lets a test move a message to `delivered`, `undelivered` or `failed` so the signed `StatusCallback` fires. It does not deliver to carriers or model voice calls, and paid Lookup data packages such as line type intelligence always come back `null`.",
+    "vendorSources": ["https://www.twilio.com/docs/iam/test-credentials"]
+  },
+  "workos": {
+    "repoSources": ["packages/service/workos/README.md", "packages/service/workos/SUPPORT.md"],
+    "text": "WorkOS's staging environment is free, has the same rate limits as production, and signs users in through the WorkOS-hosted AuthKit page and a built-in test identity provider. The emulator covers only the AuthKit code flow: `/user_management/authorize` signs in a seeded user and redirects straight back with a code, and tests can shorten access, refresh and code lifetimes or revoke sessions to exercise expiry and refresh with `@workos-inc/node` and `@workos-inc/authkit-nextjs`. SSO, Directory Sync, passwords, MFA, user mutations and webhooks are not modelled.",
+    "vendorSources": [
+      "https://workos.com/docs/authkit/environments",
+      "https://workos.com/docs/authkit/sso",
+      "https://workos.com/docs/sdks/authkit-nextjs"
+    ]
+  }
+}

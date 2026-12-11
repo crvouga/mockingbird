@@ -1,6 +1,6 @@
 # @crvouga/mockingbird-fleet
 
-> Local emulators. Real API contracts. Part of [Mockingbird](https://github.com/crvouga/mockingbird).
+> Local emulators. Real API contracts. Part of [Mockingbird](https://mockingbird.codes), a catalog of emulators for the services your code depends on, written in isomorphic TypeScript.
 
 The recommended way to run Mockingbird: one `mockingbird.json`, one process, every emulator your
 application calls on its own port, one controller to reset and snapshot them together, and one

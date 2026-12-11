@@ -1,6 +1,6 @@
 # @crvouga/mockingbird-service-scheduler
 
-> Local emulators. Real API contracts. Part of [Mockingbird](https://github.com/crvouga/mockingbird).
+> **Amazon EventBridge Scheduler emulator** in isomorphic TypeScript: it runs in-process in Node, Bun, browsers, and Workers, with no Docker and no network. Part of [Mockingbird](https://mockingbird.codes), a catalog of emulators for the services your code depends on. [Docs, operation coverage and a live playground](https://mockingbird.codes/services/scheduler).
 
 Stateful local emulator of Amazon EventBridge Scheduler. ESM; Node 22+ or Bun 1.2+.
 

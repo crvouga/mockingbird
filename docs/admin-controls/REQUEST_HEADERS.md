@@ -1,6 +1,6 @@
-# Request headers
+# Set admin controls with request headers
 
-A request can carry its own controls. Nothing needs to be set up first, and a client that can only set default headers still reaches every control.
+A request can carry its own [admin controls](../ADMIN_CONTROLS.md) in `x-mockingbird-*` headers. Nothing needs to be set up first, and a client that can only set default headers still reaches every control.
 
 <!-- search: headers x-mockingbird request header per-request per request inline control without admin api sdk default headers -->
 
