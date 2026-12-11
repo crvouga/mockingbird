@@ -32,7 +32,7 @@ export const UNSPLASH_PRESETS: Record<string, FaultPreset> = {
 }
 export type UnsplashRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: string | number
   adminPrefix?: string
   adminKey?: string

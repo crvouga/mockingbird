@@ -23,7 +23,14 @@ export type AdvisoryLockEntry = {
   granted: boolean;
 };
 
+export type RelationLockEntry = { pid: number; databaseName: string; relation: number; mode: string; granted: boolean };
+
 export type DatabaseCatalogContext = {
+  nextSequenceValue?: (sequence: import("../storage/database-state.ts").SequenceData, allocate: () => bigint) => bigint;
+  indexBuilds?: () => readonly import("../schema/statistics.ts").IndexBuildProgress[];
+  allocateOid?: () => number;
+  allocateXid?: () => number;
+  relationLocks?: () => readonly RelationLockEntry[];
   name: string;
   names: () => readonly string[];
   /** The wire server's sessions; absent for an engine used on its own (one backend). */

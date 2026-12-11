@@ -34,14 +34,14 @@ import { type Interval, timestampAddInterval } from "../types/datetime.ts";
 /** pg_sleep: block for `seconds` of wall time, cut short (57014) by statement_timeout. */
 function sleepSeconds(ctx: EngineCtx, seconds: number): void {
   checkStatementTimeout(ctx.state);
-  if (!isWallClock(ctx.state.clock) || !(seconds > 0)) return;
+  if (!(seconds > 0)) return;
   const ms = seconds * 1000;
   const left = statementTimeLeftMs(ctx.state);
   if (left !== null && ms >= left) {
-    blockingSleep(left);
+    if (isWallClock(ctx.state.clock)) blockingSleep(left);
     throw statementTimeoutError();
   }
-  blockingSleep(ms);
+  if (isWallClock(ctx.state.clock)) blockingSleep(ms);
 }
 
 export const PG_VERSION_TEXT = "PostgreSQL 18.3 (postgres-mem) on TypeScript, in-memory engine";
@@ -105,6 +105,15 @@ function readSessionCurrval(ctx: EngineCtx, seq: SequenceData): bigint {
 }
 
 export function sequenceNextval(ctx: EngineCtx, seq: SequenceData): bigint {
+  const value =
+    databaseCatalogContext(ctx.state).nextSequenceValue?.(seq, () => sequenceNextvalImpl(ctx, seq)) ??
+    sequenceNextvalImpl(ctx, seq);
+  markSessionCurrval(ctx, seq, value);
+  ctx.state.lastSequence = { schema: seq.schema, name: seq.name };
+  return value;
+}
+
+function sequenceNextvalImpl(ctx: EngineCtx, seq: SequenceData): bigint {
   assertSequenceWritable(ctx.state, "nextval", seq.temp);
   seq = ctx.state.ensureWritableSequence(seq);
   let next: bigint;
@@ -134,6 +143,11 @@ export function sequenceNextval(ctx: EngineCtx, seq: SequenceData): bigint {
   }
   seq.lastValue = next;
   seq.isCalled = true;
+  // Model PostgreSQL's 32-value WAL reservation for ordinary CACHE 1 sequences.
+  // There is no physical WAL/checkpoint stream in the portable engine.
+  const remaining = seq.increment > 0n ? (seq.maxValue - next) / seq.increment : (seq.minValue - next) / seq.increment;
+  const reserve = remaining < 32n ? remaining : 32n;
+  seq.logCount = seq.temp || seq.unlogged ? 0n : (seq.logCount ?? 0n) > 0n ? seq.logCount! - 1n : reserve;
   markSessionCurrval(ctx, seq, next);
   ctx.state.lastSequence = { schema: seq.schema, name: seq.name };
   return next;
@@ -359,6 +373,7 @@ export function getMiscFunctions(): Map<string, ScalarFn> {
       }
       seq.lastValue = value;
       seq.isCalled = isCalled;
+      seq.logCount = 0n;
       if (isCalled) markSessionCurrval(ctx, seq, value);
       ctx.state.lastSequence = { schema: seq.schema, name: seq.name };
       return tv("int8", value);
@@ -409,10 +424,6 @@ export function getMiscFunctions(): Map<string, ScalarFn> {
       return tv("text", `${Math.round(size)} ${units[u]}`);
     }),
   );
-  m.set("pg_total_relation_size", () => tv("int8", 8192n));
-  m.set("pg_relation_size", () => tv("int8", 8192n));
-  m.set("pg_table_size", () => tv("int8", 8192n));
-  m.set("pg_indexes_size", () => tv("int8", 0n));
   m.set("pg_database_size", () => tv("int8", 8192n));
 
   // advisory locks: advisory-fns.ts

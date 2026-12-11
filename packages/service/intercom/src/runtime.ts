@@ -110,7 +110,7 @@ export const INTERCOM_PRESETS: Record<string, FaultPreset> = {
 
 export type IntercomRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   /** Real-time clock for webhook freshness/signing; injectable for deterministic tests. */
   wallClock?: () => number
   seed?: number | string

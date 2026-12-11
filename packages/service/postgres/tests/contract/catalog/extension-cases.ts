@@ -10,13 +10,13 @@ export const EXTENSION_CASES: CatalogCase[] = [
     id: "CAT-ext-01",
     kind: "parity",
     // pg_stat_statements needs a preloading oracle build: tests/contract/extensions/pg-stat-statements.test.ts
-    sql: "SELECT name, default_version, installed_version, comment FROM pg_available_extensions WHERE name <> 'pg_stat_statements' ORDER BY name",
+    sql: "SELECT name, default_version, installed_version, comment FROM pg_available_extensions WHERE name NOT IN ('pg_stat_statements', 'btree_gist', 'hypopg') ORDER BY name",
   },
   {
     id: "CAT-ext-02",
     kind: "parity",
     setup: ["CREATE TABLE kv (id integer, value text)"],
-    sql: "SELECT default_version FROM pg_available_extensions WHERE name = 'hypopg'",
+    sql: "SELECT default_version FROM pg_available_extensions WHERE name = 'postgis_raster'",
   },
   {
     id: "CAT-ext-03",
@@ -35,7 +35,7 @@ export const EXTENSION_CASES: CatalogCase[] = [
   {
     id: "CAT-ext-04",
     kind: "error",
-    sql: "CREATE EXTENSION hypopg",
+    sql: "CREATE EXTENSION postgis_raster",
     messageTier: "A",
   },
 ];

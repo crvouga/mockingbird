@@ -1,4 +1,5 @@
 import { Database, Snapshot, SqliteError, type Statement } from "../../src/index.ts";
+import { withCellSignatures } from "../harness/cell-signatures.ts";
 import { normalizeError } from "../harness/normalize.ts";
 import { failResult, okWithSession } from "../harness/session.ts";
 import type { ContractDb, ContractStatement, ErrorPhase, QueryResult, SqlValue } from "../harness/types.ts";
@@ -44,14 +45,17 @@ class InMemoryStatement implements ContractStatement {
   all(...params: SqlValue[]): QueryResult {
     try {
       const result = this.stmt.result(...params);
-      return okWithSession(
-        [...result.columns],
-        result.rows as Record<string, SqlValue>[],
-        this.db.changes,
-        this.db.lastInsertRowid,
-        this.db.totalChanges,
-        this.db.transactions.inTransaction,
-        result.values.map((row) => [...row]),
+      return withCellSignatures(
+        okWithSession(
+          [...result.columns],
+          result.rows as Record<string, SqlValue>[],
+          this.db.changes,
+          this.db.lastInsertRowid,
+          this.db.totalChanges,
+          this.db.transactions.inTransaction,
+          result.values.map((row) => [...row]),
+        ),
+        result,
       );
     } catch (error) {
       return mapSqliteError(error, this.db, "step");
@@ -72,15 +76,20 @@ class InMemoryStatement implements ContractStatement {
           [],
         );
       }
-      return okWithSession(
-        [...result.columns],
-        [result.rows[0] as Record<string, SqlValue>],
-        this.db.changes,
-        this.db.lastInsertRowid,
-        this.db.totalChanges,
-        this.db.transactions.inTransaction,
-        result.values.length > 0 ? [[...result.values[0]!]] : [],
+      const shaped = withCellSignatures(
+        okWithSession(
+          [...result.columns],
+          [result.rows[0] as Record<string, SqlValue>],
+          this.db.changes,
+          this.db.lastInsertRowid,
+          this.db.totalChanges,
+          this.db.transactions.inTransaction,
+          result.values.length > 0 ? [[...result.values[0]!]] : [],
+        ),
+        result,
       );
+      shaped.cellSignatures = shaped.cellSignatures?.slice(0, 1);
+      return shaped;
     } catch (error) {
       return mapSqliteError(error, this.db, "step");
     }
@@ -137,14 +146,17 @@ export class InMemoryAdapter implements ContractDb {
     try {
       const prepared = this.db.prepare(sql);
       const result = prepared.result(...(params ?? []));
-      return okWithSession(
-        [...result.columns],
-        result.rows as Record<string, SqlValue>[],
-        this.db.changes,
-        this.db.lastInsertRowid,
-        this.db.totalChanges,
-        this.db.transactions.inTransaction,
-        result.values.map((row) => [...row]),
+      return withCellSignatures(
+        okWithSession(
+          [...result.columns],
+          result.rows as Record<string, SqlValue>[],
+          this.db.changes,
+          this.db.lastInsertRowid,
+          this.db.totalChanges,
+          this.db.transactions.inTransaction,
+          result.values.map((row) => [...row]),
+        ),
+        result,
       );
     } catch (error) {
       try {

@@ -125,7 +125,7 @@ export const FULLSCRIPT_PRESETS: Record<string, FaultPreset> = {
 
 export type FullscriptRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

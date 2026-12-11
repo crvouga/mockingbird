@@ -1,4 +1,3 @@
-import { expect } from "bun:test";
 import { DDL_SECTION } from "../../../compat/sections/ddl.ts";
 import { ALTER_SET_CASES } from "./alter-set-cases.ts";
 import { runCatalog } from "./run.ts";
@@ -89,15 +88,12 @@ runCatalog(DDL_SECTION, [
   { id: "DDL-drop-02", kind: "error", sql: "DROP TABLE ghost", messageTier: "A" },
   {
     id: "DDL-drop-03",
-    kind: "divergence",
-    fn: (db) => {
-      db.exec("CREATE TABLE t (id int)");
-      db.exec("CREATE VIEW v AS SELECT id FROM t");
-      db.exec("DROP TABLE t CASCADE");
-      // Oracle drops the dependent view too; memory keeps a broken view entry.
-      expect(db.query("SELECT count(*)::int AS n FROM pg_class WHERE relname = 'v'")[0]).toEqual({ n: 1 });
-      expect(() => db.query("SELECT * FROM v")).toThrow(/relation "t" does not exist/);
-    },
+    kind: "sequence",
+    setup: ["CREATE TABLE t (id int)", "CREATE VIEW v AS SELECT id FROM t"],
+    steps: [
+      { sql: "DROP TABLE t CASCADE" },
+      { sql: "SELECT count(*)::int AS n FROM pg_class WHERE relname='v'", query: true },
+    ],
   },
   {
     id: "DDL-alter-01",

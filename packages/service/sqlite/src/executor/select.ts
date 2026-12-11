@@ -13,6 +13,7 @@ import { SqliteError } from "../errors/index.ts";
 import type { EvalContext } from "../expressions/context.ts";
 import { evalExpr, explicitCollation } from "../expressions/eval.ts";
 import { isPragmaTvfName } from "../functions/pragma-tvf.ts";
+import { assertSchemaFunctionsSafe } from "../functions/schema-safety.ts";
 import { evaluateTableFunction, hasTableValuedFunction, tableValuedColumns } from "../functions/table-valued.ts";
 import { serializeIndexKey } from "../indexes/index.ts";
 import {
@@ -22,7 +23,7 @@ import {
   tryJoinProbe,
   whereFullyCovered,
 } from "../planner/access.ts";
-import { buildSqliteMaster, buildSqliteSchema } from "../schema/catalog.ts";
+import { buildSchemaCatalog } from "../schema/catalog.ts";
 import type { DatabaseState } from "../storage/database-state.ts";
 import type { Row } from "../storage/row.ts";
 import type { Table } from "../storage/table.ts";
@@ -30,6 +31,7 @@ import { compareWithCollation, normalizeForCollation } from "../types/collation.
 import {
   type Affinity,
   applyAffinity,
+  asSqlReal,
   compareSql,
   isTruthySql,
   type SqlValue,
@@ -41,21 +43,46 @@ import type { ExecutionEnv, ScopeRow } from "./env.ts";
 import { makeCell } from "./env.ts";
 import { type ResultSet, resultValues, valuesToResult } from "./result.ts";
 import { tryExecuteSimpleJoin, tryExecuteSimpleSelect } from "./simple-select.ts";
+import { tryWhereJoin } from "./where-join.ts";
 
 function applyAffinityLocal(value: SqlValue, affinity: Affinity): SqlValue {
   return applyAffinity(value, affinity);
 }
 
+// Derived tables and CTEs retain the collating sequence of each result expression.
+const resultCollations = new WeakMap<ResultSet, (string | null)[]>();
+const windowInputGroups = new WeakMap<ScopeRow, ScopeRow[]>();
+
+function materializeResult(columns: string[], rows: SqlValue[][], source: ResultSet): ResultSet {
+  const result = valuesToResult(columns, rows);
+  resultCollations.set(result, resultCollations.get(source) ?? []);
+  return result;
+}
+
 interface OutputRow {
   values: SqlValue[];
   scope: ScopeRow;
+  orderValues?: SqlValue[];
 }
 
 export function executeSelect(stmt: SelectStmt, env: ExecutionEnv, parent?: EvalContext): ResultSet {
+  const previous = env.querySubqueries;
+  env.querySubqueries ??= new WeakMap();
+  try {
+    return executeSelectInScope(stmt, env, parent);
+  } finally {
+    env.querySubqueries = previous;
+  }
+}
+
+function executeSelectInScope(stmt: SelectStmt, env: ExecutionEnv, parent?: EvalContext): ResultSet {
   env.selectRunner = executeSelect;
   if (!parent && !stmt.with && !stmt.compound && !env.forceFullSelect) {
     const simple = tryExecuteSimpleSelect(stmt, env) ?? tryExecuteSimpleJoin(stmt, env);
-    if (simple) return simple;
+    if (simple) {
+      resultCollations.set(simple, resultColumnCollations(stmt.columns, { cells: shapeOf(stmt.from!, env) }));
+      return simple;
+    }
   }
   const savedCtes = new Map(env.ctes);
   try {
@@ -72,30 +99,33 @@ export function executeSelect(stmt: SelectStmt, env: ExecutionEnv, parent?: Eval
       parent,
     );
     if (!stmt.compound) return base;
-    const right = executeSelect(stmt.compound.select, env, parent);
-    if (base.columns.length !== right.columns.length) {
-      throw new SqliteError(
-        "SELECTs to the left and right of compound operator do not have the same number of result columns",
-        "other",
-      );
+    // SQLite groups a compound SELECT from left to right, regardless of operator.
+    let rows = resultValues(base);
+    for (let tail: SelectStmt["compound"] = stmt.compound; tail; tail = tail.select.compound) {
+      const right = executeSelect({ ...tail.select, compound: null, orderBy: [], limit: null }, env, parent);
+      if (base.columns.length !== right.columns.length) {
+        throw new SqliteError(
+          `SELECTs to the left and right of ${tail.op} do not have the same number of result columns`,
+          "other",
+        );
+      }
+      const rightRows = resultValues(right);
+      switch (tail.op) {
+        case "UNION ALL":
+          rows = [...rows, ...rightRows];
+          break;
+        case "UNION":
+          rows = uniqueRows([...rows, ...rightRows]);
+          break;
+        case "INTERSECT":
+          rows = uniqueRows(rows).filter((row) => rightRows.some((other) => rowsEqual(row, other)));
+          break;
+        case "EXCEPT":
+          rows = uniqueRows(rows).filter((row) => !rightRows.some((other) => rowsEqual(row, other)));
+          break;
+      }
     }
-    const leftRows = resultValues(base);
-    const rightRows = resultValues(right);
-    let rows: SqlValue[][];
-    switch (stmt.compound.op) {
-      case "UNION ALL":
-        rows = [...leftRows, ...rightRows];
-        break;
-      case "UNION":
-        rows = uniqueRows([...leftRows, ...rightRows]);
-        break;
-      case "INTERSECT":
-        rows = uniqueRows(leftRows).filter((row) => rightRows.some((other) => rowsEqual(row, other)));
-        break;
-      case "EXCEPT":
-        rows = uniqueRows(leftRows).filter((row) => !rightRows.some((other) => rowsEqual(row, other)));
-        break;
-    }
+    validateOrderPositions(stmt.orderBy, base.columns.length);
     if (stmt.orderBy.length > 0) rows.sort((a, b) => compareCompoundRows(a, b, stmt.orderBy, base.columns));
     if (stmt.limit) {
       const ctx = env.createEvalContext(null, parent);
@@ -106,10 +136,12 @@ export function executeSelect(stmt: SelectStmt, env: ExecutionEnv, parent?: Eval
       const limit = Number(limitValue);
       rows = rows.slice(offset, limit < 0 ? undefined : offset + limit);
     }
-    return valuesToResult(base.columns, rows, 0, env.state.lastInsertRowid, {
+    const result = valuesToResult(base.columns, rows, 0, env.state.lastInsertRowid, {
       named: env.includeNamedRows,
       keepValues: true,
     });
+    resultCollations.set(result, resultCollations.get(base) ?? []);
+    return result;
   } finally {
     env.ctes.clear();
     for (const [name, result] of savedCtes) env.ctes.set(name, result);
@@ -117,27 +149,40 @@ export function executeSelect(stmt: SelectStmt, env: ExecutionEnv, parent?: Eval
 }
 
 export function executeWith(withClause: WithClause, env: ExecutionEnv, parent?: EvalContext): void {
+  const names = new Set<string>();
+  for (const cte of withClause.ctes) {
+    const name = cte.name.toLowerCase();
+    if (names.has(name)) throw new SqliteError(`duplicate WITH table name: ${cte.name}`, "other");
+    names.add(name);
+  }
   for (const cte of withClause.ctes) {
     const key = cte.name.toLowerCase();
     if (withClause.recursive && referencesTable(cte.select, cte.name) && cte.select.compound) {
-      const anchor = executeSelect({ ...cte.select, compound: null }, env, parent);
+      const anchor = executeSelect({ ...cte.select, compound: null, orderBy: [], limit: null }, env, parent);
       const columns = cte.columns ?? anchor.columns;
       const recursive = cte.select.compound.select;
-      const limit = recursive.limit
-        ? toInteger(evalExpr(recursive.limit.limit, env.createEvalContext(null, parent)))
-        : null;
-      if (recursive.limit && limit === null) throw new SqliteError("datatype mismatch", "datatype_mismatch");
+      const limitClause = cte.select.limit ?? recursive.limit;
+      const orderBy = cte.select.orderBy.length > 0 ? cte.select.orderBy : recursive.orderBy;
+      const ctx = env.createEvalContext(null, parent);
+      const limit = limitClause ? toInteger(evalExpr(limitClause.limit, ctx)) : null;
+      const offset = limitClause?.offset ? toInteger(evalExpr(limitClause.offset, ctx)) : 0;
+      if ((limitClause && limit === null) || offset === null)
+        throw new SqliteError("datatype mismatch", "datatype_mismatch");
+      let toSkip = Math.max(0, Number(offset));
       const maxRows = limit === null || Number(limit) < 0 ? Number.POSITIVE_INFINITY : Number(limit);
-      const queue = resultValues(anchor);
+      const anchorRows = resultValues(anchor);
+      const queue = cte.select.compound.op === "UNION ALL" ? anchorRows : uniqueRows(anchorRows);
       const discovered = [...queue];
       const accumulated: SqlValue[][] = [];
-      if (recursive.orderBy.length > 0) {
-        queue.sort((left, right) => compareCteQueueRows(left, right, columns, recursive.orderBy, env, parent));
+      if (orderBy.length > 0) {
+        queue.sort((left, right) => compareCteQueueRows(left, right, columns, orderBy, env, parent));
       }
       while (queue.length > 0 && accumulated.length < maxRows) {
         const current = queue.shift()!;
-        accumulated.push(current);
-        env.ctes.set(key, valuesToResult(columns, [current]));
+        if (toSkip > 0) toSkip--;
+        else accumulated.push(current);
+        if (accumulated.length >= maxRows) break;
+        env.ctes.set(key, materializeResult(columns, [current], anchor));
         const nextResult = executeSelect({ ...recursive, orderBy: [], limit: null }, env, parent);
         const candidates = resultValues(nextResult);
         const additions: SqlValue[][] = [];
@@ -151,15 +196,15 @@ export function executeWith(withClause: WithClause, env: ExecutionEnv, parent?: 
         }
         discovered.push(...additions);
         queue.push(...additions);
-        if (recursive.orderBy.length > 0) {
-          queue.sort((left, right) => compareCteQueueRows(left, right, columns, recursive.orderBy, env, parent));
+        if (orderBy.length > 0) {
+          queue.sort((left, right) => compareCteQueueRows(left, right, columns, orderBy, env, parent));
         }
       }
-      env.ctes.set(key, valuesToResult(columns, accumulated));
+      env.ctes.set(key, materializeResult(columns, accumulated, anchor));
     } else {
       const result = executeSelect(cte.select, env, parent);
       const columns = cte.columns ?? result.columns;
-      env.ctes.set(key, valuesToResult(columns, resultValues(result)));
+      env.ctes.set(key, materializeResult(columns, resultValues(result), result));
     }
   }
 }
@@ -178,8 +223,9 @@ function compareCteQueueRows(
   const leftScope = scope(left);
   const rightScope = scope(right);
   for (const item of order) {
-    if (item.expr.type === "literal" && typeof item.expr.value === "number" && Number.isInteger(item.expr.value)) {
-      const index = item.expr.value - 1;
+    const position = orderPosition(item.expr);
+    if (position !== null) {
+      const index = position - 1;
       const result = compareNullable(left[index] ?? null, right[index] ?? null, item);
       if (result !== 0) return result;
       continue;
@@ -200,16 +246,23 @@ function executeSelectCore(stmt: SelectStmt, env: ExecutionEnv, parent?: EvalCon
     const indexed = tryIndexedTableRows(stmt.from, stmt.where, env);
     if (indexed) {
       scopes = scopesFromTableRows(indexed.table, indexed.rows, indexed.alias, env, parent);
-      skipWhere = whereFullyCovered(stmt.where, indexed.coveredColumns, indexed.alias, indexed.table.name);
+      skipWhere = whereFullyCovered(stmt.where, indexed.coveredColumns, indexed.alias, indexed.table);
     } else {
-      scopes = scanFrom(stmt.from, env, parent);
+      scopes = tryWhereJoin(stmt.from, stmt.where, env, parent, scanFrom, shapeOf) ?? scanFrom(stmt.from, env, parent);
     }
   } else if (stmt.from && stmt.orderBy.length === 1 && stmt.orderBy[0]) {
     const canUseIndexedOrderScan =
       stmt.groupBy.length === 0 &&
       stmt.having === null &&
       !stmt.distinct &&
-      !stmt.columns.some((column) => column.type === "expr" && containsAggregate(column.expr));
+      !stmt.columns.some(
+        (column) =>
+          column.type === "expr" &&
+          (containsAggregate(column.expr) ||
+            (stmt.orderBy[0]!.expr.type === "column" &&
+              stmt.orderBy[0]!.expr.table === null &&
+              column.alias?.toLowerCase() === stmt.orderBy[0]!.expr.name.toLowerCase())),
+      );
     let take: number | undefined;
     if (canUseIndexedOrderScan && stmt.limit) {
       const ctx = env.createEvalContext(null, parent);
@@ -245,29 +298,56 @@ function executeSelectCore(stmt: SelectStmt, env: ExecutionEnv, parent?: EvalCon
   const aggregate =
     stmt.groupBy.length > 0 ||
     stmt.columns.some((column) => column.type === "expr" && containsAggregate(column.expr)) ||
-    (stmt.having !== null && containsAggregate(stmt.having));
+    (stmt.having !== null && containsAggregate(stmt.having)) ||
+    stmt.orderBy.some((item) => containsAggregate(item.expr));
+  const sample = scopes[0] ?? emptyScope(stmt.from, env);
+  const columns = resultColumnNames(stmt.columns, sample);
+  validateOrderPositions(stmt.orderBy, columns.length);
+  validateProjectedColumns(stmt, sample, env, parent);
   if (stmt.where && !skipWhere) {
+    const matchesWhere = (scope: ScopeRow): boolean => {
+      const ctx = env.createEvalContext(scope, parent);
+      const whereCtx = {
+        ...ctx,
+        resolveColumn(table: string | null, name: string): SqlValue {
+          try {
+            return ctx.resolveColumn(table, name);
+          } catch (error) {
+            if (table !== null || !(error instanceof SqliteError) || error.category !== "no_such_column") throw error;
+            const alias = stmt.columns.find(
+              (column) => column.type === "expr" && column.alias?.toLowerCase() === name.toLowerCase(),
+            );
+            if (alias?.type !== "expr" || containsAggregate(alias.expr)) throw error;
+            // Input names take precedence; aliases do not recursively refer to other aliases.
+            return evalExpr(alias.expr, ctx);
+          }
+        },
+      };
+      return isTruthySql(evalExpr(stmt.where!, whereCtx)) === true;
+    };
     if (canStopEarly && !aggregate) {
       const filtered: ScopeRow[] = [];
       for (const scope of scopes) {
-        if (isTruthySql(evalExpr(stmt.where, env.createEvalContext(scope, parent))) !== true) continue;
+        if (!matchesWhere(scope)) continue;
         filtered.push(scope);
         if (filtered.length >= env.maxRows) break;
       }
       scopes = filtered;
     } else {
-      scopes = scopes.filter(
-        (scope) => isTruthySql(evalExpr(stmt.where!, env.createEvalContext(scope, parent))) === true,
-      );
+      scopes = scopes.filter(matchesWhere);
     }
   }
   const groupBy = stmt.groupBy.map((expr) => {
-    if (expr.type === "literal" && typeof expr.value === "number" && Number.isInteger(expr.value)) {
+    if (expr.type === "literal" && !expr.forceReal && typeof expr.value === "number" && Number.isInteger(expr.value)) {
       const column = stmt.columns[expr.value - 1];
       if (column?.type !== "expr") throw new SqliteError(`${expr.value}th GROUP BY term out of range`, "other");
       return column.expr;
     }
-    if (expr.type === "column" && expr.table === null) {
+    if (
+      expr.type === "column" &&
+      expr.table === null &&
+      !sample.cells.some((cell) => !cell.qualifiedOnly && cell.name.toLowerCase() === expr.name.toLowerCase())
+    ) {
       const column = stmt.columns.find(
         (candidate) => candidate.type === "expr" && candidate.alias?.toLowerCase() === expr.name.toLowerCase(),
       );
@@ -276,27 +356,40 @@ function executeSelectCore(stmt: SelectStmt, env: ExecutionEnv, parent?: EvalCon
     return expr;
   });
   const groups = aggregate ? groupRows(scopes, groupBy, env, parent) : scopes.map((scope) => [scope]);
-  const windowScopes = aggregate ? groups.map((group) => group[0] ?? { cells: [] }) : scopes;
-  const sample = scopes[0] ?? (stmt.from ? { cells: shapeOf(stmt.from, env) } : undefined);
-  if (scopes.length === 0 && sample) validateProjectedColumns(stmt, sample, env, parent);
-  const columns = resultColumnNames(stmt.columns, sample);
+  const representatives = groups.map((group) =>
+    aggregate ? aggregateScope(stmt, group, sample, env, parent) : group[0]!,
+  );
+  if (aggregate)
+    representatives.forEach((scope, index) => {
+      windowInputGroups.set(scope, groups[index]!);
+    });
+  const windowScopes = aggregate ? representatives : scopes;
+  const projectionCollations = resultColumnCollations(stmt.columns, sample);
   let output: OutputRow[] = [];
 
-  for (const group of groups) {
-    const scope = group[0] ?? { cells: [] };
+  for (const [groupIndex, group] of groups.entries()) {
+    const scope = representatives[groupIndex]!;
     const ctx = env.createEvalContext(scope, parent);
+    if (group.length === 0 && scope.rowidName) {
+      const resolve = ctx.resolveColumn;
+      ctx.resolveColumn = (table, name) => {
+        const matches = table === null || scope.cells.some((cell) => cell.table?.toLowerCase() === table.toLowerCase());
+        if (matches && ["rowid", "_rowid_", "oid"].includes(name.toLowerCase())) return null;
+        return resolve(table, name);
+      };
+    }
     const values: SqlValue[] = [];
     for (const column of stmt.columns) {
       if (column.type === "star") {
         for (const cell of scope.cells) {
           if (
-            (column.table !== null || !cell.hiddenByUsing) &&
+            (column.table !== null || (!cell.hiddenByUsing && !cell.qualifiedOnly)) &&
             (column.table === null || cell.table?.toLowerCase() === column.table.toLowerCase())
           )
             values.push(cell.value);
         }
       } else {
-        values.push(evalGrouped(column.expr, ctx, group, env, parent, stmt.windows, windowScopes));
+        values.push(evalGrouped(column.expr, ctx, group, env, parent, stmt.windows, windowScopes, scope));
       }
     }
     if (stmt.having) {
@@ -307,14 +400,34 @@ function executeSelectCore(stmt: SelectStmt, env: ExecutionEnv, parent?: EvalCon
       const havingCtx: EvalContext = {
         ...ctx,
         resolveColumn: (table, name) => {
-          if (table === null && aliases.has(name.toLowerCase())) return aliases.get(name.toLowerCase()) ?? null;
+          if (
+            table === null &&
+            aliases.has(name.toLowerCase()) &&
+            !scope.cells.some((cell) => !cell.qualifiedOnly && cell.name.toLowerCase() === name.toLowerCase())
+          )
+            return aliases.get(name.toLowerCase()) ?? null;
           return ctx.resolveColumn(table, name);
         },
       };
-      if (isTruthySql(evalGrouped(stmt.having, havingCtx, group, env, parent, stmt.windows, windowScopes)) !== true)
+      if (
+        isTruthySql(evalGrouped(stmt.having, havingCtx, group, env, parent, stmt.windows, windowScopes, scope)) !== true
+      )
         continue;
     }
-    output.push({ values, scope });
+    const orderValues = stmt.orderBy.map((item) => {
+      const position = orderPosition(item.expr);
+      if (position !== null) return values[position - 1] ?? null;
+      const orderCtx: EvalContext = {
+        ...ctx,
+        resolveColumn: (table, name) => {
+          const index =
+            table === null ? columns.findIndex((column) => column.toLowerCase() === name.toLowerCase()) : -1;
+          return index >= 0 ? (values[index] ?? null) : ctx.resolveColumn(table, name);
+        },
+      };
+      return evalGrouped(item.expr, orderCtx, group, env, parent, stmt.windows, windowScopes, scope);
+    });
+    output.push({ values, scope, orderValues });
     if (canStopEarly && !aggregate && !stmt.limit && output.length >= env.maxRows) break;
   }
 
@@ -327,7 +440,9 @@ function executeSelectCore(stmt: SelectStmt, env: ExecutionEnv, parent?: EvalCon
   if (stmt.distinct) {
     const seen = new Set<string>();
     output = output.filter((row) => {
-      const key = valueKey(row.values);
+      const key = valueKey(
+        row.values.map((value, index) => normalizeForCollation(value, projectionCollations[index] ?? "BINARY")),
+      );
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -339,7 +454,7 @@ function executeSelectCore(stmt: SelectStmt, env: ExecutionEnv, parent?: EvalCon
         ? groupBy.map((expr) => ({ expr, dir: "ASC" as const, nulls: null as OrderByItem["nulls"] }))
         : [];
     output.sort((left, right) => {
-      const primary = compareOutput(left, right, stmt.orderBy, columns, env, parent, stmt.columns);
+      const primary = compareOutput(left, right, stmt.orderBy, columns, env, parent, stmt.columns, true);
       if (primary !== 0 || groupOrder.length === 0) return primary;
       return compareOutput(left, right, groupOrder, columns, env, parent, stmt.columns);
     });
@@ -354,7 +469,7 @@ function executeSelectCore(stmt: SelectStmt, env: ExecutionEnv, parent?: EvalCon
     output = output.slice(offset, limit < 0 ? undefined : offset + limit);
   }
   if (Number.isFinite(env.maxRows) && output.length > env.maxRows) output = output.slice(0, env.maxRows);
-  return valuesToResult(
+  const result = valuesToResult(
     columns,
     output.map((row) => row.values),
     0,
@@ -364,6 +479,8 @@ function executeSelectCore(stmt: SelectStmt, env: ExecutionEnv, parent?: EvalCon
       keepValues: true,
     },
   );
+  resultCollations.set(result, projectionCollations);
+  return result;
 }
 
 export function scanFrom(item: FromItem, env: ExecutionEnv, parent?: EvalContext): ScopeRow[] {
@@ -394,8 +511,11 @@ export function scanFrom(item: FromItem, env: ExecutionEnv, parent?: EvalContext
       return result;
     }
 
+    const collatedJoin = [...shapeOf(item.left, env), ...shapeOf(item.right, env)].some(
+      (cell) => cell.collate && cell.collate.toUpperCase() !== "BINARY",
+    );
     const probe =
-      !item.using && item.joinType !== "RIGHT" && item.joinType !== "FULL"
+      !collatedJoin && !item.using && item.joinType !== "RIGHT" && item.joinType !== "FULL"
         ? tryJoinProbe(item.right, item.on, env)
         : null;
     if (probe) {
@@ -434,7 +554,7 @@ export function scanFrom(item: FromItem, env: ExecutionEnv, parent?: EvalContext
 
     // Hash-join fallback for unindexed equality INNER/LEFT joins (NULL keys never match).
     const hashKeys =
-      !item.using && item.joinType !== "RIGHT" && item.joinType !== "FULL"
+      !collatedJoin && !item.using && item.joinType !== "RIGHT" && item.joinType !== "FULL"
         ? tryJoinEqualityKeys(item.right, item.on, env)
         : null;
     if (hashKeys) {
@@ -501,9 +621,10 @@ export function scanFrom(item: FromItem, env: ExecutionEnv, parent?: EvalContext
     const joinOk = (lhs: ScopeRow, rhs: ScopeRow, joined: ScopeRow): boolean => {
       if (using) {
         return using.every((name) => {
-          const l = lhs.cells.find((cell) => cell.name.toLowerCase() === name.toLowerCase())?.value ?? null;
+          const leftCell = lhs.cells.find((cell) => cell.name.toLowerCase() === name.toLowerCase());
+          const l = leftCell?.value ?? null;
           const r = rhs.cells.find((cell) => cell.name.toLowerCase() === name.toLowerCase())?.value ?? null;
-          return l !== null && r !== null && sqlValueEquals(l, r);
+          return l !== null && r !== null && compareWithCollation(l, r, leftCell?.collate ?? "BINARY") === 0;
         });
       }
       if (item.on) return isTruthySql(evalExpr(item.on, env.createEvalContext(joined, parent))) === true;
@@ -557,7 +678,12 @@ export function scanFrom(item: FromItem, env: ExecutionEnv, parent?: EvalContext
   if (item.type === "subquery") {
     const result = executeSelect(item.select, env, parent);
     return resultValues(result).map((values) => ({
-      cells: result.columns.map((name, index) => ({ table: item.alias, name, value: values[index] ?? null })),
+      cells: result.columns.map((name, index) => ({
+        table: item.alias,
+        name,
+        value: values[index] ?? null,
+        collate: resultCollations.get(result)?.[index],
+      })),
     }));
   }
   if (item.type === "table_func") {
@@ -575,15 +701,26 @@ export function scanFrom(item: FromItem, env: ExecutionEnv, parent?: EvalContext
   const cte = env.ctes.get(item.name.toLowerCase());
   if (cte) {
     return resultValues(cte).map((values) => ({
-      cells: cte.columns.map((name, index) => ({ table: alias, name, value: values[index] ?? null })),
+      cells: cte.columns.map((name, index) => ({
+        table: alias,
+        name,
+        value: values[index] ?? null,
+        collate: resultCollations.get(cte)?.[index],
+      })),
     }));
   }
   const view = db.views.get(item.name.toLowerCase());
   if (view) {
+    assertSchemaFunctionsSafe(view.select);
     const result = executeSelect(view.select, env, parent);
     const names = view.columns ?? result.columns;
     return resultValues(result).map((values) => ({
-      cells: names.map((name, index) => ({ table: alias, name, value: values[index] ?? null })),
+      cells: names.map((name, index) => ({
+        table: alias,
+        name,
+        value: values[index] ?? null,
+        collate: resultCollations.get(result)?.[index],
+      })),
     }));
   }
   const virtual = db.virtualTables.get(item.name.toLowerCase());
@@ -593,23 +730,29 @@ export function scanFrom(item: FromItem, env: ExecutionEnv, parent?: EvalContext
         rowid: row.rowid,
         rowidName: "rowid",
         sourceTable: virtual.name,
-        cells: virtual.columns.map((column) => ({
-          table: alias,
-          name: column,
-          value: row.values.get(column.toLowerCase()) ?? null,
-        })),
+        cells: [
+          ...virtual.columns.map((column) => ({
+            table: alias,
+            name: column,
+            value: row.values.get(column.toLowerCase()) ?? null,
+          })),
+          makeCell(alias, "rowid", row.rowid, { qualifiedOnly: true }),
+        ],
       }));
     }
-    if (virtual.kind === "rtree") {
+    if (virtual.kind === "rtree" || virtual.kind === "geopoly") {
       return virtual.scan().map((row) => ({
         rowid: row.rowid,
         rowidName: "rowid",
         sourceTable: virtual.name,
-        cells: virtual.columns.map((column) => ({
-          table: alias,
-          name: column,
-          value: row.values.get(column.toLowerCase()) ?? null,
-        })),
+        cells: [
+          ...virtual.columns.map((column) => ({
+            table: alias,
+            name: column,
+            value: row.values.get(column.toLowerCase()) ?? null,
+          })),
+          makeCell(alias, "rowid", row.rowid, { qualifiedOnly: true }),
+        ],
       }));
     }
     if (virtual.kind === "dbstat") {
@@ -622,16 +765,24 @@ export function scanFrom(item: FromItem, env: ExecutionEnv, parent?: EvalContext
     return [];
   }
   let table: Table;
-  if (item.name.toLowerCase() === "sqlite_schema") table = buildSqliteSchema(db);
-  else if (item.name.toLowerCase() === "sqlite_master") table = buildSqliteMaster(db);
+  if (isSchemaCatalog(item.name))
+    table = buildSchemaCatalog(
+      db,
+      item.name,
+      item.name.toLowerCase().startsWith("sqlite_temp_") || item.schema?.toLowerCase() === "temp" ? "temp" : "main",
+    );
   else table = db.getTable(item.name);
   return scopesFromTableRows(table, table.scan(), alias, env, parent);
+}
+
+function isSchemaCatalog(name: string): boolean {
+  return ["sqlite_schema", "sqlite_master", "sqlite_temp_schema", "sqlite_temp_master"].includes(name.toLowerCase());
 }
 
 function rawJoinTable(item: FromItem, env: ExecutionEnv): { table: Table; alias: string } | null {
   if (item.type !== "table") return null;
   const nameKey = item.name.toLowerCase();
-  if (nameKey === "sqlite_schema" || nameKey === "sqlite_master") return null;
+  if (isSchemaCatalog(nameKey)) return null;
   if (env.ctes.has(nameKey)) return null;
   const db = env.state.databaseForSchema(item.schema, item.schema ? `${item.schema}.${item.name}` : item.name);
   if (db.virtualTables.has(nameKey) || db.views.has(nameKey)) return null;
@@ -739,10 +890,45 @@ function scopesFromTableRows(
   return result;
 }
 
-function shapeOf(item: FromItem, env: ExecutionEnv): ScopeRow["cells"] {
+/** Empty inputs still expose their source metadata during name resolution. */
+function emptyScope(item: FromItem | null, env: ExecutionEnv): ScopeRow {
+  if (!item) return { cells: [] };
+  const scope: ScopeRow = { cells: shapeOf(item, env) };
+  if (item.type !== "table") return scope;
+  const db = env.state.databaseForSchema(item.schema, item.schema ? `${item.schema}.${item.name}` : item.name);
+  const table = db.tables.get(item.name.toLowerCase());
+  if (table) {
+    scope.sourceTable = table.name;
+    scope.rowidName = table.integerPkColumn()?.name ?? (table.withoutRowid ? undefined : "rowid");
+  } else if (db.virtualTables.has(item.name.toLowerCase())) {
+    scope.sourceTable = item.name;
+    scope.rowidName = "rowid";
+  }
+  return scope;
+}
+
+function selectShape(
+  select: SelectStmt,
+  env: ExecutionEnv,
+  inherited = new Map<string, ScopeRow["cells"]>(),
+): ScopeRow["cells"] {
+  const ctes = new Map(inherited);
+  for (const cte of select.with?.ctes ?? []) {
+    const cells = cte.columns
+      ? cte.columns.map((name) => ({ table: cte.name, name, value: null }))
+      : selectShape(cte.select, env, ctes);
+    ctes.set(cte.name.toLowerCase(), cells);
+  }
+  const scope = { cells: select.from ? shapeOf(select.from, env, ctes) : [] };
+  const names = resultColumnNames(select.columns, scope);
+  const collations = resultColumnCollations(select.columns, scope);
+  return names.map((name, index) => ({ table: null, name, value: null, collate: collations[index] }));
+}
+
+function shapeOf(item: FromItem, env: ExecutionEnv, ctes = new Map<string, ScopeRow["cells"]>()): ScopeRow["cells"] {
   if (item.type === "join") {
-    const left = shapeOf(item.left, env);
-    const right = shapeOf(item.right, env);
+    const left = shapeOf(item.left, env, ctes);
+    const right = shapeOf(item.right, env, ctes);
     const using = resolveUsingFromShapes(item.using, left, right);
     return [
       ...left,
@@ -752,7 +938,7 @@ function shapeOf(item: FromItem, env: ExecutionEnv): ScopeRow["cells"] {
     ];
   }
   if (item.type === "subquery")
-    return resultColumnNames(item.select.columns).map((name) => ({ table: item.alias, name, value: null }));
+    return selectShape(item.select, env, ctes).map((cell) => ({ ...cell, table: item.alias }));
   if (item.type === "table_func") {
     // Do not evaluate args here — they may be correlated (e.g. pragma_table_info(tl.name)).
     const known = tableValuedColumns(item.name);
@@ -772,10 +958,18 @@ function shapeOf(item: FromItem, env: ExecutionEnv): ScopeRow["cells"] {
     }));
   }
   const alias = item.alias ?? item.name;
+  const declaredCte = ctes.get(item.name.toLowerCase());
+  if (declaredCte) return declaredCte.map((cell) => ({ ...cell, table: alias }));
   const qualified = item.schema ? `${item.schema}.${item.name}` : item.name;
   const db = env.state.databaseForSchema(item.schema, qualified);
   const cte = env.ctes.get(item.name.toLowerCase());
-  if (cte) return cte.columns.map((name) => ({ table: alias, name, value: null }));
+  if (cte)
+    return cte.columns.map((name, index) => ({
+      table: alias,
+      name,
+      value: null,
+      collate: resultCollations.get(cte)?.[index],
+    }));
   const view = db.views.get(item.name.toLowerCase());
   if (view)
     return (view.columns ?? resultColumnNames(view.select.columns)).map((name) => ({
@@ -784,14 +978,25 @@ function shapeOf(item: FromItem, env: ExecutionEnv): ScopeRow["cells"] {
       value: null,
     }));
   const virtual = db.virtualTables.get(item.name.toLowerCase());
-  if (virtual) return virtual.columns.map((name) => ({ table: alias, name, value: null }));
-  const table =
-    item.name.toLowerCase() === "sqlite_schema"
-      ? buildSqliteSchema(db)
-      : item.name.toLowerCase() === "sqlite_master"
-        ? buildSqliteMaster(db)
-        : db.getTable(item.name);
-  return table.columns.map((column) => ({ table: alias, name: column.name, value: null, affinity: column.affinity }));
+  if (virtual)
+    return [
+      ...virtual.columns.map((name) => ({ table: alias, name, value: null })),
+      makeCell(alias, "rowid", null, { qualifiedOnly: true }),
+    ];
+  const table = isSchemaCatalog(item.name)
+    ? buildSchemaCatalog(
+        db,
+        item.name,
+        item.name.toLowerCase().startsWith("sqlite_temp_") || item.schema?.toLowerCase() === "temp" ? "temp" : "main",
+      )
+    : db.getTable(item.name);
+  return table.columns.map((column) => ({
+    table: alias,
+    name: column.name,
+    value: null,
+    affinity: column.affinity,
+    collate: column.collate,
+  }));
 }
 
 /** NATURAL JOIN uses an empty USING list as a sentinel; resolve shared column names at runtime. */
@@ -833,7 +1038,7 @@ function groupRows(rows: ScopeRow[], expressions: Expr[], env: ExecutionEnv, par
   for (const row of rows) {
     const keyValues = expressions.map((expr) => {
       const value = evalExpr(expr, env.createEvalContext(row, parent));
-      return expr.type === "collate" ? normalizeForCollation(value, expr.collation) : value;
+      return normalizeForCollation(value, expressionCollation(expr, row) ?? "BINARY");
     });
     const key = valueKey(keyValues);
     const index = indexByKey.get(key);
@@ -845,6 +1050,94 @@ function groupRows(rows: ScopeRow[], expressions: Expr[], env: ExecutionEnv, par
   return groups;
 }
 
+function expressionCollation(expr: Expr, scope?: ScopeRow): string | null {
+  const explicit = explicitCollation(expr);
+  if (explicit) return explicit;
+  if (expr.type === "cast" || (expr.type === "unary" && expr.op === "+")) return expressionCollation(expr.expr, scope);
+  if (expr.type !== "column") return null;
+  return (
+    scope?.cells.find(
+      (cell) =>
+        cell.name.toLowerCase() === expr.name.toLowerCase() &&
+        (expr.table === null ? !cell.hiddenByUsing : cell.table?.toLowerCase() === expr.table.toLowerCase()),
+    )?.collate ?? null
+  );
+}
+
+function resultColumnCollations(columns: ResultColumn[], scope: ScopeRow): (string | null)[] {
+  return columns.flatMap((column) =>
+    column.type === "expr"
+      ? [expressionCollation(column.expr, scope)]
+      : scope.cells
+          .filter((cell) =>
+            column.table === null
+              ? !cell.hiddenByUsing && !cell.qualifiedOnly
+              : cell.table?.toLowerCase() === column.table.toLowerCase(),
+          )
+          .map((cell) => cell.collate ?? null),
+  );
+}
+
+function orderPosition(expr: Expr): number | null {
+  if (expr.type === "literal" && !expr.forceReal && typeof expr.value === "number" && Number.isInteger(expr.value))
+    return expr.value;
+  if (expr.type === "unary" && (expr.op === "+" || expr.op === "-")) {
+    const value = orderPosition(expr.expr);
+    return value === null ? null : expr.op === "-" ? -value : value;
+  }
+  return null;
+}
+
+function validateOrderPositions(order: OrderByItem[], width: number): void {
+  for (const [index, item] of order.entries()) {
+    const position = orderPosition(item.expr);
+    if (position === null || (position >= 1 && position <= width)) continue;
+    const n = index + 1;
+    const suffix = n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
+    throw new SqliteError(`${n}${suffix} ORDER BY term out of range - should be between 1 and ${width}`, "other");
+  }
+}
+
+/** SQLite's single min/max aggregate chooses the input row supplying bare columns. */
+function aggregateScope(
+  stmt: SelectStmt,
+  group: ScopeRow[],
+  sample: ScopeRow,
+  env: ExecutionEnv,
+  parent?: EvalContext,
+): ScopeRow {
+  if (group.length === 0)
+    return { ...sample, rowid: undefined, cells: sample.cells.map((cell) => ({ ...cell, value: null })) };
+  const extrema: AggregateExpr[] = [];
+  const collect = (expr: Expr): void => {
+    replaceSpecial(expr, (special) => {
+      if (special.type === "aggregate" && ["min", "max"].includes(special.name.toLowerCase())) extrema.push(special);
+      return null;
+    });
+  };
+  for (const column of stmt.columns) if (column.type === "expr") collect(column.expr);
+  if (stmt.having) collect(stmt.having);
+  const extremum = extrema.at(-1);
+  if (!extremum || extremum.args === "*" || !extremum.args[0]) return group[0]!;
+  const arg = extremum.args[0];
+  let representative = group[0]!;
+  let best: SqlValue = null;
+  for (const row of group) {
+    const ctx = env.createEvalContext(row, parent);
+    if (extremum.filter && isTruthySql(evalExpr(extremum.filter, ctx)) !== true) continue;
+    const value = evalExpr(arg, ctx);
+    // All-NULL min/max groups use the last qualifying row in SQLite.
+    if (best === null) representative = row;
+    if (value === null) continue;
+    const comparison = best === null ? 1 : compareWithCollation(value, best, expressionCollation(arg, row) ?? "BINARY");
+    if (best === null || (extremum.name.toLowerCase() === "max" ? comparison! > 0 : comparison! < 0)) {
+      best = value;
+      representative = row;
+    }
+  }
+  return representative;
+}
+
 function evalGrouped(
   expr: Expr,
   ctx: EvalContext,
@@ -853,31 +1146,69 @@ function evalGrouped(
   parent: EvalContext | undefined,
   namedWindows: SelectStmt["windows"],
   windowRows: ScopeRow[],
+  current: ScopeRow = group[0] ?? { cells: [] },
 ): SqlValue {
   return evalExpr(
     replaceSpecial(expr, (special) => {
       if (special.type === "aggregate") return aggregateValue(special, group, env, parent);
-      return windowValue(special, group[0] ?? { cells: [] }, windowRows, env, parent, namedWindows);
+      return windowValue(special, current, windowRows, env, parent, namedWindows);
     }),
     ctx,
   );
 }
 
-function aggregateValue(expr: AggregateExpr, rows: ScopeRow[], env: ExecutionEnv, parent?: EvalContext): SqlValue {
+function aggregateValue(
+  expr: AggregateExpr,
+  rows: ScopeRow[],
+  env: ExecutionEnv,
+  parent?: EvalContext,
+  windowInput = false,
+): SqlValue {
   const accumulator = env.functions.createAggregate(expr.name);
   if (!accumulator) throw new SqliteError(`no such aggregate function: ${expr.name}`, "other");
   const seen: SqlValue[][] = [];
+  const extrema = ["min", "max"].includes(expr.name.toLowerCase());
+  let extreme: SqlValue = null;
   const orderedRows =
     expr.orderBy.length > 0 ? [...rows].sort((a, b) => compareScopes(a, b, expr.orderBy, env, parent)) : rows;
   for (const row of orderedRows) {
     const ctx = env.createEvalContext(row, parent);
     if (expr.filter && isTruthySql(evalExpr(expr.filter, ctx)) !== true) continue;
-    const args = expr.args === "*" ? [] : expr.args.map((arg) => evalExpr(arg, ctx));
-    if (expr.distinct && seen.some((values) => rowsEqual(values, args))) continue;
-    seen.push(args);
-    accumulator.step(args);
+    const args =
+      expr.args === "*"
+        ? []
+        : expr.args.map((arg) => (windowInput ? evalWindowInput(arg, row, env, parent) : evalExpr(arg, ctx)));
+    if (expr.distinct) {
+      const keys = args.map((value, index) =>
+        normalizeForCollation(
+          value,
+          expr.args !== "*" && expr.args[index] ? (expressionCollation(expr.args[index]!, row) ?? "BINARY") : "BINARY",
+        ),
+      );
+      if (seen.some((values) => rowsEqual(values, keys))) continue;
+      seen.push(keys);
+    }
+    if (extrema && args.length === 1) {
+      const value = args[0] ?? null;
+      if (value === null) continue;
+      const collation = expr.args !== "*" && expr.args[0] ? expressionCollation(expr.args[0], row) : null;
+      const comparison = compareWithCollation(value, extreme, collation ?? "BINARY");
+      if (extreme === null || (expr.name.toLowerCase() === "max" ? comparison! > 0 : comparison! < 0)) extreme = value;
+    } else accumulator.step(args);
   }
-  return accumulator.finalize();
+  return extrema ? extreme : accumulator.finalize();
+}
+
+function evalWindowInput(expr: Expr, row: ScopeRow, env: ExecutionEnv, parent?: EvalContext): SqlValue {
+  const group = windowInputGroups.get(row);
+  if (!group) return evalExpr(expr, env.createEvalContext(row, parent));
+  return evalExpr(
+    replaceSpecial(expr, (special) => {
+      if (special.type !== "aggregate") throw new SqliteError("misuse of window function", "other");
+      return aggregateValue(special, group, env, parent);
+    }),
+    env.createEvalContext(row, parent),
+  );
 }
 
 function windowValue(
@@ -890,34 +1221,32 @@ function windowValue(
 ): SqlValue {
   const spec = resolveWindow(expr.window, namedWindows);
   const currentCtx = env.createEvalContext(current, parent);
-  const partitionKey = spec.partitionBy.map((item) => evalExpr(item, currentCtx));
+  const partitionKey = spec.partitionBy.map((item) => evalWindowInput(item, current, env, parent));
   const partition = rows.filter((row) =>
     rowsEqual(
       partitionKey,
-      spec.partitionBy.map((item) => evalExpr(item, env.createEvalContext(row, parent))),
+      spec.partitionBy.map((item) => evalWindowInput(item, row, env, parent)),
     ),
   );
-  partition.sort((a, b) => compareScopes(a, b, spec.orderBy, env, parent));
+  partition.sort((a, b) => compareScopes(a, b, spec.orderBy, env, parent, true));
   const index = Math.max(0, partition.indexOf(current));
-  const orderKeys = partition.map((row) =>
-    spec.orderBy.map((item) => evalExpr(item.expr, env.createEvalContext(row, parent))),
-  );
+  const orderKeys = partition.map((row) => spec.orderBy.map((item) => evalWindowInput(item.expr, row, env, parent)));
   let defaultFrameEnd = index;
   if (spec.orderBy.length > 0) {
     while (defaultFrameEnd + 1 < partition.length) {
       const next = partition[defaultFrameEnd + 1];
-      if (!next || compareScopes(current, next, spec.orderBy, env, parent) !== 0) break;
+      if (!next || compareScopes(current, next, spec.orderBy, env, parent, true) !== 0) break;
       defaultFrameEnd++;
     }
   }
   if (expr.func.type === "aggregate") {
     const [start, end] = frameBounds(spec, index, partition.length, currentCtx, defaultFrameEnd, orderKeys);
     const framed = frameRows(partition, start, end, index, orderKeys, spec.frame?.exclude ?? null);
-    return aggregateValue(expr.func, framed, env, parent);
+    return aggregateValue(expr.func, framed, env, parent, true);
   }
   const name = expr.func.name.toLowerCase();
   const args = expr.func.args === "*" ? [] : expr.func.args;
-  const values = partition.map((row) => args.map((arg) => evalExpr(arg, env.createEvalContext(row, parent))));
+  const values = partition.map((row) => args.map((arg) => evalWindowInput(arg, row, env, parent)));
   if (name === "row_number") return index + 1;
   if (name === "rank") {
     let first = index;
@@ -929,15 +1258,15 @@ function windowValue(
     for (let i = 1; i <= index; i++) if (!rowsEqual(orderKeys[i]!, orderKeys[i - 1]!)) rank++;
     return rank;
   }
-  const evaluated = args.map((arg) => evalExpr(arg, currentCtx));
+  const evaluated = args.map((arg) => evalWindowInput(arg, current, env, parent));
   if (name === "lag" || name === "lead") {
     const offset = Number(toInteger(evaluated[1] ?? 1) ?? 1);
     const target = name === "lag" ? index - offset : index + offset;
-    return values[target]?.[0] ?? evaluated[2] ?? null;
+    return target >= 0 && target < values.length ? (values[target]![0] ?? null) : (evaluated[2] ?? null);
   }
   const [start, end] = frameBounds(spec, index, partition.length, currentCtx, defaultFrameEnd, orderKeys);
   const framed = frameRows(partition, start, end, index, orderKeys, spec.frame?.exclude ?? null);
-  const framedValues = framed.map((row) => args.map((arg) => evalExpr(arg, env.createEvalContext(row, parent))));
+  const framedValues = framed.map((row) => args.map((arg) => evalWindowInput(arg, row, env, parent)));
   if (name === "first_value") return framedValues[0]?.[0] ?? null;
   if (name === "last_value") return framedValues[framedValues.length - 1]?.[0] ?? null;
   if (name === "nth_value") {
@@ -965,13 +1294,13 @@ function windowValue(
     while (lastPeer + 1 < partition.length && rowsEqual(orderKeys[lastPeer + 1]!, orderKeys[index]!)) {
       lastPeer++;
     }
-    return (lastPeer + 1) / partition.length;
+    return asSqlReal((lastPeer + 1) / partition.length);
   }
   if (name === "percent_rank") {
-    if (partition.length <= 1) return 0;
+    if (partition.length <= 1) return asSqlReal(0);
     let first = index;
     while (first > 0 && rowsEqual(orderKeys[first]!, orderKeys[first - 1]!)) first--;
-    return first / (partition.length - 1);
+    return asSqlReal(first / (partition.length - 1));
   }
   throw new SqliteError(`no such window function: ${expr.func.name}`, "other");
 }
@@ -1108,10 +1437,15 @@ function compareScopes(
   order: OrderByItem[],
   env: ExecutionEnv,
   parent?: EvalContext,
+  windowInput = false,
 ): number {
   for (const item of order) {
-    const left = evalExpr(item.expr, env.createEvalContext(a, parent));
-    const right = evalExpr(item.expr, env.createEvalContext(b, parent));
+    const left = windowInput
+      ? evalWindowInput(item.expr, a, env, parent)
+      : evalExpr(item.expr, env.createEvalContext(a, parent));
+    const right = windowInput
+      ? evalWindowInput(item.expr, b, env, parent)
+      : evalExpr(item.expr, env.createEvalContext(b, parent));
     const result = compareNullable(left, right, item, a);
     if (result !== 0) return result;
   }
@@ -1126,10 +1460,17 @@ function compareOutput(
   env: ExecutionEnv,
   parent?: EvalContext,
   resultColumns?: ResultColumn[],
+  useOrderValues = false,
 ): number {
-  for (const item of order) {
+  for (const [orderIndex, item] of order.entries()) {
     const value = (row: OutputRow): SqlValue => {
-      if (item.expr.type === "literal" && typeof item.expr.value === "number" && Number.isInteger(item.expr.value)) {
+      if (useOrderValues) return row.orderValues?.[orderIndex] ?? null;
+      if (
+        item.expr.type === "literal" &&
+        !item.expr.forceReal &&
+        typeof item.expr.value === "number" &&
+        Number.isInteger(item.expr.value)
+      ) {
         return row.values[item.expr.value - 1] ?? null;
       }
       if (item.expr.type === "column" && item.expr.table === null) {
@@ -1152,18 +1493,25 @@ function collationForOrderItem(
   scope?: ScopeRow,
 ): string | null {
   if (item.expr.type === "collate") return item.expr.collation;
-  if (item.expr.type === "literal" && typeof item.expr.value === "number" && Number.isInteger(item.expr.value)) {
+  const position = orderPosition(item.expr);
+  if (position !== null && scope) return resultColumnCollations(resultColumns, scope)[position - 1] ?? null;
+  if (
+    item.expr.type === "literal" &&
+    !item.expr.forceReal &&
+    typeof item.expr.value === "number" &&
+    Number.isInteger(item.expr.value)
+  ) {
     const column = resultColumns[item.expr.value - 1];
-    if (column?.type === "expr") return explicitCollation(column.expr);
+    if (column?.type === "expr") return expressionCollation(column.expr, scope);
   }
   if (item.expr.type === "column" && item.expr.table === null) {
     const key = item.expr.name.toLowerCase();
     const byAlias = resultColumns.find((column) => column.type === "expr" && column.alias?.toLowerCase() === key);
-    if (byAlias?.type === "expr") return explicitCollation(byAlias.expr);
+    if (byAlias?.type === "expr") return expressionCollation(byAlias.expr, scope);
     const index = columnNames.findIndex((name) => name.toLowerCase() === key);
     if (index >= 0) {
       const column = resultColumns[index];
-      if (column?.type === "expr") return explicitCollation(column.expr);
+      if (column?.type === "expr") return expressionCollation(column.expr, scope);
     }
   }
   if (scope && item.expr.type === "column") {
@@ -1219,7 +1567,7 @@ function resultColumnNames(columns: ResultColumn[], sample?: ScopeRow): string[]
     if (column.type === "star") {
       for (const cell of sample?.cells ?? []) {
         if (
-          (column.table !== null || !cell.hiddenByUsing) &&
+          (column.table !== null || (!cell.hiddenByUsing && !cell.qualifiedOnly)) &&
           (column.table === null || cell.table?.toLowerCase() === column.table.toLowerCase())
         )
           names.push(cell.name);
@@ -1231,7 +1579,11 @@ function resultColumnNames(columns: ResultColumn[], sample?: ScopeRow): string[]
       sample?.rowidName
     ) {
       names.push(sample.rowidName);
-    } else names.push(column.alias ?? expressionName(column.expr));
+    } else
+      names.push(
+        column.alias ??
+          (column.expr.type === "column" ? column.expr.name : (column.sourceSql ?? expressionName(column.expr))),
+      );
   }
   return names;
 }
@@ -1239,8 +1591,9 @@ function resultColumnNames(columns: ResultColumn[], sample?: ScopeRow): string[]
 function compareCompoundRows(left: SqlValue[], right: SqlValue[], order: OrderByItem[], columns: string[]): number {
   for (const item of order) {
     let index = -1;
-    if (item.expr.type === "literal" && typeof item.expr.value === "number" && Number.isInteger(item.expr.value)) {
-      index = item.expr.value - 1;
+    const position = orderPosition(item.expr);
+    if (position !== null) {
+      index = position - 1;
     } else if (item.expr.type === "column" && item.expr.table === null) {
       const requested = item.expr.name.toLowerCase();
       index = columns.findIndex((name) => name.toLowerCase() === requested);
@@ -1253,10 +1606,31 @@ function compareCompoundRows(left: SqlValue[], right: SqlValue[], order: OrderBy
 }
 
 function validateProjectedColumns(stmt: SelectStmt, sample: ScopeRow, env: ExecutionEnv, parent?: EvalContext): void {
-  const ctx = env.createEvalContext({ ...sample, rowid: 1, rowidName: sample.rowidName }, parent);
+  const ctx = env.createEvalContext({ ...sample, rowid: sample.rowidName ? 1 : undefined }, parent);
+  let whereAliases = false;
   const visit = (expr: Expr): void => {
     if (expr.type === "column") {
-      if (expr.name !== "*") ctx.resolveColumn(expr.table, expr.name);
+      if (expr.name !== "*") {
+        try {
+          evalExpr(expr, ctx);
+        } catch (error) {
+          const alias =
+            whereAliases &&
+            expr.table === null &&
+            stmt.columns.find(
+              (column) => column.type === "expr" && column.alias?.toLowerCase() === expr.name.toLowerCase(),
+            );
+          if (
+            !(error instanceof SqliteError) ||
+            error.category !== "no_such_column" ||
+            !alias ||
+            alias.type !== "expr" ||
+            containsAggregate(alias.expr)
+          )
+            throw error;
+          // The projection's inputs were validated above, independently of aliases.
+        }
+      }
       return;
     }
     const recurse = (item: Expr) => visit(item);
@@ -1279,7 +1653,18 @@ function validateProjectedColumns(stmt: SelectStmt, sample: ScopeRow, env: Execu
       case "in":
         recurse(expr.expr);
         if (Array.isArray(expr.values)) expr.values.forEach(recurse);
+        else {
+          const width = selectShape(expr.values, env).length;
+          const expected = expr.expr.type === "row" ? expr.expr.values.length : 1;
+          if (width !== expected)
+            throw new SqliteError(`sub-select returns ${width} columns - expected ${expected}`, "other");
+        }
         break;
+      case "subquery": {
+        const width = selectShape(expr.select, env).length;
+        if (width !== 1) throw new SqliteError(`sub-select returns ${width} columns - expected 1`, "other");
+        break;
+      }
       case "like":
         recurse(expr.expr);
         recurse(expr.pattern);
@@ -1287,7 +1672,10 @@ function validateProjectedColumns(stmt: SelectStmt, sample: ScopeRow, env: Execu
         break;
       case "function":
       case "aggregate":
-        if (expr.args !== "*") expr.args.forEach(recurse);
+        if (expr.args !== "*") {
+          const args = expr.type === "function" && expr.name.toLowerCase() === "raise" ? expr.args.slice(1) : expr.args;
+          args.forEach(recurse);
+        }
         if (expr.filter) recurse(expr.filter);
         break;
       case "window":
@@ -1310,7 +1698,16 @@ function validateProjectedColumns(stmt: SelectStmt, sample: ScopeRow, env: Execu
         break;
     }
   };
-  for (const column of stmt.columns) if (column.type === "expr") visit(column.expr);
+  for (const column of stmt.columns) {
+    if (column.type === "expr") visit(column.expr);
+    else if (
+      column.table !== null &&
+      !sample.cells.some((cell) => cell.table?.toLowerCase() === column.table!.toLowerCase())
+    )
+      throw new SqliteError(`no such table: ${column.table}`, "no_such_table");
+  }
+  whereAliases = true;
+  if (stmt.where) visit(stmt.where);
 }
 
 function expressionName(expr: Expr): string {

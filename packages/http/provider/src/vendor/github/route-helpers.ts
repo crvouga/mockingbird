@@ -78,8 +78,7 @@ export function canAccessRepo(gh: GitHubStore, authUser: AuthUser | undefined, r
 
 export function assertRepoRead(gh: GitHubStore, authUser: AuthUser | undefined, repo: GitHubRepo): void {
   if (canAccessRepo(gh, authUser, repo)) return;
-  if (!authUser) throw unauthorized();
-  throw forbidden();
+  throw notFound();
 }
 
 function hasInstallationPermission(authUser: AuthUser, permissions: string[], required: "read" | "write"): boolean {
@@ -114,6 +113,7 @@ export function assertRepoPermission(
 ): void {
   const accepted = Array.isArray(permissions) ? permissions : [permissions];
   if (!canAccessRepoWithPermission(gh, authUser, repo, accepted, required)) {
+    if (repo.private && !canAccessRepo(gh, authUser, repo)) throw notFound();
     if (!authUser) throw unauthorized();
     throw forbidden();
   }

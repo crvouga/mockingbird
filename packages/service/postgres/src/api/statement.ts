@@ -1,15 +1,15 @@
 import type { Statement as AstStatement } from "../ast/nodes.ts";
-import { pgError } from "../errors/error.ts";
+import { isPostgresError, pgError } from "../errors/error.ts";
 import { executeStatement } from "../executor/execute.ts";
-import { statementClockStart, trackStatement } from "../functions/pg-stat-statements.ts";
-import { notifyStatement } from "../runtime/statement-observer.ts";
-import { withStatementTimeout } from "../runtime/statement-timeout.ts";
-import { splitStatements } from "../sql/split.ts";
 import { refusedInTransactionBlock } from "../executor/maintenance.ts";
 import { runOnCommitActions } from "../executor/on-commit.ts";
 import type { ExecEnv, ExecResult } from "../executor/relation.ts";
 import { EngineCtx } from "../expressions/context.ts";
+import { statementClockStart, trackStatement } from "../functions/pg-stat-statements.ts";
 import { parse } from "../parser/index.ts";
+import { notifyStatement } from "../runtime/statement-observer.ts";
+import { withStatementTimeout } from "../runtime/statement-timeout.ts";
+import { splitStatements } from "../sql/split.ts";
 import type { TypedValue, TypeMod } from "../types/value.ts";
 import { datumText, UNKNOWN } from "../types/value.ts";
 import { type BindValue, bindValueToTyped, datumToJs, type QueryRow } from "./bind.ts";
@@ -92,7 +92,12 @@ export class Statement {
 
   /** @internal */
   static createFromSql(database: Database, sql: string): Statement {
-    return new Statement(database, sql, parse(sql));
+    try {
+      return new Statement(database, sql, parse(sql));
+    } catch (error) {
+      if (isPostgresError(error)) database.transactions.markFailed();
+      throw error;
+    }
   }
 
   /** Execute for side effects; returns the affected row count. */
@@ -164,7 +169,22 @@ export class Statement {
     let allTexts: string[] | null = texts;
     try {
       for (let index = 0; index < this.statements.length; index++) {
-        const stmt = this.statements[index]!;
+        const original = this.statements[index]!;
+        const failed = this.database.transactions.failed;
+        if (
+          failed &&
+          !(original.type === "transaction" && ["rollback", "rollback_to", "commit"].includes(original.action))
+        ) {
+          throw pgError(
+            "transaction_state",
+            "current transaction is aborted, commands ignored until end of transaction block",
+            "25P02",
+          );
+        }
+        const stmt =
+          failed && original.type === "transaction" && original.action === "commit"
+            ? { ...original, action: "rollback" as const }
+            : original;
         const started = texts ? performance.now() : 0;
         const statsStart = statementClockStart(state);
         const inBlock = this.database.transactions.inTransaction;
@@ -180,6 +200,7 @@ export class Statement {
         try {
           last = withStatementTimeout(state, () => executeStatement(env, stmt));
         } catch (error) {
+          if (isPostgresError(error)) this.database.transactions.markFailed();
           if (texts) {
             const sql = texts[index]!;
             notifyStatement(observers, { sql, durationMs: performance.now() - started, rows: 0, error }, params);
@@ -202,6 +223,9 @@ export class Statement {
           notifyStatement(observers, { sql, durationMs, rows: last.rowCount, command: last.command }, params);
         }
       }
+    } catch (error) {
+      if (isPostgresError(error)) this.database.transactions.markFailed();
+      throw error;
     } finally {
       state.currentQuery = outerQuery;
     }

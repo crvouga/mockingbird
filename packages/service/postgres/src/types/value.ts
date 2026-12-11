@@ -105,11 +105,15 @@ export function makeArray(elem: TypeId, items: Datum[], dims?: number[], lbs?: n
 }
 
 export interface TypedValue {
+  readonly collation?: string;
   readonly t: TypeId;
   readonly v: Datum;
 }
 
 export function tv(t: TypeId, v: Datum): TypedValue {
+  if (typeof v === "string" && v.includes("\0") && ["text", "varchar", "bpchar", "name", "unknown"].includes(t)) {
+    throw pgError("invalid_text_representation", 'invalid byte sequence for encoding "UTF8": 0x00', "22021");
+  }
   return { t, v };
 }
 
@@ -285,7 +289,9 @@ export const TYPE_OIDS: Record<string, number> = {
   text: 25,
   oid: 26,
   xid: 28,
+  anyarray: 2277,
   json: 114,
+  xml: 142,
   float4: 700,
   float8: 701,
   money: 790,
@@ -725,7 +731,7 @@ export function datumText(t: TypeId, v: Datum, ctx: OutputCtx): string {
   // regroleout: the role's name (quoted as needed), its oid when no role has it, `-` for 0
   if (t === "regrole") return namespaceText(v as number, ctx.roleName?.(v as number));
   if (v === null) throw pgError("internal", "datumText called with null");
-  if (isArrayType(t)) return arrayText(v as PgArray, ctx);
+  if (isArrayType(t) || (t === "anyarray" && isPgArray(v))) return arrayText(v as PgArray, ctx);
   if (isEnumType(t)) return v as string;
   if (isRangeType(t)) return rangeText(t, v as PgRange, ctx);
   if (isMultirangeType(t)) return multirangeText(t, v as PgMultirange, ctx);
@@ -748,6 +754,7 @@ export function datumText(t: TypeId, v: Datum, ctx: OutputCtx): string {
       return numericText(v as Numeric);
     case "money":
       return moneyText(v as bigint);
+    case "xml":
     case "text":
     case "varchar":
     case "bpchar":

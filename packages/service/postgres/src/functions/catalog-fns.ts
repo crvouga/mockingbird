@@ -1,7 +1,6 @@
 import { pgError } from "../errors/error.ts";
 import type { EngineCtx } from "../expressions/context.ts";
 import { databaseCatalogContext } from "../runtime/database-context.ts";
-import { CLASS_OIDS, constraintEntries, descriptions, triggerEntries } from "../schema/catalog-entries.ts";
 import {
   constraintDefinition,
   functionArguments,
@@ -9,8 +8,11 @@ import {
   functionResult,
   triggerDefinition,
 } from "../schema/catalog-defs.ts";
+import { CLASS_OIDS, constraintEntries, descriptions, triggerEntries } from "../schema/catalog-entries.ts";
 import { currentBackendPid } from "../schema/catalog-system.ts";
+import { requireHypopg } from "../schema/hypothetical.ts";
 import { findFunctionByOid, formatType } from "../schema/reg-types.ts";
+import { indexBytes, tableBytes } from "../schema/statistics.ts";
 import { viewDefinition } from "../sql/viewdef.ts";
 import { castTo } from "../types/cast.ts";
 import { makeArray, type TypedValue, tv } from "../types/value.ts";
@@ -55,6 +57,97 @@ export function getCatalogFunctions(): Map<string, ScalarFn> {
     const typmod = isNull(args[1]) ? null : argInt(ctx, args[1]!);
     return tv("text", formatType(ctx.state, argOid(ctx, args[0]!), typmod));
   });
+
+  m.set("hypopg_drop_index", (ctx, args) => {
+    requireHypopg(ctx, "hypopg_drop_index(oid)");
+    return tv("bool", isNull(args[0]) ? null : ctx.state.hypotheticalIndexes.delete(argOid(ctx, args[0]!)));
+  });
+  m.set("hypopg_reset", (ctx) => {
+    requireHypopg(ctx, "hypopg_reset()");
+    ctx.state.hypotheticalIndexes.clear();
+    return tv("void", null);
+  });
+  m.set("hypopg_relation_size", (ctx, args) => {
+    requireHypopg(ctx, "hypopg_relation_size(oid)");
+    if (isNull(args[0])) return tv("int8", null);
+    const index = ctx.state.hypotheticalIndexes.get(argOid(ctx, args[0]!));
+    const table = index ? ctx.state.schemas.get(index.schema)?.tables.get(index.table) : null;
+    return tv("int8", index && table ? BigInt(indexBytes(ctx, table, index)) : 0n);
+  });
+  m.set("pg_stat_reset", (ctx) => {
+    const stats = ctx.state.usageStats;
+    stats.tables.clear();
+    stats.indexes.clear();
+    stats.xactCommit = 0n;
+    stats.xactRollback = 0n;
+    stats.statsReset = ctx.state.clock().getTime();
+    for (const [oid, analyzed] of ctx.state.tableStats)
+      ctx.state.tableStats.set(oid, { ...analyzed, analyzeCount: 0, lastAnalyze: 0 });
+    return tv("void", null);
+  });
+  m.set("pg_stat_reset_single_table_counters", (ctx, args) => {
+    if (isNull(args[0])) return tv("void", null);
+    const oid = argOid(ctx, args[0]!);
+    ctx.state.usageStats.tables.delete(oid);
+    ctx.state.usageStats.indexes.delete(oid);
+    const analyzed = ctx.state.tableStats.get(oid);
+    if (analyzed) ctx.state.tableStats.set(oid, { ...analyzed, analyzeCount: 0, lastAnalyze: 0 });
+    ctx.state.usageStats.statsReset = ctx.state.clock().getTime();
+    return tv("void", null);
+  });
+  m.set("pg_stat_reset_shared", (ctx, args) => {
+    const target = isNull(args[0]) ? null : argText(ctx, args[0]!);
+    if (
+      target !== null &&
+      !["archiver", "bgwriter", "checkpointer", "io", "recovery_prefetch", "slru", "wal"].includes(target)
+    )
+      throw pgError("invalid_parameter_value", `unrecognized reset target: "${target}"`, "22023");
+    return tv("void", null);
+  });
+  // Updates are synchronous, so there is no backend-local pending flush or read snapshot to clear.
+  m.set("pg_stat_force_next_flush", () => tv("void", null));
+  m.set("pg_stat_clear_snapshot", () => tv("void", null));
+  for (const name of ["pg_relation_size", "pg_table_size", "pg_indexes_size", "pg_total_relation_size"]) {
+    m.set(name, (ctx, args) => {
+      if (isNull(args[0])) return tv("int8", null);
+      const oid = castTo(ctx, args[0]!, "regclass", { explicit: true }).v as number;
+      const fork = args.length < 2 ? "main" : isNull(args[1]) ? null : argText(ctx, args[1]!);
+      if (fork === null) return tv("int8", null);
+      if (!["main", "fsm", "vm", "init"].includes(fork))
+        throw pgError("invalid_parameter_value", `invalid fork name: "${fork}"`, "22023");
+      for (const schema of ctx.state.schemas.values()) {
+        for (const table of schema.tables.values())
+          if (table.oid === oid) {
+            const heap = tableBytes(table);
+            const indexes = schema.indexesOn(table.name).reduce((sum, index) => sum + indexBytes(ctx, table, index), 0);
+            return tv(
+              "int8",
+              BigInt(
+                fork !== "main"
+                  ? 0
+                  : name === "pg_indexes_size"
+                    ? indexes
+                    : name === "pg_total_relation_size"
+                      ? heap + indexes
+                      : heap,
+              ),
+            );
+          }
+        for (const index of schema.indexes.values())
+          if (index.oid === oid) {
+            const table = schema.tables.get(index.table);
+            return tv(
+              "int8",
+              BigInt(name === "pg_indexes_size" || fork !== "main" || !table ? 0 : indexBytes(ctx, table, index)),
+            );
+          }
+        for (const sequence of schema.sequences.values())
+          if (sequence.oid === oid) return tv("int8", fork === "main" && name !== "pg_indexes_size" ? 8192n : 0n);
+        for (const view of schema.views.values()) if (view.oid === oid) return tv("int8", 0n);
+      }
+      return tv("int8", null);
+    });
+  }
 
   // --- comments --------------------------------------------------------------------------
   m.set("obj_description", (ctx, args) => {

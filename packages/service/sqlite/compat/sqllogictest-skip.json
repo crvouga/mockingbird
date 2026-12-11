@@ -1,5 +1,4 @@
 {
-  "files": [],
-  "prefixes": [],
-  "notes": "Add vendor/sqllogictest/test/<file> or <file>#<line> entries when a record is intentionally unsupported."
+  "records": [],
+  "notes": "Exact file/line/failure entries must link a public GitHub issue. Unexpected successes or changed failures fail the suite."
 }

@@ -183,6 +183,39 @@ tapping `oauth-mock-form-post-continue`; with scripts, the page submits the form
 - Apple supports `code id_token`, `c_hash`, `form_post` with an automatic POST and a no-JavaScript Continue button, string `email_verified` / `is_private_email`, no userinfo endpoint, and first-consent-only `user` data. `name` / `email` scopes require `form_post`.
 - Semantic server-rendered HTML needs no frontend framework, hydration, external fonts, images or network assets. Native forms, labelled fields, visible focus rings, a skip link, error announcements, responsive layout, reduced-motion preference and automatic system light/dark colors are included.
 
+### Protocol error and claim fidelity
+
+These error and claim contracts follow the standards and vendor documentation below. Their
+application to vendor profiles is a **best guess, not oracle-verified**; public metadata parity
+does not verify interactive token, revocation or UserInfo behavior.
+
+- Missing or empty `response_type` and `grant_type` return `invalid_request`; nonempty unsupported
+  values retain `unsupported_response_type` / `unsupported_grant_type`. Authorization errors
+  preserve `state` only after validating the client and callback. GitHub retains its optional
+  parameter defaults. This follows [RFC 6749 §§3.1–3.2, 4.1.2.1 and 5.2](https://www.rfc-editor.org/rfc/rfc6749).
+- Failed HTTP Basic client authentication returns `401 invalid_client` with
+  `WWW-Authenticate: Basic realm="oauth"` at token and revocation endpoints, including malformed
+  Basic credentials. The realm is an emulator choice. Body-credential failures do not acquire a
+  Basic challenge. See [RFC 6749 §5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2) and
+  [RFC 7009 §2.2.1](https://www.rfc-editor.org/rfc/rfc7009#section-2.2.1).
+- Empty string profile claims are omitted from UserInfo and ID tokens; a single-word name does
+  not create `family_name: ""`. Explicit nonempty names and false boolean claims are preserved.
+  [OIDC Core 1.0 §5.3.2](https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse)
+  recommends omission for unavailable UserInfo claims; the emulator applies that convention to
+  its shared ID-token profile too.
+- Google ID tokens include `azp` equal to the requesting client's ID, including tokens issued on
+  refresh. It is absent from UserInfo and other profiles' ID tokens. The emulator models one
+  client as both audience and presenter. [Google's ID-token payload reference](https://developers.google.com/identity/openid-connect/openid-connect#an-id-tokens-payload)
+  shows `azp=aud` in its example but only requires the claim when presenter and audience differ;
+  it does **not** promise `azp` on every token. Always including it in this single-client profile
+  is an explicit best guess, not a universal Google guarantee. Cross-client hybrid audiences
+  are not modelled.
+
+`oauth.regressions.test.ts` includes a local Google scenario: authorize, reject bad authentication
+and a missing grant type without consuming the code, exchange, verify the signature and claims,
+refresh, reject an unauthenticated revocation without changing access, then revoke and reject
+the resulting access/refresh tokens. It is a local state-transition regression, not live parity.
+
 ### Google profile fidelity: sessions, `hd`, logout and Identity Services
 
 **Evidence: vendor documentation only** ([OpenID Connect authentication URI parameters](https://developers.google.com/identity/openid-connect/openid-connect#authenticationuriparameters), [Identity Services JS reference](https://developers.google.com/identity/oauth2/web/reference/js-reference)). There is no live oracle for these interactive flows, so every choice below that the documents do not state is a **best guess, not oracle-verified**. Only the `google` profile changes; other profiles keep their behavior.

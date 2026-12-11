@@ -88,7 +88,7 @@ export const FCM_PRESETS: Record<string, FaultPreset> = {
 export type FcmRuntimeOptions = {
   upstream?: UpstreamOptions
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

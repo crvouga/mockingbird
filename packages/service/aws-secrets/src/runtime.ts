@@ -35,7 +35,7 @@ export const AWS_SECRETS_PRESETS: Record<string, FaultPreset> = {
 }
 export type AwsSecretsRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

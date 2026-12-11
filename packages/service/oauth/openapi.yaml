@@ -194,7 +194,7 @@
         "x-mockingbird": {
           "parity": {
             "enabled": false,
-            "reason": "Interactive OAuth transactions are exercised by protocol and independent JOSE tests."
+            "reason": "Interactive OAuth transactions are exercised by protocol and independent JOSE tests. Missing or empty response_type returns invalid_request after callback validation (RFC 6749); documentation-based best guess, not oracle-verified."
           }
         },
         "responses": {
@@ -444,7 +444,7 @@
         "x-mockingbird": {
           "parity": {
             "enabled": false,
-            "reason": "Interactive OAuth transactions are exercised by protocol and independent JOSE tests."
+            "reason": "Interactive OAuth transactions are exercised by protocol and independent JOSE tests. Missing or empty grant_type returns invalid_request; failed Basic authentication includes a Basic challenge. Empty profile claims are omitted, and Google ID tokens include azp=client_id. Documentation-based best guesses, not oracle-verified; see README, Protocol error and claim fidelity."
           }
         },
         "responses": {
@@ -535,7 +535,7 @@
         "x-mockingbird": {
           "parity": {
             "enabled": false,
-            "reason": "Interactive OAuth transactions are exercised by protocol and independent JOSE tests."
+            "reason": "Interactive OAuth transactions are exercised by protocol and independent JOSE tests. Empty profile claims are omitted per OIDC Core 1.0; documentation-based best guess, not oracle-verified."
           }
         },
         "responses": {
@@ -624,7 +624,7 @@
         "x-mockingbird": {
           "parity": {
             "enabled": false,
-            "reason": "Interactive OAuth transactions are exercised by protocol and independent JOSE tests."
+            "reason": "Interactive OAuth transactions are exercised by protocol and independent JOSE tests. Empty profile claims are omitted per OIDC Core 1.0; documentation-based best guess, not oracle-verified."
           }
         },
         "responses": {
@@ -715,7 +715,7 @@
         "x-mockingbird": {
           "parity": {
             "enabled": false,
-            "reason": "Interactive OAuth transactions are exercised by protocol and independent JOSE tests."
+            "reason": "Interactive OAuth transactions are exercised by protocol and independent JOSE tests. Failed Basic authentication includes a Basic challenge (RFC 6749 and RFC 7009); documentation-based best guess, not oracle-verified."
           }
         },
         "responses": {

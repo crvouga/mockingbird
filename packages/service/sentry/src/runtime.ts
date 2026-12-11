@@ -36,7 +36,7 @@ export const SENTRY_PRESETS: Record<string, FaultPreset> = {
   },
 }
 export type SentryRuntimeOptions = Omit<SentryAPIOptions, "now" | "namespace"> & {
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminKey?: string
   /** Admin controls to boot with: clock, latency, faults, seed, a starting snapshot. */

@@ -74,7 +74,7 @@
       "docs": "https://docs.stripe.com/api"
     },
     "parity": "Payments, billing, and webhooks",
-    "parityTier": "cold",
+    "parityTier": "warm",
     "playground": {
       "operation": "PostCustomers",
       "headers": {

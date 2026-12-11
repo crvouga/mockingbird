@@ -480,12 +480,12 @@ export function tokenize(input: string): Token[] {
         const c = advance();
         if (c === "'") break;
         if (!/[0-9a-fA-F]/.test(c)) {
-          throw new SqliteError("unrecognized token: invalid blob literal", "syntax");
+          throw new SqliteError(`unrecognized token: "${input.slice(start, i)}"`, "syntax");
         }
         hex += c;
       }
       if (hex.length % 2 !== 0) {
-        throw new SqliteError("unrecognized token: invalid blob literal", "syntax");
+        throw new SqliteError(`unrecognized token: "${input.slice(start, i)}"`, "syntax");
       }
       const bytes = new Uint8Array(hex.length / 2);
       for (let j = 0; j < bytes.length; j++) {
@@ -515,6 +515,26 @@ export function tokenize(input: string): Token[] {
         namedParameterIndexes.set(parameter.toLowerCase(), nextParameterIndex++);
       }
       push("PARAM_NAMED", start, startLine, startCol, parameter);
+      continue;
+    }
+
+    // Hexadecimal SQL literals are signed, two's-complement 64-bit integers.
+    if (ch === "0" && /[xX]/.test(peek(1))) {
+      let raw = advance() + advance();
+      while (/[0-9a-fA-F]/.test(peek()) || (raw.length > 2 && peek() === "_" && /[0-9a-fA-F]/.test(peek(1)))) {
+        raw += advance();
+        if (raw.endsWith("_")) raw += advance();
+      }
+      if (raw.length === 2) throw new SqliteError(`unrecognized token: "${raw}"`, "syntax");
+      if (/[A-Za-z0-9_]/.test(peek())) {
+        while (/[A-Za-z0-9_]/.test(peek())) raw += advance();
+        throw new SqliteError(`unrecognized token: "${raw}"`, "syntax");
+      }
+      const magnitude = BigInt(raw.replaceAll("_", ""));
+      if (magnitude > 0xffffffffffffffffn) throw new SqliteError(`hex literal too big: ${raw}`, "syntax");
+      const signed = BigInt.asIntN(64, magnitude);
+      const literal = Number.isSafeInteger(Number(signed)) ? Number(signed) : signed;
+      push("NUMBER", start, startLine, startCol, raw, { literal });
       continue;
     }
 
@@ -553,6 +573,10 @@ export function tokenize(input: string): Token[] {
         literal = Number.isSafeInteger(n) ? n : BigInt(raw);
       } else {
         literal = sqliteAtoF(raw);
+      }
+      if (typeof literal === "bigint" && literal > 0x7fffffffffffffffn) {
+        literal = sqliteAtoF(raw);
+        isFloat = true;
       }
       push("NUMBER", start, startLine, startCol, raw, { literal, forceReal: isFloat || undefined });
       continue;

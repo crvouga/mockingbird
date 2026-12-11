@@ -6,9 +6,9 @@ export type JsonNode =
   | { kind: "false" }
   | { kind: "integer"; text: string }
   | { kind: "real"; text: string }
-  | { kind: "string"; value: string }
+  | { kind: "string"; value: string; raw?: string }
   | { kind: "array"; elements: JsonNode[] }
-  | { kind: "object"; entries: Array<{ key: string; value: JsonNode }> };
+  | { kind: "object"; entries: Array<{ key: string; value: JsonNode; rawKey?: string }> };
 
 export type JsonTypeName = "null" | "true" | "false" | "integer" | "real" | "text" | "array" | "object";
 
@@ -40,13 +40,13 @@ export function cloneJson(node: JsonNode): JsonNode {
     case "object":
       return {
         kind: "object",
-        entries: node.entries.map((e) => ({ key: e.key, value: cloneJson(e.value) })),
+        entries: node.entries.map((e) => ({ ...e, value: cloneJson(e.value) })),
       };
     case "integer":
     case "real":
       return { kind: node.kind, text: node.text };
     case "string":
-      return { kind: "string", value: node.value };
+      return { ...node };
     default:
       return { kind: node.kind };
   }

@@ -6,6 +6,7 @@ import { defaultFunctionRegistry } from "../../src/functions/registry.ts";
 import { Database } from "../../src/index.ts";
 import { parseUnits } from "../../src/parser/index.ts";
 import { deepCompareResults } from "../harness/normalize.ts";
+import { memoryCellSignatures } from "../harness/cell-signatures.ts";
 
 function envFor(
   db: Database,
@@ -41,6 +42,8 @@ export function expectFastFullSelectParity(db: Database, sql: string): void {
       ok: true,
       columns: fast.columns,
       rows: fast.rows,
+      values: fast.values,
+      cellSignatures: memoryCellSignatures(fast),
       changes: fast.changes,
       lastInsertRowid: fast.lastInsertRowid,
       totalChanges: fast.totalChanges,
@@ -49,6 +52,8 @@ export function expectFastFullSelectParity(db: Database, sql: string): void {
       ok: true,
       columns: full.columns,
       rows: full.rows,
+      values: full.values,
+      cellSignatures: memoryCellSignatures(full),
       changes: full.changes,
       lastInsertRowid: full.lastInsertRowid,
       totalChanges: full.totalChanges,

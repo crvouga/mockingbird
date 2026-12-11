@@ -53,7 +53,7 @@ export type AppStoreConnectRuntimeOptions = Omit<
   AppStoreConnectAPIOptions,
   "namespace" | "now" | "publicNamespace"
 > & {
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: string | number
   adminKey?: string
   /** Admin controls to boot with: clock, latency, faults, seed, a starting snapshot. */

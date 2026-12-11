@@ -58,6 +58,8 @@ db.transaction(() => {
 const snap: Snapshot = db.snapshot();
 const snapBytes: Uint8Array = snap.encode();
 const fromSnap: Database = snap.open();
+const clocked: Database = snap.openWithClock(() => new Date("2030-05-05T00:00:00Z"), { seed: 2n ** 40n });
+clocked.close();
 const fromBytes: Database = Snapshot.decode(snapBytes).open();
 fromBytes.close();
 fromSnap.close();

@@ -247,17 +247,17 @@ export const INDEX_RECONCILIATION_CASES: CatalogCase[] = [
       db.exec("CREATE TABLE t (id int PRIMARY KEY)");
       db.exec("INSERT INTO t VALUES (1), (2), (3)");
       db.exec("DELETE FROM t WHERE id = 3");
-      // current at once, with no ANALYZE and no reporting delay; the activity counters stay zero
+      // current at once, with no ANALYZE and no reporting delay; scan/write counters update synchronously
       expect(
         db.query(
           "SELECT n_live_tup, n_tup_ins, n_tup_del, n_dead_tup, seq_scan, analyze_count FROM pg_stat_user_tables",
         ),
-      ).toEqual([{ n_live_tup: 2n, n_tup_ins: 0n, n_tup_del: 0n, n_dead_tup: 0n, seq_scan: 0n, analyze_count: 0n }]);
-      // idx_scan counts the key lookups the engine makes for SELECT
+      ).toEqual([{ n_live_tup: 2n, n_tup_ins: 3n, n_tup_del: 1n, n_dead_tup: 1n, seq_scan: 0n, analyze_count: 0n }]);
+      // idx_scan counts both the DELETE and the SELECT key lookups
       db.query("SELECT id FROM t WHERE id = 1");
-      expect(db.query("SELECT idx_scan FROM pg_stat_user_tables")).toEqual([{ idx_scan: 1n }]);
+      expect(db.query("SELECT idx_scan FROM pg_stat_user_tables")).toEqual([{ idx_scan: 2n }]);
       expect(db.query("SELECT indexrelname, idx_scan FROM pg_stat_user_indexes")).toEqual([
-        { indexrelname: "t_pkey", idx_scan: 1n },
+        { indexrelname: "t_pkey", idx_scan: 2n },
       ]);
     },
   },

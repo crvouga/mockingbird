@@ -2,6 +2,7 @@ import { jsonResponse, type OperationHandler } from "@crvouga/mockingbird-servic
 import { invalidRequest, resourceMissing } from "./errors.js"
 import { applyExpand, type ExpandResolvers } from "./expand.js"
 import {
+  customerNow,
   mergeRecordMetadata,
   type RequestScope,
   requestScope,
@@ -14,6 +15,7 @@ import { bodyParams, type Params, queryParams } from "./params.js"
 import { recordBalanceTransaction } from "./payments.js"
 import { renderCharge, renderPaymentIntent, renderRefund } from "./render.js"
 import { type RefundRecord, type RefundStatus, seconds } from "./state.js"
+import { failsRefund } from "./test-tokens.js"
 
 const REFUND_STATUSES: readonly RefundStatus[] = [
   "pending",
@@ -43,6 +45,14 @@ export const moveRefund = (
   scope.account.refunds.update(current.id, next)
   const released = ["failed", "canceled"]
   if (released.includes(status) && !released.includes(current.status) && current.charge !== null) {
+    recordBalanceTransaction(scope, {
+      amount: current.amount,
+      currency: current.currency,
+      source: current.id,
+      type: "adjustment",
+      description: "REFUND FAILURE",
+      availableImmediately: true,
+    })
     const charge = scope.account.charges.get(current.charge)
     if (charge) {
       const amountRefunded = Math.max(0, charge.amount_refunded - current.amount)
@@ -53,6 +63,7 @@ export const moveRefund = (
       })
     }
   }
+  scope.emit("charge.refund.updated", renderRefund(next), { status: current.status })
   scope.emit(status === "failed" ? "refund.failed" : "refund.updated", renderRefund(next), {
     status: current.status,
     ...(status === "failed" ? { failure_reason: current.failure_reason ?? null } : {}),
@@ -172,6 +183,13 @@ export const refundHandlers = (services: Services): Record<string, OperationHand
       receipt_number: null,
       status: "succeeded",
       failure_reason: null,
+      fail_at: failsRefund(
+        charge.payment_method === null
+          ? null
+          : scope.account.paymentMethods.get(charge.payment_method)?.token,
+      )
+        ? customerNow(scope, charge.customer) + 120
+        : null,
       balance_transaction: recordBalanceTransaction(scope, {
         amount: -amount,
         currency: charge.currency,
@@ -212,3 +230,17 @@ export const refundHandlers = (services: Services): Record<string, OperationHand
     return jsonResponse(200, render(scope, refund, params.expand))
   },
 })
+
+/** Asynchronous failures advance on the charge customer's clock, once per refund. */
+export const runRefundLifecycle = (
+  scope: RequestScope,
+  inScope: (customer: string | null) => boolean,
+) => {
+  for (const { value: refund } of scope.account.refunds.list()) {
+    if (refund.status !== "succeeded" || refund.fail_at == null) continue
+    const charge = refund.charge === null ? undefined : scope.account.charges.get(refund.charge)
+    const customer = charge?.customer ?? null
+    if (!inScope(customer) || customerNow(scope, customer) < refund.fail_at) continue
+    moveRefund(scope, refund, "failed", "declined")
+  }
+}

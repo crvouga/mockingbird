@@ -1,0 +1,26 @@
+{
+  "issue": 1049,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "CREATE TABLE t(a PRIMARY KEY,b UNIQUE,n)",
+      "ok": true
+    },
+    {
+      "sql": "INSERT INTO t VALUES (1,2,0)",
+      "ok": true
+    },
+    {
+      "sql": "INSERT INTO t VALUES (3,2,0) ON CONFLICT(a) DO NOTHING ON CONFLICT(b) DO UPDATE SET n=2",
+      "ok": true
+    },
+    {
+      "sql": "INSERT INTO t SELECT 3,2,0 ON CONFLICT(b) DO UPDATE SET n=n+10",
+      "ok": true
+    },
+    {
+      "sql": "SELECT * FROM t",
+      "ok": true
+    }
+  ]
+}

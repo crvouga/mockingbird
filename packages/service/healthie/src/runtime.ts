@@ -123,7 +123,7 @@ export const HEALTHIE_PRESETS: Record<string, FaultPreset> = {
 
 export type HealthieRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

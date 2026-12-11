@@ -413,15 +413,15 @@ test("an invalid index is still invalid after a snapshot round trip, in every sc
   }
 });
 
-test("the sync API has no aborted-transaction state: a failed statement leaves the transaction usable", () => {
-  // documented difference 3 (COMPATIBILITY.md); the wire server keeps 25P02, see tests/wire/index-catalog.test.ts
+test("the sync API rejects statements in an aborted transaction until rollback", () => {
   const db = new Database();
   try {
     db.exec("CREATE TABLE t (id integer); BEGIN");
     expect(db.query(invalid)).toEqual([]);
     expect(sqlStateOf(() => db.query("SELECT nope FROM t"))).toBe("42703");
-    expect(db.query("SELECT 1 AS one")).toEqual([{ one: 1 }]);
+    expect(sqlStateOf(() => db.query("SELECT 1 AS one"))).toBe("25P02");
     db.exec("ROLLBACK");
+    expect(db.query("SELECT 1 AS one")).toEqual([{ one: 1 }]);
   } finally {
     db.close();
   }

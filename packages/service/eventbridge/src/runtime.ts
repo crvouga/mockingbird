@@ -28,7 +28,7 @@ export const EVENTBRIDGE_PRESETS: Record<string, FaultPreset> = {
   connection_drop: { description: "Connection lost", rules: [{ drop: true }] },
 }
 export type EventBridgeRuntimeOptions = Omit<EventBridgeAPIOptions, "namespace" | "now"> & {
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: string | number
   adminPrefix?: string
   adminKey?: string

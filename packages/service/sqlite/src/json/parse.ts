@@ -115,7 +115,7 @@ class JsonTextParser {
   parseObject(): JsonNode {
     this.advance(); // {
     this.skipWs();
-    const entries: Array<{ key: string; value: JsonNode }> = [];
+    const entries: Array<{ key: string; value: JsonNode; rawKey?: string }> = [];
     if (this.peek() === "}") {
       this.advance();
       return { kind: "object", entries };
@@ -123,9 +123,11 @@ class JsonTextParser {
     while (true) {
       this.skipWs();
       let key: string;
+      let rawKey: string | undefined;
       if (this.peek() === '"' || (!this.strictCanonical && this.peek() === "'")) {
         const str = this.parseString();
-        key = (str as { kind: "string"; value: string }).value;
+        key = str.value;
+        rawKey = str.raw;
       } else if (!this.strictCanonical && this.isIdentStart(this.peek())) {
         key = this.parseIdent();
       } else {
@@ -134,7 +136,7 @@ class JsonTextParser {
       this.skipWs();
       if (this.advance() !== ":") throw new JsonParseError("malformed JSON", this.pos1());
       const value = this.parseValue();
-      entries.push({ key, value });
+      entries.push({ key, value, ...(rawKey === undefined ? {} : { rawKey }) });
       this.skipWs();
       const sep = this.peek();
       if (sep === ",") {
@@ -185,7 +187,8 @@ class JsonTextParser {
     return { kind: "array", elements };
   }
 
-  parseString(): JsonNode {
+  parseString(): Extract<JsonNode, { kind: "string" }> {
+    const start = this.i;
     const quote = this.advance();
     if (this.strictCanonical && quote !== '"') {
       throw new JsonParseError("malformed JSON", this.pos1());
@@ -193,7 +196,18 @@ class JsonTextParser {
     let out = "";
     while (!this.eof()) {
       const ch = this.advance();
-      if (ch === quote) return { kind: "string", value: out };
+      if (ch === quote) {
+        const raw = this.s.slice(start, this.i);
+        // Preserve canonical spelling (escapes included); JSON5 strings must be re-encoded.
+        if (quote === '"') {
+          try {
+            if (JSON.parse(raw) === out) return { kind: "string", value: out, raw };
+          } catch {
+            /* JSON5 escape */
+          }
+        }
+        return { kind: "string", value: out };
+      }
       if (ch === "\\") {
         if (this.eof()) throw new JsonParseError("malformed JSON", this.pos1());
         const esc = this.advance();
@@ -298,15 +312,16 @@ class JsonTextParser {
       }
       if (/^-?0\d/.test(raw)) throw new JsonParseError("malformed JSON", start + 1);
     }
-    const canon = canonicalizeNumberText(raw);
-    if (canon.kind === "integer" || (!seenDot && !seenExp && !raw.includes("."))) {
-      // Prefer integer when no fractional/exponent markers in original (after leading +-)
-      const body = raw.replace(/^[+-]/, "");
-      if (!body.includes(".") && !/[eE]/.test(body)) {
-        return { kind: "integer", text: canon.text };
-      }
+    // Number spelling is observable in json(), -> and JSONB. Never round it through a double.
+    const text = raw
+      .replace(/^\+/, "")
+      .replace(/^(-?)\./, "$10.")
+      .replace(/\.(?=[eE]|$)/, ".0");
+    if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(text)) {
+      throw new JsonParseError("malformed JSON", start + 1);
     }
-    return { kind: "real", text: canon.text };
+    if (this.strictCanonical && text !== raw) throw new JsonParseError("malformed JSON", start + 1);
+    return { kind: seenDot || seenExp ? "real" : "integer", text };
   }
 
   parseKeyword(): JsonNode {
@@ -347,27 +362,6 @@ class JsonTextParser {
     if (!out) throw new JsonParseError("malformed JSON", this.pos1());
     return out;
   }
-}
-
-function canonicalizeNumberText(raw: string): { kind: "integer" | "real"; text: string } {
-  let s = raw.trim();
-  if (s.startsWith("+")) s = s.slice(1);
-  const n = Number(s);
-  if (!Number.isFinite(n)) {
-    throw new JsonParseError("malformed JSON", 1);
-  }
-  if (Number.isInteger(n) && !/[eE.]/.test(s.replace(/^-/, ""))) {
-    return { kind: "integer", text: String(Math.trunc(n)) };
-  }
-  // Prefer a stable JSON number rendering
-  let text = String(n);
-  if (text.includes("e") || text.includes("E")) {
-    // keep JS default
-  } else if (text.endsWith(".0") && Number.isInteger(n)) {
-    text = String(Math.trunc(n));
-    return { kind: "integer", text };
-  }
-  return { kind: Number.isInteger(n) && !s.includes(".") && !/[eE]/.test(s) ? "integer" : "real", text };
 }
 
 export function malformedJsonError(position?: number): SqliteError {

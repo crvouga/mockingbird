@@ -3,6 +3,7 @@ import { uniqueKeyOf, uniqueSpecOfIndex } from "../constraints/enforce.ts";
 import { PostgresError, pgError } from "../errors/error.ts";
 import { databaseCatalogContext } from "../runtime/database-context.ts";
 import { constraintOfIndex, findIndex, otherRelationKind } from "../schema/index-catalog.ts";
+import { analyzeColumn, tableBytes } from "../schema/statistics.ts";
 import type { DatabaseState, IndexMeta, SchemaData, TableData } from "../storage/database-state.ts";
 import { commandResult, type ExecEnv, type ExecResult } from "./relation.ts";
 
@@ -203,25 +204,43 @@ export function executeReindex(env: ExecEnv, stmt: ReindexStmt): ExecResult {
 // ANALYZE
 // ---------------------------------------------------------------------------
 
-function markAnalyzed(state: DatabaseState, oid: number): void {
+function markAnalyzed(env: ExecEnv, oid: number, names?: readonly string[]): void {
+  const state = env.ctx.state;
   const previous = state.tableStats.get(oid);
   state.tableStats.set(oid, {
+    ...previous,
     analyzeCount: (previous?.analyzeCount ?? 0) + 1,
     lastAnalyze: state.clock().getTime(),
   });
+  const table = [...state.schemas.values()].flatMap((s) => [...s.tables.values()]).find((t) => t.oid === oid);
+  if (table) {
+    const columns = new Map(previous?.columns);
+    table.columns.forEach((col, at) => {
+      if (table.rowCount() > 0 && (!names?.length || names.includes(col.name)))
+        columns.set(col.name, analyzeColumn(env.ctx, table, at));
+    });
+    state.tableStats.set(oid, {
+      ...state.tableStats.get(oid)!,
+      rows: table.rowCount(),
+      pages: tableBytes(table) / 8192,
+      columns,
+    });
+    const usage = state.usageStats.tables.get(oid);
+    if (usage) usage.modified = 0n;
+  }
 }
 
 /**
- * ANALYZE. The planner statistics it gathers have no counterpart here; what it leaves
- * is the per-table bookkeeping pg_stat_user_tables reports (analyze_count, last_analyze).
+ * ANALYZE gathers full-data column distributions for pg_stats and access-path estimates,
+ * and records the per-table analysis count and timestamp.
  */
 export function executeAnalyze(env: ExecEnv, stmt: AnalyzeStmt): ExecResult {
   const state = env.ctx.state;
   const done = commandResult("ANALYZE", 0);
   if (stmt.targets.length === 0) {
     for (const schema of state.schemas.values()) {
-      for (const table of schema.tables.values()) markAnalyzed(state, table.oid);
-      for (const view of schema.views.values()) if (view.materialized) markAnalyzed(state, view.oid);
+      for (const table of schema.tables.values()) markAnalyzed(env, table.oid);
+      for (const view of schema.views.values()) if (view.materialized) markAnalyzed(env, view.oid);
     }
     return done;
   }
@@ -254,6 +273,11 @@ export function executeAnalyze(env: ExecEnv, stmt: AnalyzeStmt): ExecResult {
     }
     oids.push(table.oid);
   }
-  for (const oid of oids) markAnalyzed(state, oid);
+  for (const oid of oids)
+    markAnalyzed(
+      env,
+      oid,
+      stmt.targets.find((target) => state.findTable(target.table)?.oid === oid)?.columns ?? undefined,
+    );
   return done;
 }

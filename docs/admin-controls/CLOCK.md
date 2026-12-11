@@ -129,6 +129,25 @@ clock.state()          // { now, frozen, offsetMs }
 runtime.clock          // the base clock every namespace follows
 ```
 
+### Follow an application clock
+
+Pass a source with only `now()` when your application already owns simulated time:
+
+```ts
+import { createRuntime } from "@crvouga/mockingbird-service-stripe"
+
+let now = Date.parse("2030-01-01T00:00:00Z")
+const runtime = createRuntime({ clock: { now: () => now } })
+now += 60_000 // every namespace reads the new time
+```
+
+This clock is externally driven. `GET /__admin/clock` reads it, while set, advance, freeze,
+reset-clock, auto-advance and virtual-time controls return HTTP `400` with
+`clock is externally driven`. The corresponding in-process mutations throw `ControlError`.
+Data resets and snapshot restores keep the application's current time; a snapshot requiring
+automatic clock advance or virtual time is refused before changing records. A full controllable
+clock still supports the controls above.
+
 ## How the clocks relate
 
 - **Every namespace has its own clock**, `default` included. Moving one never moves another.
@@ -146,6 +165,7 @@ An emulator that keeps a schedule (subscription renewals, session expiry) runs i
 | --- | --- |
 | `400` | `now` is not an instant, `advance` or `autoAdvance` is not a duration, `frozen` or `reset` is not a boolean, or the body has an unknown field |
 | `401` | The emulator has an admin key and the request did not carry it |
+| `400` | A time mutation is requested while the clock is externally driven |
 
 ## Related
 

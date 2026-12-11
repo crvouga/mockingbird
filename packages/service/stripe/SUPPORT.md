@@ -27,7 +27,7 @@ Generated from `openapi.yaml`; do not edit by hand.
 | `GetChargesCharge` | `GET /v1/charges/{charge}` | ✅ supported | ✅ |  |
 | `PostChargesCharge` | `POST /v1/charges/{charge}` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `GetCheckoutSessions` | `GET /v1/checkout/sessions` | ✅ supported | ✅ |  |
-| `PostCheckoutSessions` | `POST /v1/checkout/sessions` | ✅ supported | ⚠️ unsafe (opt-in) |  |
+| `PostCheckoutSessions` | `POST /v1/checkout/sessions` | ✅ supported | ⚠️ unsafe (opt-in) | Payment-mode positive totals below the currency minimum are refused; creation-time validation is a best guess, not oracle-verified |
 | `GetCheckoutSessionsSession` | `GET /v1/checkout/sessions/{session}` | ✅ supported | ✅ |  |
 | `PostCheckoutSessionsSession` | `POST /v1/checkout/sessions/{session}` | ❌ unsupported | — | sessions complete through their payment intent, never by update |
 | `PostCheckoutSessionsSessionExpire` | `POST /v1/checkout/sessions/{session}/expire` | ✅ supported | ⚠️ unsafe (opt-in) |  |
@@ -97,7 +97,7 @@ Generated from `openapi.yaml`; do not edit by hand.
 | `PostPaymentMethodsPaymentMethodAttach` | `POST /v1/payment_methods/{payment_method}/attach` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `PostPaymentMethodsPaymentMethodDetach` | `POST /v1/payment_methods/{payment_method}/detach` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `GetPrices` | `GET /v1/prices` | ✅ supported | ✅ |  |
-| `PostPrices` | `POST /v1/prices` | ✅ supported | ✅ |  |
+| `PostPrices` | `POST /v1/prices` | ✅ supported | ✅ | Accepts the advertised currency list; account-country and payment-method eligibility are not modelled |
 | `GetPricesPrice` | `GET /v1/prices/{price}` | ✅ supported | ✅ |  |
 | `PostPricesPrice` | `POST /v1/prices/{price}` | ✅ supported | ✅ |  |
 | `GetProducts` | `GET /v1/products` | ✅ supported | ✅ |  |
@@ -111,7 +111,7 @@ Generated from `openapi.yaml`; do not edit by hand.
 | `GetPromotionCodesPromotionCode` | `GET /v1/promotion_codes/{promotion_code}` | ✅ supported | ✅ |  |
 | `PostPromotionCodesPromotionCode` | `POST /v1/promotion_codes/{promotion_code}` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `GetRefunds` | `GET /v1/refunds` | ✅ supported | ✅ |  |
-| `PostRefunds` | `POST /v1/refunds` | ✅ supported | ⚠️ unsafe (opt-in) |  |
+| `PostRefunds` | `POST /v1/refunds` | ✅ supported | ⚠️ unsafe (opt-in) | refundFail succeeds then fails after 120 simulated seconds; delay and failure_reason are best guesses, not oracle-verified |
 | `GetRefundsRefund` | `GET /v1/refunds/{refund}` | ✅ supported | ✅ |  |
 | `PostRefundsRefund` | `POST /v1/refunds/{refund}` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `GetSetupIntents` | `GET /v1/setup_intents` | ✅ supported | ✅ |  |
@@ -132,7 +132,7 @@ Generated from `openapi.yaml`; do not edit by hand.
 | `PostSubscriptionSchedulesScheduleCancel` | `POST /v1/subscription_schedules/{schedule}/cancel` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `PostSubscriptionSchedulesScheduleRelease` | `POST /v1/subscription_schedules/{schedule}/release` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `GetSubscriptions` | `GET /v1/subscriptions` | ✅ supported | ✅ |  |
-| `PostSubscriptions` | `POST /v1/subscriptions` | ✅ supported | ⚠️ unsafe (opt-in) |  |
+| `PostSubscriptions` | `POST /v1/subscriptions` | ✅ supported | ⚠️ unsafe (opt-in) | Renewals remain draft for one simulated hour; webhook-ACK timing is not modelled (best guess, not oracle-verified) |
 | `GetSubscriptionsSubscriptionExposedId` | `GET /v1/subscriptions/{subscription_exposed_id}` | ✅ supported | ✅ |  |
 | `PostSubscriptionsSubscriptionExposedId` | `POST /v1/subscriptions/{subscription_exposed_id}` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `DeleteSubscriptionsSubscriptionExposedId` | `DELETE /v1/subscriptions/{subscription_exposed_id}` | ✅ supported | ⚠️ unsafe (opt-in) |  |

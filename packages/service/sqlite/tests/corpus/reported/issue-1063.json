@@ -1,0 +1,10 @@
+{
+  "issue": 1063,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "SELECT date('2460000.5') AS a,date('2024-01-31','+1 month','floor') AS b,unixepoch('2024-01-01','subsec') AS c",
+      "ok": true
+    }
+  ]
+}

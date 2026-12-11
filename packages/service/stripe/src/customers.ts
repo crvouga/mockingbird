@@ -168,6 +168,29 @@ const applyCustomerDiscount = (
   return next
 }
 
+export const emptyCustomer = (id: string, now: number): CustomerRecord => ({
+  id,
+  address: null,
+  balance: 0,
+  created: now,
+  currency: null,
+  description: null,
+  email: null,
+  invoice_prefix: opaqueToken(`invoice-prefix:${id}`, 8).toUpperCase(),
+  invoice_settings: {
+    custom_fields: null,
+    default_payment_method: null,
+    footer: null,
+    rendering_options: null,
+  },
+  metadata: {},
+  name: null,
+  phone: null,
+  preferred_locales: [],
+  shipping: null,
+  tax_exempt: "none",
+})
+
 export const customerHandlers = (services: Services): Record<string, OperationHandler> => {
   const render = (scope: RequestScope, customer: CustomerRecord, params: Params) =>
     applyExpand(renderCustomer(customer), params.expand, expanders(scope))
@@ -177,28 +200,7 @@ export const customerHandlers = (services: Services): Record<string, OperationHa
       const scope = requestScope(services, context)
       const params = bodyParams(context, { order: CUSTOMER_PARAM_ORDER })
       const id = scope.ids.next("cus_")
-      const base: CustomerRecord = {
-        id,
-        address: null,
-        balance: 0,
-        created: seconds(scope.now),
-        currency: null,
-        description: null,
-        email: null,
-        invoice_prefix: opaqueToken(`invoice-prefix:${id}`, 8).toUpperCase(),
-        invoice_settings: {
-          custom_fields: null,
-          default_payment_method: null,
-          footer: null,
-          rendering_options: null,
-        },
-        metadata: {},
-        name: null,
-        phone: null,
-        preferred_locales: [],
-        shipping: null,
-        tax_exempt: "none",
-      }
+      const base = emptyCustomer(id, seconds(scope.now))
       const clock =
         typeof params.test_clock === "string" && params.test_clock !== "" ? params.test_clock : null
       if (clock !== null && !scope.account.testClocks.get(clock))

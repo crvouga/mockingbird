@@ -8,20 +8,20 @@ import { errorParity, parity, parityTyped, sequenceParity, setupBoth } from "../
 //
 // What is comparable: the PGlite oracle is built with exactly the contrib extensions the test
 // adapter loads (fuzzystrmatch, pgcrypto, pg_trgm and pgvector's vector) plus the built-in plpgsql,
-// and those are the extensions this engine implements, so the availability views are compared in full. A stock PostgreSQL
+// and the availability queries compare that common extension set. btree_gist and hypopg have separate acceptance coverage; they are not shipped in the default PGlite build. A stock PostgreSQL
 // server lists every contrib control file it ships (~50 more); none of those exists here, which
 // the "unavailable extension" tests pin. Object identifiers are never compared.
 
 // pg_stat_statements is only in the oracle build that preloads it (see pg-stat-statements.test.ts), so
 // the shared oracle lists everything except it and these queries leave it out of both sides.
 const AVAILABLE =
-  "SELECT name, default_version, installed_version, comment FROM pg_available_extensions WHERE name <> 'pg_stat_statements' ORDER BY name";
+  "SELECT name, default_version, installed_version, comment FROM pg_available_extensions WHERE name NOT IN ('pg_stat_statements', 'btree_gist', 'hypopg') ORDER BY name";
 const INSTALLED =
   "SELECT e.extname, e.extversion, n.nspname, e.extrelocatable, e.extowner, e.extconfig, e.extcondition " +
   "FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace ORDER BY e.extname";
 const VERSIONS =
   "SELECT name, version, installed, superuser, trusted, relocatable, schema, requires, comment " +
-  "FROM pg_available_extension_versions WHERE name <> 'pg_stat_statements' ORDER BY name, version";
+  "FROM pg_available_extension_versions WHERE name NOT IN ('pg_stat_statements', 'btree_gist', 'hypopg') ORDER BY name, version";
 
 // Behavior 1: the availability query runs and the catalogs reflect installation state.
 parity("pg_available_extensions lists exactly the extensions that can be installed", [], AVAILABLE);
@@ -29,15 +29,15 @@ parity("pg_available_extensions lists exactly the extensions that can be install
 parity(
   "an unavailable extension yields zero rows, not an error",
   ["CREATE TABLE kv (id integer, value text)"],
-  "SELECT default_version FROM pg_available_extensions WHERE name = 'hypopg'",
+  "SELECT default_version FROM pg_available_extensions WHERE name = 'postgis_raster'",
 );
 
 parity(
   "unavailable extensions are absent from every extension catalog",
   [],
-  `SELECT (SELECT count(*) FROM pg_available_extensions WHERE name IN ('hypopg', 'postgis', 'hstore')) AS available,
-          (SELECT count(*) FROM pg_available_extension_versions WHERE name IN ('hypopg', 'postgis', 'hstore')) AS versions,
-          (SELECT count(*) FROM pg_extension WHERE extname IN ('hypopg', 'postgis', 'hstore')) AS installed`,
+  `SELECT (SELECT count(*) FROM pg_available_extensions WHERE name IN ('postgis_raster', 'postgis', 'hstore')) AS available,
+          (SELECT count(*) FROM pg_available_extension_versions WHERE name IN ('postgis_raster', 'postgis', 'hstore')) AS versions,
+          (SELECT count(*) FROM pg_extension WHERE extname IN ('postgis_raster', 'postgis', 'hstore')) AS installed`,
 );
 
 parity("pg_extension starts with the built-in plpgsql only", [], INSTALLED);
@@ -110,14 +110,20 @@ sequenceParity(
 );
 
 // Behavior 2: invalid targets fail with PostgreSQL's errors.
-errorParity("CREATE EXTENSION of an unavailable extension fails", [], "CREATE EXTENSION hypopg", "unsupported", {
-  messageTier: "A",
-});
+errorParity(
+  "CREATE EXTENSION of an unavailable extension fails",
+  [],
+  "CREATE EXTENSION postgis_raster",
+  "unsupported",
+  {
+    messageTier: "A",
+  },
+);
 
 errorParity(
   "IF NOT EXISTS does not hide an unavailable extension",
   [],
-  "CREATE EXTENSION IF NOT EXISTS hypopg",
+  "CREATE EXTENSION IF NOT EXISTS postgis_raster",
   "unsupported",
   { messageTier: "A" },
 );
@@ -168,9 +174,15 @@ errorParity(
   },
 );
 
-errorParity("DROP EXTENSION of an unavailable extension fails", [], "DROP EXTENSION hypopg", "undefined_object", {
-  messageTier: "A",
-});
+errorParity(
+  "DROP EXTENSION of an unavailable extension fails",
+  [],
+  "DROP EXTENSION postgis_raster",
+  "undefined_object",
+  {
+    messageTier: "A",
+  },
+);
 
 sequenceParity(
   "IF NOT EXISTS and IF EXISTS are no-ops, and a failed statement installs or drops nothing",
@@ -183,11 +195,11 @@ sequenceParity(
     { sql: "CREATE EXTENSION pg_trgm VERSION '9.9'" },
     { sql: "CREATE EXTENSION pg_trgm WITH SCHEMA nosuch" },
     { sql: INSTALLED, query: true },
-    { sql: "DROP EXTENSION IF EXISTS hypopg" },
+    { sql: "DROP EXTENSION IF EXISTS postgis_raster" },
     { sql: "DROP EXTENSION IF EXISTS pg_trgm" },
     { sql: "DROP EXTENSION pgcrypto, pg_trgm" },
     { sql: INSTALLED, query: true },
-    { sql: "DROP EXTENSION IF EXISTS pgcrypto, pg_trgm, hypopg" },
+    { sql: "DROP EXTENSION IF EXISTS pgcrypto, pg_trgm, postgis_raster" },
     { sql: "DROP EXTENSION IF EXISTS pgcrypto" },
     { sql: INSTALLED, query: true },
     { sql: AVAILABLE, query: true },
@@ -282,7 +294,7 @@ sequenceParity(
     { sql: "DROP EXTENSION IF EXISTS pgcrypto" },
     { sql: "DROP EXTENSION IF EXISTS pgcrypto" },
     {
-      sql: "SELECT name, installed_version FROM pg_available_extensions WHERE name IN ('pg_trgm', 'pgcrypto', 'hypopg') ORDER BY 1",
+      sql: "SELECT name, installed_version FROM pg_available_extensions WHERE name IN ('pg_trgm', 'pgcrypto', 'postgis_raster') ORDER BY 1",
       query: true,
     },
     { sql: INSTALLED, query: true },

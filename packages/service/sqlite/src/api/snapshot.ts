@@ -76,6 +76,11 @@ export class Snapshot {
     return openSnapshot(this, options);
   }
 
+  /** Fork this template with a host clock, including after decoding persisted bytes. */
+  openWithClock(now: Date | Clock | "system", options: Omit<DatabaseOptions, "now"> = {}): Database {
+    return openSnapshot(this, { ...options, now });
+  }
+
   /**
    * Decode `bytes` once and freeze the result. The same `Uint8Array` object
    * returns the same {@link Snapshot} (WeakMap), so later {@link open} calls
@@ -130,7 +135,7 @@ export function openSnapshot(snapshot: Snapshot, options: DatabaseOptions = {}):
   const prng = randomMode === "os" ? new OsEntropy() : new Prng(seed);
   if (snapshot.runtimePresent && randomMode !== "os") prng.setState(snapshot.prngState);
   let now = resolveClock(systemClock ? "system" : options.now);
-  if (snapshot.runtimePresent && !systemClock) now = fixedClock(new Date(snapshot.nowMs));
+  if (snapshot.runtimePresent && !systemClock && options.now === undefined) now = fixedClock(new Date(snapshot.nowMs));
   const state = snapshot.state.cloneShallow();
   for (const [name, table] of state.tables)
     if (table.durableChanges) {

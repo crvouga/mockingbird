@@ -276,7 +276,7 @@ describe("proration_date on subscriptions.update", () => {
       proration_date: start,
     })
     const pending = await h.stripe.invoiceItems.list({ customer: customer.id, pending: true })
-    expect(pending.data.map((item) => item.amount)).toEqual([3_000])
+    expect(pending.data.map((item) => item.amount)).toEqual([6_000, -3_000])
     expect(pending.data[0]?.period.start).toBe(start)
   })
 })

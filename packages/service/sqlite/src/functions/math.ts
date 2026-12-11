@@ -1,5 +1,5 @@
 import { SqliteError } from "../errors/index.ts";
-import { asSqlReal, coerceToNumber, type SqlValue, storageClassOf } from "../types/value.ts";
+import { arithmeticValue, asSqlReal, coerceToNumber, type SqlValue, storageClassOf } from "../types/value.ts";
 import type { FunctionContext, ScalarFunction } from "./registry.ts";
 
 function requireArgs(name: string, args: SqlValue[], min: number, max = min): void {
@@ -23,6 +23,10 @@ function unaryMath(name: string, fn: (n: number) => number): ScalarFunction {
     requireArgs(name, args, 1);
     const n = num(args[0]!);
     if (n === null) return null;
+    if (["ceil", "ceiling", "floor", "trunc"].includes(name)) {
+      const parsed = arithmeticValue(args[0]!);
+      if (storageClassOf(parsed) === "integer") return parsed;
+    }
     return realOrNull(fn(n));
   };
 }

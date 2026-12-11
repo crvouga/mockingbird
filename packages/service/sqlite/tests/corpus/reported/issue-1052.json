@@ -1,0 +1,10 @@
+{
+  "issue": 1052,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "SELECT x FROM (SELECT 2 AS x UNION ALL SELECT 1) ORDER BY row_number() OVER (ORDER BY x DESC)",
+      "ok": true
+    }
+  ]
+}

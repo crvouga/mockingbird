@@ -6,7 +6,7 @@ import { datumText, makeArray, type TypedValue, tv } from "../types/value.ts";
 import { argInt, argText, type ScalarFn, strict } from "./util.ts";
 
 const encoderUtf8 = new TextEncoder();
-const decoderUtf8 = new TextDecoder("utf-8", { fatal: false });
+const decoderUtf8 = new TextDecoder("utf-8", { fatal: true });
 
 function chars(s: string): string[] {
   return [...s];
@@ -528,7 +528,18 @@ export function getStringFunctions(): Map<string, ScalarFn> {
       const bytes = castTo(ctx, args[0]!, "bytea", { explicit: true }).v as Uint8Array;
       const enc = argText(ctx, args[1]!).toLowerCase().replaceAll("-", "").replaceAll("_", "");
       if (enc !== "utf8" && enc !== "sqlascii") throw unsupported(`convert_from encoding ${enc}`);
-      return tv("text", decoderUtf8.decode(bytes));
+      let decoded: string;
+      try {
+        decoded = decoderUtf8.decode(bytes);
+      } catch {
+        const byte = bytes.find((value) => value >= 0x80) ?? 0;
+        throw pgError(
+          "invalid_text_representation",
+          `invalid byte sequence for encoding "UTF8": 0x${byte.toString(16).padStart(2, "0")}`,
+          "22021",
+        );
+      }
+      return tv("text", decoded);
     }),
   );
   m.set(

@@ -1,4 +1,3 @@
-import { checkStatementTimeout } from "../runtime/statement-timeout.ts";
 import { bindValueToTyped, datumToJs } from "../api/bind.ts";
 import type {
   ColumnRef,
@@ -22,23 +21,18 @@ import type { EvalScope } from "../expressions/eval.ts";
 import { checkBoolExprType, evalAsPredicate, evalExpr } from "../expressions/eval.ts";
 import { createAggregate, isAggregateName, isOrderedSetAggregate, unifyAggType } from "../functions/aggregates.ts";
 import { evalFuzzystrmatchFunction } from "../functions/fuzzystrmatch.ts";
-import { evalPgcryptoFunction } from "../functions/pgcrypto.ts";
 import { evalPgStatStatementsFunction, PG_STAT_STATEMENTS_BODY } from "../functions/pg-stat-statements.ts";
+import { evalPgcryptoFunction } from "../functions/pgcrypto.ts";
 import { evalPgTrgmFunction } from "../functions/pgtrgm.ts";
 import { evalPgvectorFunction } from "../functions/pgvector.ts";
 import { getSrfFunctions, isSrfName, type SrfColumnDefs } from "../functions/srf.ts";
-import {
-  conjunctions,
-  joinKeyFromRow,
-  recordIndexScan,
-  rowsMatchEqKeys,
-  tryIndexedFromItem,
-  tryPointRowIndices,
-  tryRangeRowIndices,
-} from "../planner/access.ts";
+import { conjunctions, joinKeyFromRow, rowsMatchEqKeys } from "../planner/access.ts";
+import { chooseReadPath, readIndexRows } from "../planner/read-path.ts";
+import { checkStatementTimeout } from "../runtime/statement-timeout.ts";
 import { catalogRelation } from "../schema/catalog.ts";
 import type { FunctionData } from "../storage/database-state.ts";
 import { canImplicitCast, castTo, unifyTypes } from "../types/cast.ts";
+import { compareText } from "../types/collation.ts";
 import { datumCompare, datumKey } from "../types/compare.ts";
 import { resolveTypeName } from "../types/resolve.ts";
 import {
@@ -52,6 +46,8 @@ import {
   UNKNOWN,
 } from "../types/value.ts";
 import { atomicFunctionContext } from "./call.ts";
+import { traceRows } from "./execution-trace.ts";
+import { materializeJsonTable } from "./json-table.ts";
 import { callPlpgsqlScalar, callPlpgsqlSet } from "./plpgsql.ts";
 import {
   childEnv,
@@ -62,22 +58,21 @@ import {
   RowScope,
   relationResult,
 } from "./relation.ts";
-import { materializeJsonTable } from "./json-table.ts";
 import { plainTableScan, scanTableRows } from "./scan.ts";
 import { executeSearchCycleCte } from "./search-cycle.ts";
-import { systemColumns, withSystemValues } from "./system-columns.ts";
 import {
   activeStatementCache,
   catalogCacheKey,
   hashableEquality,
   keyColumnRefs,
   mayBeVolatile,
-  OuterAccessTracker,
   noteUserFunctionCall,
+  OuterAccessTracker,
   plansFor,
   type SemiJoinPlan,
   type StatementCache,
 } from "./subquery-plan.ts";
+import { systemColumns, withSystemValues } from "./system-columns.ts";
 import { computeWindowValues } from "./window.ts";
 
 // ---------------------------------------------------------------------------
@@ -965,6 +960,19 @@ function materializeItem(
   item: FromItem,
   scope: RowScope | null,
   shapeOnly0 = false,
+  where: Expr | null = null,
+): Source {
+  const started = env.executionTrace ? performance.now() : 0;
+  const source = materializeItemImpl(env, item, scope, shapeOnly0, where);
+  if (!shapeOnly0) traceRows(env, item, "scan", source.rel.rows.length, performance.now() - started);
+  return source;
+}
+
+function materializeItemImpl(
+  env: ExecEnv,
+  item: FromItem,
+  scope: RowScope | null,
+  shapeOnly0 = false,
   /** the WHERE of a query whose whole FROM is this item: a join may filter its inputs by it */
   where: Expr | null = null,
 ): Source {
@@ -985,7 +993,13 @@ function materializeItem(
         table.materializeSlab();
         const rel: Relation = {
           columns: [
-            ...table.columns.map((c) => ({ name: c.name, type: c.type.id, mod: c.type.mod, table: label })),
+            ...table.columns.map((c) => ({
+              name: c.name,
+              type: c.type.id,
+              mod: c.type.mod,
+              collation: c.collate ?? state.defaultCollation,
+              table: label,
+            })),
             ...systemColumns(label),
           ],
           rows: shapeOnly
@@ -996,6 +1010,24 @@ function materializeItem(
                   return withSystemValues(table, row, i);
                 }),
               ),
+        };
+        return { rel: renameWithAliases(rel, label, item.colAliases, label), rangeVars: new Set([label]) };
+      }
+      const sequence = state.findSequence(item.name);
+      if (sequence) {
+        if (item.tablesample)
+          throw pgError(
+            "feature_not_supported",
+            "TABLESAMPLE clause can only be applied to tables and materialized views",
+            "0A000",
+          );
+        const rel: Relation = {
+          columns: [
+            { name: "last_value", type: "int8", table: label },
+            { name: "log_cnt", type: "int8", table: label },
+            { name: "is_called", type: "bool", table: label },
+          ],
+          rows: shapeOnly ? [] : [[sequence.lastValue, sequence.logCount ?? 0n, sequence.isCalled]],
         };
         return { rel: renameWithAliases(rel, label, item.colAliases, label), rangeVars: new Set([label]) };
       }
@@ -1515,7 +1547,7 @@ function checkFullJoinCondition(on: Expr, left: Relation, right: Relation): void
   );
 }
 
-function extractOnEquijoinKeys(
+export function extractOnEquijoinKeys(
   on: Expr,
   left: Relation,
   right: Relation,
@@ -2299,7 +2331,10 @@ function computeAggregate(env: ExecEnv, call: FuncCall, rows: RowScope[], probeS
           continue;
         }
         const t = unifyAggType(av.t, bv.t);
-        let c = datumCompare(t === UNKNOWN ? "text" : t, av.v, bv.v, ctx);
+        let c =
+          typeof av.v === "string" && typeof bv.v === "string" && ["text", "varchar", "bpchar", "unknown"].includes(t)
+            ? compareText(ctx.state, av.v, bv.v, av.collation ?? bv.collation)
+            : datumCompare(t === UNKNOWN ? "text" : t, av.v, bv.v, ctx);
         if (dir === "desc") c = -c;
         if (c !== 0) return c;
       }
@@ -2322,7 +2357,10 @@ function computeAggregate(env: ExecEnv, call: FuncCall, rows: RowScope[], probeS
         return nullsFirst ? nullCmp : -nullCmp;
       }
       const t = unifyAggType(av.t, bv.t);
-      let c = datumCompare(t === UNKNOWN ? "text" : t, av.v, bv.v, ctx);
+      let c =
+        typeof av.v === "string" && typeof bv.v === "string" && ["text", "varchar", "bpchar", "unknown"].includes(t)
+          ? compareText(ctx.state, av.v, bv.v, av.collation ?? bv.collation)
+          : datumCompare(t === UNKNOWN ? "text" : t, av.v, bv.v, ctx);
       if (dir === "desc") c = -c;
       return c;
     });
@@ -2396,7 +2434,10 @@ export function sortRows(env: ExecEnv, rel: Relation, specs: SortSpec[]): void {
         continue;
       }
       const t = rel.columns[s.colIdx]!.type;
-      let c = datumCompare(t === UNKNOWN ? "text" : t, av, bv, ctx);
+      let c =
+        typeof av === "string" && typeof bv === "string" && ["text", "varchar", "bpchar", "unknown"].includes(t)
+          ? compareText(ctx.state, av, bv, rel.columns[s.colIdx]!.collation)
+          : datumCompare(t === UNKNOWN ? "text" : t, av, bv, ctx);
       if (s.dir === "desc") c = -c;
       if (c !== 0) return c;
     }
@@ -2437,8 +2478,9 @@ function outputOrderSpecs(env: ExecEnv, rel: Relation, orderBy: OrderByItem[]): 
       const scope = new RowScope(baseCols, row, env.outer);
       const extras = extraExprs.map((e) => evalScalar(env, scope, e));
       for (let k = 0; k < extras.length; k++) {
-        const col = rel.columns[baseCols.length + k]! as { type: TypeId };
+        const col = rel.columns[baseCols.length + k]!;
         col.type = unifyAggType(col.type, extras[k]!.t);
+        col.collation = extras[k]!.collation;
       }
       return [...row, ...extras.map((x) => x.v)];
     });
@@ -2663,6 +2705,12 @@ function setOpRelation(env: ExecEnv, op: SetOp): Relation {
 }
 
 export function executeBody(env: ExecEnv, body: SelectBody): Relation {
+  const started = env.executionTrace ? performance.now() : 0;
+  const result = executeBodyImpl(env, body);
+  traceRows(env, body, "body", result.rows.length, performance.now() - started);
+  return result;
+}
+function executeBodyImpl(env: ExecEnv, body: SelectBody): Relation {
   switch (body.type) {
     case "select_core":
       return stripHidden(executeCore(env, body, []));
@@ -2841,16 +2889,14 @@ export function executeCore(
       : null;
   const pointTable =
     pointCandidate && item?.type === "from_table" && plainTableScan(env, pointCandidate, item) ? pointCandidate : null;
-  const point =
-    pointTable && core.where && item?.type === "from_table"
-      ? tryPointRowIndices(env, pointTable, item.alias ?? item.name[item.name.length - 1]!, core.where)
+  const scanStarted = env.executionTrace ? performance.now() : 0;
+  const path =
+    !env.shapeOnly && pointTable && item?.type === "from_table"
+      ? chooseReadPath(env, pointTable, item.alias ?? item.name.at(-1)!, core.where, orderBy)
       : null;
-  const range =
-    !point && pointTable && core.where && item?.type === "from_table"
-      ? tryRangeRowIndices(env, pointTable, item.alias ?? item.name[item.name.length - 1]!, core.where)
-      : null;
-  const access = point ?? range;
-  const source = access && item ? materializeItem(env, item, env.outer, true) : buildFrom(env, core.from, core.where);
+  const access = path?.index && pointTable ? readIndexRows(env, pointTable, path) : null;
+  const source =
+    access !== null && item ? materializeItem(env, item, env.outer, true) : buildFrom(env, core.from, core.where);
   const srcCols = source.rel.columns;
   const rangeVars = source.rangeVars;
 
@@ -2860,35 +2906,19 @@ export function executeCore(
   };
 
   // 2. WHERE
-  let srcRows = source.rel.rows;
+  let srcRows =
+    access !== null && pointTable
+      ? access.map((index) => withSystemValues(pointTable, pointTable.rowAt(index), index))
+      : source.rel.rows;
+  if (access !== null && item) traceRows(env, item, "scan", srcRows.length, performance.now() - scanStarted);
   if (core.where) {
     checkPredicateType(env, srcCols, rangeVars, core.where, "WHERE");
-    if (access && pointTable) {
-      pointTable.materializeSlab();
-      srcRows = access.indices.map((index) => {
-        const row = pointTable.rowAt(index);
-        return [...row, pointTable.rowXmins.get(row) ?? 2];
-      });
-      if (range) {
-        const where = core.where;
-        srcRows = srcRows.filter((row) => evalPredicate(env, rowScope(row), where));
-      }
-      recordIndexScan(env, pointTable, access.indexName);
-    } else if (core.from.length === 1) {
-      const indexed = tryIndexedFromItem(env, core.from[0]!, core.where);
-      if (indexed !== null) {
-        srcRows = indexed;
-      } else {
-        const where = core.where;
-        const candidates = catalogKeyCandidates(env, where, srcCols, rangeVars, srcRows);
-        srcRows = (candidates ?? srcRows).filter((row) => evalPredicate(env, rowScope(row), where));
-      }
-    } else {
-      const where = core.where;
-      srcRows = srcRows.filter((row) => evalPredicate(env, rowScope(row), where));
-    }
+    const where = core.where;
+    const candidates = access === null ? catalogKeyCandidates(env, where, srcCols, rangeVars, srcRows) : null;
+    srcRows = (candidates ?? srcRows).filter((row) => evalPredicate(env, rowScope(row), where));
   }
 
+  traceRows(env, core, "filtered", srcRows.length, performance.now() - scanStarted);
   // 3. collect aggregate / window / grouping calls
   const collector: AggCollector = { aggs: [], windows: [], groupings: [] };
   for (const t of core.targets) collectCalls(t.expr.type === "star" ? null : t.expr, collector);
@@ -3149,6 +3179,7 @@ export function executeCore(
     name: p.name,
     type: p.kind === "col" ? srcCols[p.colIdx]!.type : UNKNOWN,
     mod: projectedMod(ctx, srcCols, p),
+    collation: p.kind === "col" ? srcCols[p.colIdx]!.collation : undefined,
     table: null,
     hidden: p.hidden,
   }));
@@ -3161,7 +3192,7 @@ export function executeCore(
   for (let i = 0; i < ctxs.length; i++) {
     const rc = ctxs[i]!;
     const extras = extrasFor(rc, (call) => windowMaps.get(call)?.[i]);
-    const cells: Array<{ values: Datum[]; type: TypeId }> = [];
+    const cells: Array<{ values: Datum[]; type: TypeId; collation?: string }> = [];
     let expansion = 1;
     for (const p of projItems) {
       if (p.kind === "col") {
@@ -3170,9 +3201,13 @@ export function executeCore(
           const c = srcCols[p.colIdx]!;
           const pseudo: Expr = { type: "colref", parts: c.table ? [c.table, c.name] : [c.name] };
           const v = evalScalar(env, rc.scope, pseudo, extras);
-          cells.push({ values: [v.v], type: v.t });
+          cells.push({ values: [v.v], type: v.t, collation: v.collation });
         } else {
-          cells.push({ values: [rc.scope.row[p.colIdx] ?? null], type: srcCols[p.colIdx]!.type });
+          cells.push({
+            values: [rc.scope.row[p.colIdx] ?? null],
+            type: srcCols[p.colIdx]!.type,
+            collation: srcCols[p.colIdx]!.collation,
+          });
         }
         continue;
       }
@@ -3220,7 +3255,7 @@ export function executeCore(
         continue;
       }
       const v = evalScalar(env, rc.scope, p.expr!, extras);
-      cells.push({ values: [v.v], type: v.t });
+      cells.push({ values: [v.v], type: v.t, collation: v.collation });
     }
     const hasSrf = projItems.some((p) => p.kind === "srf");
     if (hasSrf) {
@@ -3249,6 +3284,7 @@ export function executeCore(
     for (let k = 0; k < projItems.length; k++) {
       const col = outColumns[k]!;
       col.type = unifyAggType(col.type, cells[k]!.type);
+      col.collation = cells[k]!.collation ?? col.collation;
     }
   }
 
@@ -3322,6 +3358,7 @@ export function executeCore(
 
   let rel: Relation = { columns: outColumns, rows: outRows };
 
+  traceRows(env, core, "projected", rel.rows.length, performance.now() - scanStarted);
   // 9. sort
   if (sortSpecs.length > 0) {
     sortRows(env, rel, sortSpecs);
@@ -3359,6 +3396,7 @@ export function executeCore(
     }
   }
 
+  if (core.distinct) traceRows(env, core, "distinct", rel.rows.length, performance.now() - scanStarted);
   rel = stripHidden(rel);
   return rel;
 }
@@ -3368,6 +3406,12 @@ export function executeCore(
 // ---------------------------------------------------------------------------
 
 export function executeSelectStmt(env0: ExecEnv, stmt: SelectStmt): Relation {
+  const started = env0.executionTrace ? performance.now() : 0;
+  const result = executeSelectStmtImpl(env0, stmt);
+  traceRows(env0, stmt, "result", result.rows.length, performance.now() - started);
+  return result;
+}
+function executeSelectStmtImpl(env0: ExecEnv, stmt: SelectStmt): Relation {
   const env = applyWith(env0, stmt.with);
   let rel: Relation;
   if (stmt.body.type === "select_core") {

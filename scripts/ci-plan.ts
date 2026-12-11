@@ -63,7 +63,8 @@ const PARITY_GLOBAL = [
   "scripts/bundle-service.ts",
   "scripts/bundle-service-js.ts",
   "scripts/bundle-service-version.ts",
-  "scripts/parity-service.ts",
+  "scripts/parity-*.ts",
+  "scripts/parity-scenarios/**",
 ]
 
 /** turbo.json's `globalDependencies`: they are inputs of every task of every package. */

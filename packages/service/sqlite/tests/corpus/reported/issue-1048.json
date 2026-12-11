@@ -1,0 +1,22 @@
+{
+  "issue": 1048,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "CREATE TABLE t(a,b)",
+      "ok": true
+    },
+    {
+      "sql": "INSERT INTO t VALUES (1,2)",
+      "ok": true
+    },
+    {
+      "sql": "UPDATE t SET (a,b)=(SELECT a+10,b+20)",
+      "ok": true
+    },
+    {
+      "sql": "SELECT * FROM t",
+      "ok": true
+    }
+  ]
+}

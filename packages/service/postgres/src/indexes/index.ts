@@ -109,7 +109,8 @@ export class IndexStore {
 
   clone(): IndexStore {
     const copy = new IndexStore(this.name, this.unique);
-    if (this.entries.size >= 4096 && !(this.entries instanceof ForkMap)) this.entries = new ForkMap(this.entries);
+    // Repeated statement savepoints must not copy a growing native Map on every INSERT.
+    if (this.entries.size >= 64 && !(this.entries instanceof ForkMap)) this.entries = new ForkMap(this.entries);
     copy.entries = this.entries instanceof ForkMap ? this.entries.fork() : this.entries;
     copy.integerKeys = this.integerKeys;
     copy.shared = true;

@@ -1,3 +1,5 @@
+import { findExclusionConflict, type ExclusionConstraint } from "../constraints/enforce.ts";
+import { recordTableWrite, recordSequentialScan } from "../schema/statistics.ts";
 import type {
   DeleteStmt,
   Expr,
@@ -22,7 +24,7 @@ import { pgError, unsupported } from "../errors/error.ts";
 import { applyDomainChecks } from "../expressions/eval.ts";
 import { sequenceNextval } from "../functions/misc-fns.ts";
 import { indexInsertRow, indexUpdateRow, prepareDmlIndexStores, rebuildTableIndexes } from "../indexes/maintain.ts";
-import { tryPointRowIndices } from "../planner/access.ts";
+import { chooseReadPath, readIndexRows } from "../planner/read-path.ts";
 import type { ColumnMeta, TableData } from "../storage/database-state.ts";
 import { replicaRole } from "../storage/guc.ts";
 import { castTo } from "../types/cast.ts";
@@ -50,14 +52,14 @@ import {
 } from "./partition.ts";
 import { checkReturnedRowVisible, checkRowSecurity, rowSecurityFilter } from "./row-security.ts";
 import { fireRowTriggers, fireStatementTriggers } from "./triggers.ts";
+import { captureSequenceValues } from "./sequence-rollback.ts";
 
 // ---------------------------------------------------------------------------
 // helpers
 // ---------------------------------------------------------------------------
 
-/** Roll back trigger/constraint side effects when a statement fails under autocommit. */
+/** A failing statement restores its writes, including inside an explicit transaction. */
 export function withStatementRollback<T>(env: ExecEnv, fn: () => T): T {
-  if (env.ctx.state.inTransaction) return fn();
   const state = env.ctx.state;
   // O(1) in the catalog's size: the snapshot forks the catalog maps instead of copying them (#710)
   const prngSnap = state.prng.getState();
@@ -65,7 +67,23 @@ export function withStatementRollback<T>(env: ExecEnv, fn: () => T): T {
   try {
     return fn();
   } catch (e) {
+    // PostgreSQL sequences and prepared statements are session state: failed writes do not rewind them.
+    const currval = state.sequenceCurrval;
+    const lastSequence = state.lastSequence;
+    const prepared = state.prepared;
+    const sequences = captureSequenceValues(state, hold.state);
     state.restoreFrom(hold.state, true);
+    state.sequenceCurrval = currval;
+    state.lastSequence = lastSequence;
+    state.prepared = prepared;
+    for (const sequence of sequences) {
+      const restored = state.schemas.get(sequence.schema)?.sequences.get(sequence.name);
+      if (restored?.oid !== sequence.oid) continue;
+      const writable = state.ensureWritableSequence(restored);
+      writable.lastValue = sequence.lastValue;
+      writable.isCalled = sequence.isCalled;
+      writable.logCount = sequence.logCount;
+    }
     state.prng.setState(prngSnap);
     throw e;
   } finally {
@@ -85,6 +103,11 @@ export function requireTargetTable(env: ExecEnv, parts: string[], verb: string):
     throw pgError("wrong_object_type", `cannot ${verb} view "${view.name}"`, "42809");
   }
   throw pgError("undefined_table", `relation "${parts.join(".")}" does not exist`, "42P01");
+}
+
+function indexedDmlRows(env: ExecEnv, table: TableData, label: string, where: Expr): { indices: number[] } | null {
+  const path = chooseReadPath(env, table, label, where);
+  return path.index ? { indices: readIndexRows(env, table, path) } : null;
 }
 
 function tableRowScope(env: ExecEnv, table: TableData, label: string, row: Datum[]): RowScope {
@@ -195,9 +218,7 @@ function insertSourceRows(env: ExecEnv, stmt: InsertStmt, colIdxs: number[]): So
   );
 }
 
-interface ArbiterMatch {
-  spec: ReturnType<typeof uniqueSpecsFor>[number];
-}
+type ArbiterMatch = { spec: ReturnType<typeof uniqueSpecsFor>[number] } | { exclusion: ExclusionConstraint };
 
 /** An inference element or index expression, compared structurally (column qualifiers dropped). */
 function inferenceKey(e: Expr): string {
@@ -223,12 +244,41 @@ function predicateImplied(indexWhere: Expr, targetWhere: Expr): boolean {
 function resolveArbiters(env: ExecEnv, table: TableData, clause: OnConflictClause): ArbiterMatch[] {
   const specs = uniqueSpecsFor(env, table);
   if (!clause.target) {
-    if (clause.action === "nothing") return specs.map((spec) => ({ spec }));
+    if (clause.action === "nothing") {
+      const exclusion = table.constraints.filter((con): con is ExclusionConstraint => con.kind === "exclude");
+      if (specs.some((s) => s.deferrable) || exclusion.some((c) => c.deferrable))
+        throw pgError(
+          "feature_not_supported",
+          "ON CONFLICT does not support deferrable unique constraints/exclusion constraints as arbiters",
+          "55000",
+        );
+      return [...specs.map((spec) => ({ spec })), ...exclusion.map((exclusion) => ({ exclusion }))];
+    }
     throw pgError("syntax", "ON CONFLICT DO UPDATE requires inference specification or constraint name", "42601");
   }
   if ("constraint" in clause.target) {
     const name = clause.target.constraint;
+    const exclusion = table.constraints.find(
+      (con): con is ExclusionConstraint => con.kind === "exclude" && con.name === name,
+    );
+    if (exclusion) {
+      if (clause.action !== "nothing")
+        throw pgError("wrong_object_type", "ON CONFLICT DO UPDATE not supported with exclusion constraints", "42809");
+      if (exclusion.deferrable)
+        throw pgError(
+          "feature_not_supported",
+          "ON CONFLICT does not support deferrable unique constraints/exclusion constraints as arbiters",
+          "55000",
+        );
+      return [{ exclusion }];
+    }
     const spec = specs.find((s) => s.name === name);
+    if (spec?.deferrable)
+      throw pgError(
+        "feature_not_supported",
+        "ON CONFLICT does not support deferrable unique constraints/exclusion constraints as arbiters",
+        "55000",
+      );
     if (!spec) {
       throw pgError("undefined_object", `constraint "${name}" for table "${table.name}" does not exist`, "42704");
     }
@@ -260,6 +310,12 @@ function resolveArbiters(env: ExecEnv, table: TableData, clause: OnConflictClaus
       "42P10",
     );
   }
+  if (matches.some((spec) => spec.deferrable))
+    throw pgError(
+      "feature_not_supported",
+      "ON CONFLICT does not support deferrable unique constraints/exclusion constraints as arbiters",
+      "55000",
+    );
   return matches.map((spec) => ({ spec }));
 }
 
@@ -303,10 +359,14 @@ function applyOnConflictUpdate(
   checkUnique(env, table, updated, existingIdx);
   checkForeignKeys(env, table, updated, true);
   handleReferencedUpdate(env, table, [existing], [updated]);
+  recordTableWrite(env.ctx.state, table, "update", 1);
   return true;
 }
 
-export function executeInsert(env0: ExecEnv, stmt: InsertStmt): ExecResult {
+export function executeInsert(env0: ExecEnv, stmt: InsertStmt, statementProtected = false): ExecResult {
+  // COPY calls this executor directly; ordinary DML already owns a statement savepoint.
+  // Acquire it before resolving the target so copy-on-write protects earlier rows too.
+  if (!statementProtected) return withStatementRollback(env0, () => executeInsert(env0, stmt, true));
   const env = applyWith(env0, stmt.with);
   const table = requireTargetTable(env, stmt.table, "insert into");
   const rows = table.writeRows();
@@ -323,125 +383,127 @@ export function executeInsert(env0: ExecEnv, stmt: InsertStmt): ExecResult {
   const conflictNewRows: Datum[][] = [];
   const updatesOnConflict = stmt.onConflict !== null && stmt.onConflict.action !== "nothing";
 
-  return withStatementRollback(env, () => {
-    fireStatementTriggers(env, table, "before", "insert");
-    if (updatesOnConflict) fireStatementTriggers(env, table, "before", "update");
-    for (const srcRow of sourceRows) {
-      // assemble the full row
-      const row: Datum[] = table.columns.map(() => null);
-      const provided = new Set<number>();
-      for (let k = 0; k < srcRow.length; k++) {
-        const ci = colIdxs[k]!;
-        const col = table.columns[ci]!;
-        const cell = srcRow[k]!;
-        if (cell === DEFAULT_MARKER) {
-          row[ci] = columnDefault(env, table, col);
-          provided.add(ci);
-          continue;
-        }
-        if (col.identity?.always && stmt.overriding !== "system") {
-          throw pgError("generated_always", `cannot insert a non-DEFAULT value into column "${col.name}"`, "428C9");
-        }
-        row[ci] = coerceToColumn(env, cell, col);
+  fireStatementTriggers(env, table, "before", "insert");
+  if (updatesOnConflict) fireStatementTriggers(env, table, "before", "update");
+  for (const srcRow of sourceRows) {
+    // assemble the full row
+    const row: Datum[] = table.columns.map(() => null);
+    const provided = new Set<number>();
+    for (let k = 0; k < srcRow.length; k++) {
+      const ci = colIdxs[k]!;
+      const col = table.columns[ci]!;
+      const cell = srcRow[k]!;
+      if (cell === DEFAULT_MARKER) {
+        row[ci] = columnDefault(env, table, col);
         provided.add(ci);
+        continue;
       }
-      for (let i = 0; i < table.columns.length; i++) {
-        if (provided.has(i)) continue;
-        const col = table.columns[i]!;
-        if (col.generated) continue; // computed below
-        row[i] = columnDefault(env, table, col);
+      if (col.identity?.always && stmt.overriding !== "system") {
+        throw pgError("generated_always", `cannot insert a non-DEFAULT value into column "${col.name}"`, "428C9");
       }
+      row[ci] = coerceToColumn(env, cell, col);
+      provided.add(ci);
+    }
+    for (let i = 0; i < table.columns.length; i++) {
+      if (provided.has(i)) continue;
+      const col = table.columns[i]!;
+      if (col.generated) continue; // computed below
+      row[i] = columnDefault(env, table, col);
+    }
 
-      // a partitioned table routes the row to the partition that takes it
-      const tgt = partitioned ? requireTargetTable(env, qualified(routeRow(env, table, row)), "insert into") : table;
-      const tgtRows = tgt === table ? rows : tgt.writeRows();
+    // a partitioned table routes the row to the partition that takes it
+    const tgt = partitioned ? requireTargetTable(env, qualified(routeRow(env, table, row)), "insert into") : table;
+    const tgtRows = tgt === table ? rows : tgt.writeRows();
 
-      // BEFORE triggers
-      const fired = fireRowTriggers(env, tgt, "before", "insert", null, row);
-      if (fired.row === null) continue;
-      const newRow = fired.row;
+    // BEFORE triggers
+    const fired = fireRowTriggers(env, tgt, "before", "insert", null, row);
+    if (fired.row === null) continue;
+    const newRow = fired.row;
 
-      computeGeneratedColumns(env, tgt, newRow);
-      checkPartitionConstraint(env, tgt, newRow);
-      checkRowSecurity(env, table, "insert", newRow);
-      if (stmt.returning) checkReturnedRowVisible(env, table, newRow);
+    computeGeneratedColumns(env, tgt, newRow);
+    checkPartitionConstraint(env, tgt, newRow);
+    checkRowSecurity(env, table, "insert", newRow);
+    if (stmt.returning) checkReturnedRowVisible(env, table, newRow);
 
-      // ON CONFLICT arbiter check
-      if (stmt.onConflict) {
-        const arbiters = resolveArbiters(env, tgt, stmt.onConflict);
-        let conflictIdx: number | null = null;
-        let conflictWhereOk = true;
-        for (const a of arbiters) {
-          if (
-            "columns" in (stmt.onConflict.target ?? {}) &&
-            stmt.onConflict.target &&
-            "columns" in stmt.onConflict.target &&
-            stmt.onConflict.target.where
-          ) {
-            // conflict_target WHERE clause constrains the arbiter (partial indexes)
-            const scope = tableRowScope(env, tgt, label, newRow);
-            conflictWhereOk = evalPredicate(env, scope, stmt.onConflict.target.where);
-          }
-          const idx = findConflict(env, tgt, a.spec, newRow);
-          if (idx !== null) {
-            conflictIdx = idx;
-            break;
-          }
+    // ON CONFLICT arbiter check
+    if (stmt.onConflict) {
+      const arbiters = resolveArbiters(env, tgt, stmt.onConflict);
+      let conflictIdx: number | null = null;
+      let conflictWhereOk = true;
+      for (const a of arbiters) {
+        if (
+          "columns" in (stmt.onConflict.target ?? {}) &&
+          stmt.onConflict.target &&
+          "columns" in stmt.onConflict.target &&
+          stmt.onConflict.target.where
+        ) {
+          // conflict_target WHERE clause constrains the arbiter (partial indexes)
+          const scope = tableRowScope(env, tgt, label, newRow);
+          conflictWhereOk = evalPredicate(env, scope, stmt.onConflict.target.where);
         }
-        if (conflictIdx !== null && conflictWhereOk) {
-          if (stmt.onConflict.action === "nothing") continue;
-          const replaced = tgtRows[conflictIdx]!;
-          const did = applyOnConflictUpdate(
-            env,
-            tgt,
-            label,
-            conflictIdx,
-            newRow,
-            stmt.onConflict.action.sets,
-            stmt.onConflict.action.where,
-          );
-          if (did) {
-            insertedCount++;
-            insertedRows.push({
-              old: replaced,
-              new: tgtRows[conflictIdx]!,
-              position: conflictIdx,
-              xmax: env.ctx.rowVersionXid(),
-              table: tgt,
-            });
-            conflictOldRows.push(replaced);
-            conflictNewRows.push(tgtRows[conflictIdx]!);
-            fireRowTriggers(env, tgt, "after", "update", null, tgtRows[conflictIdx]!);
-          }
-          continue;
+        const idx =
+          "exclusion" in a
+            ? findExclusionConflict(env, tgt, a.exclusion, newRow)
+            : findConflict(env, tgt, a.spec, newRow);
+        if (idx !== null) {
+          conflictIdx = idx;
+          break;
         }
       }
-
-      checkNotNull(env, tgt, newRow);
-      checkChecks(env, tgt, newRow);
-      checkUnique(env, tgt, newRow, tgtRows.length);
-      checkForeignKeys(env, tgt, newRow, true);
-      tgt.rowXmins.set(newRow, env.ctx.rowVersionXid());
-      tgtRows.push(newRow);
-      tgt.recordDurableRow(newRow);
-      indexInsertRow(env, tgt, tgtRows.length - 1, newRow);
-      insertedCount++;
-      insertedRows.push({ old: null, new: newRow, position: tgtRows.length - 1, xmax: 0, table: tgt });
-      addedRows.push(newRow);
-      fireRowTriggers(env, tgt, "after", "insert", null, newRow);
+      if (conflictIdx !== null && conflictWhereOk) {
+        if (stmt.onConflict.action === "nothing") continue;
+        const replaced = tgtRows[conflictIdx]!;
+        const did = applyOnConflictUpdate(
+          env,
+          tgt,
+          label,
+          conflictIdx,
+          newRow,
+          stmt.onConflict.action.sets,
+          stmt.onConflict.action.where,
+        );
+        if (did) {
+          insertedCount++;
+          insertedRows.push({
+            old: replaced,
+            new: tgtRows[conflictIdx]!,
+            position: conflictIdx,
+            xmax: env.ctx.rowVersionXid(),
+            table: tgt,
+          });
+          conflictOldRows.push(replaced);
+          conflictNewRows.push(tgtRows[conflictIdx]!);
+          fireRowTriggers(env, tgt, "after", "update", null, tgtRows[conflictIdx]!);
+        }
+        continue;
+      }
     }
 
-    fireStatementTriggers(env, table, "after", "insert", { oldRows: [], newRows: addedRows });
-    if (updatesOnConflict) {
-      fireStatementTriggers(env, table, "after", "update", { oldRows: conflictOldRows, newRows: conflictNewRows });
-    }
-    env.ctx.state.changes = insertedCount;
-    if (stmt.returning) {
-      const res = evalReturning(env, table, label, stmt.returning, stmt.returningAliases, insertedRows, "INSERT");
-      return { ...res, rowCount: insertedCount };
-    }
-    return commandResult("INSERT", insertedCount);
-  });
+    checkNotNull(env, tgt, newRow);
+    checkChecks(env, tgt, newRow);
+    checkUnique(env, tgt, newRow, tgtRows.length);
+    checkForeignKeys(env, tgt, newRow, true);
+    tgt.rowXmins.set(newRow, env.ctx.rowVersionXid());
+    tgtRows.push(newRow);
+    tgt.recordDurableRow(newRow);
+    recordTableWrite(env.ctx.state, tgt, "insert", 1);
+    indexInsertRow(env, tgt, tgtRows.length - 1, newRow);
+    insertedCount++;
+    insertedRows.push({ old: null, new: newRow, position: tgtRows.length - 1, xmax: 0, table: tgt });
+    addedRows.push(newRow);
+    fireRowTriggers(env, tgt, "after", "insert", null, newRow);
+  }
+
+  fireStatementTriggers(env, table, "after", "insert", { oldRows: [], newRows: addedRows });
+  if (updatesOnConflict) {
+    fireStatementTriggers(env, table, "after", "update", { oldRows: conflictOldRows, newRows: conflictNewRows });
+  }
+  env.ctx.state.changes = insertedCount;
+  if (stmt.returning) {
+    const res = evalReturning(env, table, label, stmt.returning, stmt.returningAliases, insertedRows, "INSERT");
+    return { ...res, rowCount: insertedCount };
+  }
+  return commandResult("INSERT", insertedCount);
 }
 
 // ---------------------------------------------------------------------------
@@ -585,16 +647,14 @@ function assignCompositeField(
   return assign(col.type.id, current, fields);
 }
 
-export function executeUpdate(env0: ExecEnv, stmt: UpdateStmt): ExecResult {
+export function executeUpdate(env0: ExecEnv, stmt: UpdateStmt, statementProtected = false): ExecResult {
+  if (!statementProtected) return withStatementRollback(env0, () => executeUpdate(env0, stmt, true));
   if (stmt.whereCurrentOf) throw unsupported("WHERE CURRENT OF");
-  // A row that fails a constraint, or a referenced key it strands, undoes the rows updated before it.
-  return withStatementRollback(env0, () => {
-    const parent = env0.ctx.state.findTable(stmt.table);
-    if (parent && isPartitioned(env0.ctx.state, parent)) {
-      return throughPartitions(env0, parent, stmt, "update", (env, leaf) => updateRows(env, leaf, parent));
-    }
-    return updateRows(env0, stmt);
-  });
+  const parent = env0.ctx.state.findTable(stmt.table);
+  if (parent && isPartitioned(env0.ctx.state, parent)) {
+    return throughPartitions(env0, parent, stmt, "update", (env, leaf) => updateRows(env, leaf, parent));
+  }
+  return updateRows(env0, stmt);
 }
 
 /**
@@ -641,6 +701,7 @@ function insertRoutedRow(env: ExecEnv, root: TableData, row: Datum[]): { table: 
   target.rowXmins.set(newRow, env.ctx.rowVersionXid());
   rows.push(newRow);
   target.recordDurableRow(newRow);
+  recordTableWrite(env.ctx.state, target, "insert", 1);
   indexInsertRow(env, target, rows.length - 1, newRow);
   fireRowTriggers(env, target, "after", "insert", null, newRow);
   return { table: target, position: rows.length - 1 };
@@ -683,9 +744,10 @@ function updateRows(env0: ExecEnv, stmt: UpdateStmt, root?: TableData): ExecResu
         isPureUpdateValue(set.value),
     ) &&
     referencingConstraints(env, table).length === 0
-      ? tryPointRowIndices(env, table, label, stmt.where)
+      ? indexedDmlRows(env, table, label, stmt.where)
       : null;
   const rows = point ? null : table.writeRows();
+  if (!point) recordSequentialScan(env.ctx.state, table, table.rowCount());
   // row-level security: the rows UPDATE may change, and (when it reads them) may see
   const updatable = rowSecurityFilter(env, table, "update");
   const readable = stmt.where || stmt.returning || fromSource ? rowSecurityFilter(env, table, "select") : null;
@@ -752,6 +814,7 @@ function updateRows(env0: ExecEnv, stmt: UpdateStmt, root?: TableData): ExecResu
     }
     indexUpdateRow(env, table, ri, oldRow, finalRow);
     handleReferencedUpdate(env, table, [oldRow], [finalRow]);
+    recordTableWrite(env.ctx.state, table, "update", 1);
     updateCount++;
     updatedRows.push(finalRow);
     if (stmt.returning) {
@@ -779,6 +842,7 @@ function updateRows(env0: ExecEnv, stmt: UpdateStmt, root?: TableData): ExecResu
     for (const { oldRow } of moved) fireRowTriggers(env, table, "after", "delete", oldRow, null);
     for (const { oldRow, newRow, source } of moved) {
       const placed = insertRoutedRow(env, root, newRow);
+      recordTableWrite(env.ctx.state, table, "update", 1);
       updateCount++;
       if (stmt.returning) {
         returningRows.push({
@@ -836,9 +900,7 @@ function isPureUpdateValue(expr: Expr): boolean {
 export function executeDelete(env0: ExecEnv, stmt: DeleteStmt): ExecResult {
   const parent = env0.ctx.state.findTable(stmt.table);
   if (parent && isPartitioned(env0.ctx.state, parent)) {
-    return withStatementRollback(env0, () =>
-      throughPartitions(env0, parent, stmt, "delete", (env, leaf) => deleteRows(env, leaf)),
-    );
+    return throughPartitions(env0, parent, stmt, "delete", (env, leaf) => deleteRows(env, leaf));
   }
   return deleteRows(env0, stmt);
 }
@@ -862,7 +924,13 @@ function deleteRows(env0: ExecEnv, stmt: DeleteStmt): ExecResult {
   const matchedUsing = new Map<number, Datum[]>();
   const deletable = rowSecurityFilter(env, table, "delete");
   const readable = stmt.where || stmt.returning || usingSource ? rowSecurityFilter(env, table, "select") : null;
-  for (let ri = 0; ri < rows.length; ri++) {
+  const candidates =
+    !usingSource && !system && stmt.where && table.triggers.length === 0
+      ? indexedDmlRows(env, table, label, stmt.where)?.indices
+      : undefined;
+  if (!candidates) recordSequentialScan(env.ctx.state, table, table.rowCount());
+  for (let candidate = 0; candidate < (candidates?.length ?? rows.length); candidate++) {
+    const ri = candidates ? candidates[candidate]! : candidate;
     const row = rows[ri]!;
     if ((deletable && !deletable(row)) || (readable && !readable(row))) continue;
     let matched: boolean;
@@ -895,7 +963,8 @@ function deleteRows(env0: ExecEnv, stmt: DeleteStmt): ExecResult {
   const deletedRows: Datum[][] = [];
   const deletedPositions: number[] = [];
   const deletedSources: Array<Datum[] | undefined> = [];
-  // delete from the end to keep indexes stable
+  // delete from the end to keep indexes stable, including scans in index-key order
+  toDelete.sort((a, b) => a - b);
   const skipped = new Set<number>();
   for (const ri of toDelete) {
     const fired = fireRowTriggers(env, table, "before", "delete", rows[ri]!, null);
@@ -907,6 +976,7 @@ function deleteRows(env0: ExecEnv, stmt: DeleteStmt): ExecResult {
     const row = rows[ri]!;
     handleReferencedDelete(env, table, row, 0);
     table.recordDurableDelete(row);
+    recordTableWrite(env.ctx.state, table, "delete", 1);
     rows.splice(ri, 1);
     deletedRows.unshift(row);
     deletedPositions.unshift(ri);
@@ -1006,6 +1076,7 @@ export function handleReferencedDelete(env: ExecEnv, table: TableData, row: Datu
           const childRow = childRows[idxs[k]!]!;
           handleReferencedDelete(env, child, childRow, depth + 1);
           child.recordDurableDelete(childRow);
+          recordTableWrite(env.ctx.state, child, "delete", 1);
           childRows.splice(idxs[k]!, 1);
         }
         break;
@@ -1018,6 +1089,7 @@ export function handleReferencedDelete(env: ExecEnv, table: TableData, row: Datu
           }
           child.rowXmins.set(newRow, env.ctx.rowVersionXid());
           child.replaceRow(i, newRow);
+          recordTableWrite(env.ctx.state, child, "update", 1);
           checkNotNull(env, child, newRow);
           checkChecks(env, child, newRow);
         }
@@ -1035,6 +1107,7 @@ export function handleReferencedDelete(env: ExecEnv, table: TableData, row: Datu
             throw referencedViolation(table, child, con.name, "no_action");
           child.rowXmins.set(newRow, env.ctx.rowVersionXid());
           child.replaceRow(i, newRow);
+          recordTableWrite(env.ctx.state, child, "update", 1);
           checkNotNull(env, child, newRow);
           checkChecks(env, child, newRow);
           checkForeignKeys(env, child, newRow, true);
@@ -1076,6 +1149,7 @@ export function handleReferencedUpdate(env: ExecEnv, table: TableData, oldRows: 
             }
             child.rowXmins.set(newRow, env.ctx.rowVersionXid());
             child.replaceRow(i, newRow);
+            recordTableWrite(env.ctx.state, child, "update", 1);
             checkChecks(env, child, newRow);
           }
           break;
@@ -1086,6 +1160,7 @@ export function handleReferencedUpdate(env: ExecEnv, table: TableData, oldRows: 
             for (const c of con.columns) newRow[child.columnIndex(c)] = null;
             child.rowXmins.set(newRow, env.ctx.rowVersionXid());
             child.replaceRow(i, newRow);
+            recordTableWrite(env.ctx.state, child, "update", 1);
             checkNotNull(env, child, newRow);
           }
           break;
@@ -1099,6 +1174,7 @@ export function handleReferencedUpdate(env: ExecEnv, table: TableData, oldRows: 
             }
             child.rowXmins.set(newRow, env.ctx.rowVersionXid());
             child.replaceRow(i, newRow);
+            recordTableWrite(env.ctx.state, child, "update", 1);
             checkForeignKeys(env, child, newRow, true);
           }
           break;

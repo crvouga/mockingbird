@@ -1,5 +1,16 @@
 import { SqliteError } from "../errors/index.ts";
-import { asSqlJsonText, asSqlReal, isSqlJsonText, SqlJsonText, type SqlValue, utf8Decode } from "../types/value.ts";
+import {
+  asSqlJsonText,
+  asSqlReal,
+  formatRealAsText,
+  I64_MAX,
+  I64_MIN,
+  integerResult,
+  isSqlJsonText,
+  SqlJsonText,
+  type SqlValue,
+  utf8Decode,
+} from "../types/value.ts";
 import { decodeJsonb, encodeJsonb, looksLikeJsonb } from "./jsonb.ts";
 import { JsonParseError, parseJsonText } from "./parse.ts";
 import { type PathStep, parseJsonPath, pathGet, pathParent } from "./path.ts";
@@ -11,7 +22,7 @@ export function sqlToJsonInput(value: SqlValue): JsonNode {
   if (typeof value === "number") {
     if (!Number.isFinite(value)) return { kind: "null" };
     if (Number.isInteger(value)) return { kind: "integer", text: String(value) };
-    return { kind: "real", text: String(value) };
+    return { kind: "real", text: formatRealAsText(value) };
   }
   if (typeof value === "bigint") return { kind: "integer", text: value.toString() };
   if (value instanceof SqlJsonText) return parseJsonText(value.value);
@@ -25,7 +36,7 @@ export function sqlToJsonInput(value: SqlValue): JsonNode {
   if (typeof value === "object" && value !== null && "value" in value) {
     const n = (value as { value: number }).value;
     if (!Number.isFinite(n)) return { kind: "null" };
-    return { kind: "real", text: String(n) };
+    return { kind: "real", text: formatRealAsText(n) };
   }
   throw new SqliteError("malformed JSON", "other");
 }
@@ -46,12 +57,12 @@ export function sqlValueToJsonNode(value: SqlValue): JsonNode {
   if (typeof value === "number") {
     if (!Number.isFinite(value)) return { kind: "null" };
     if (Number.isInteger(value)) return { kind: "integer", text: String(value) };
-    return { kind: "real", text: String(value) };
+    return { kind: "real", text: formatRealAsText(value) };
   }
   if (typeof value === "bigint") return { kind: "integer", text: value.toString() };
   if (typeof value === "object" && value !== null && !(value instanceof Uint8Array) && "value" in value) {
     const n = (value as { value: number }).value;
-    return { kind: "real", text: String(n) };
+    return { kind: "real", text: formatRealAsText(n) };
   }
   if (value instanceof Uint8Array) {
     throw new SqliteError("JSON cannot hold BLOB values", "other");
@@ -75,9 +86,10 @@ export function jsonNodeToSql(node: JsonNode, mode: "sql" | "json" | "jsonb"): S
       const n = Number(node.text);
       if (Number.isSafeInteger(n)) return n;
       try {
-        return BigInt(node.text);
+        const integer = BigInt(node.text);
+        return integer >= I64_MIN && integer <= I64_MAX ? integerResult(integer) : asSqlReal(n);
       } catch {
-        return n;
+        return asSqlReal(n);
       }
     }
     case "real": {

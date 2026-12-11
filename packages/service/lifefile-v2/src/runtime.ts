@@ -102,7 +102,7 @@ export const LIFEFILE_V2_PRESETS: Record<string, FaultPreset> = {
 
 export type LifeFileV2RuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

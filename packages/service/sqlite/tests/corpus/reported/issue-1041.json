@@ -1,0 +1,30 @@
+{
+  "issue": 1041,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "CREATE TABLE t(a,b)",
+      "ok": true
+    },
+    {
+      "sql": "CREATE VIEW v AS SELECT a FROM t",
+      "ok": true
+    },
+    {
+      "sql": "ALTER TABLE t RENAME COLUMN a TO x",
+      "ok": true
+    },
+    {
+      "sql": "ALTER TABLE t ADD COLUMN c INT DEFAULT -1",
+      "ok": true
+    },
+    {
+      "sql": "SELECT type,name,sql FROM sqlite_schema ORDER BY name",
+      "ok": true
+    },
+    {
+      "sql": "SELECT * FROM v",
+      "ok": true
+    }
+  ]
+}

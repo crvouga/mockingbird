@@ -1,0 +1,26 @@
+{
+  "issue": 1047,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "CREATE TABLE t(k,v)",
+      "ok": true
+    },
+    {
+      "sql": "INSERT INTO t VALUES ('a',1),('b',3)",
+      "ok": true
+    },
+    {
+      "sql": "SELECT k,max(v) AS v FROM t",
+      "ok": true
+    },
+    {
+      "sql": "DELETE FROM t",
+      "ok": true
+    },
+    {
+      "sql": "SELECT k,max(v) AS v FROM t",
+      "ok": true
+    }
+  ]
+}

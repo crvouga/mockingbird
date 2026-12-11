@@ -14,6 +14,12 @@ import {
 import type { SqliteClient } from "@crvouga/mockingbird-sqlite"
 import type { Hono } from "hono"
 import {
+  approvedTotals,
+  createAdjustment,
+  decideAdjustment,
+  transactionAdjustments,
+} from "./adjustments.js"
+import {
   addPeriod,
   type Priced,
   previewDetails,
@@ -63,6 +69,8 @@ export type { FetchAPI } from "@crvouga/mockingbird-core"
 export type { SqliteClient } from "@crvouga/mockingbird-sqlite"
 export type {
   AddressRecord,
+  AdjustmentRecord,
+  AdjustmentTotals,
   BillingDetails,
   BusinessRecord,
   CollectionMode,
@@ -104,7 +112,13 @@ const MAX_PER_PAGE = 200
 const TRANSACTIONS_PER_PAGE = 30
 
 const CURRENCIES = ["USD", "EUR", "GBP", "CAD", "AUD", "JPY"]
-const TRANSACTION_INCLUDES = ["customer", "address", "business"]
+const TRANSACTION_INCLUDES = [
+  "customer",
+  "address",
+  "business",
+  "adjustments",
+  "adjustments_totals",
+]
 const SUBSCRIPTION_INCLUDES = ["next_transaction", "recurring_transaction_details"]
 
 type Json = Record<string, unknown>
@@ -126,11 +140,6 @@ const envelope = (status: number, data: unknown, requestId: string, pagination?:
     data,
     meta: { request_id: requestId, ...(pagination ? { pagination } : {}) },
   })
-
-const hexUuid = (token: string) => {
-  const hex = [...token].map((c) => (c.charCodeAt(0) % 16).toString(16)).join("")
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`
-}
 
 /** What `POST /__admin/checkout` accepts: a hosted-checkout completion, in one call. */
 export type CheckoutInput = {
@@ -215,7 +224,6 @@ export class PaddleAPI implements FetchAPI {
   private readonly onDestinations: PaddleAPIOptions["onDestinations"]
   private readonly fixtures: boolean
   private readonly requestIds = new WeakMap<Request, string>()
-  private requestCounter = 0
   /** While seeding fixtures: events are recorded but not published. */
   private seeding = false
 
@@ -268,10 +276,13 @@ export class PaddleAPI implements FetchAPI {
       CancelSubscription: (c) => this.cancelSubscription(c),
       CreateSubscriptionCharge: (c) => this.chargeSubscription(c),
       ListEvents: (c) => this.listEvents(c),
+      ListAdjustments: (c) => this.listAdjustments(c),
+      CreateAdjustment: (c) => this.createAdjustmentOp(c),
       ListNotificationSettings: (c) => this.listNotificationSettings(c),
       CreateNotificationSetting: (c) => this.createNotificationSetting(c),
       GetNotificationSetting: (c) => this.getNotificationSetting(c),
       UpdateNotificationSetting: (c) => this.updateNotificationSetting(c),
+      DeleteNotificationSetting: (c) => this.deleteNotificationSetting(c),
       CreateCustomerPortalSession: (c) => this.createPortalSession(c),
     })
     this.service = createService({
@@ -319,6 +330,7 @@ export class PaddleAPI implements FetchAPI {
   }
 
   fetch(request: Request): Promise<Response> {
+    this.requestIds.delete(request)
     return this.service.fetch(request)
   }
 
@@ -340,8 +352,7 @@ export class PaddleAPI implements FetchAPI {
   private requestId(request: Request): string {
     const existing = this.requestIds.get(request)
     if (existing) return existing
-    this.requestCounter += 1
-    const id = hexUuid(opaqueToken(`paddle-request:${this.requestCounter}`, 32))
+    const id = crypto.randomUUID()
     this.requestIds.set(request, id)
     return id
   }
@@ -357,6 +368,10 @@ export class PaddleAPI implements FetchAPI {
   }
 
   private emit(type: string, data: Json): EventRecord {
+    if (type.startsWith("subscription.")) {
+      const { management_urls: _temporary, ...payload } = data
+      data = payload
+    }
     const event: EventRecord = {
       event_id: this.state.nextId("event"),
       event_type: type,
@@ -413,14 +428,17 @@ export class PaddleAPI implements FetchAPI {
     return new Set(values)
   }
 
-  private statusFilter(context: OperationContext): Set<Status> | undefined {
+  private statusFilter(
+    context: OperationContext,
+    allowed: readonly string[] = ["active", "archived"],
+  ): Set<string> | undefined {
     const values = listParam(context.query.status)
     if (values === undefined) return undefined
-    const unknown = values.find((v) => v !== "active" && v !== "archived")
+    const unknown = values.find((v) => !allowed.includes(v))
     if (unknown !== undefined) {
       throw invalidField([{ field: "status", message: `status: ${unknown} is not a valid status` }])
     }
-    return new Set(values as Status[])
+    return new Set(values)
   }
 
   private page<T extends { id: string }>(
@@ -1463,7 +1481,13 @@ export class PaddleAPI implements FetchAPI {
     const at = this.iso()
     const id = base?.id ?? this.state.nextId("transaction")
     const country = this.countryOf(parties.address_id)
-    const lines = this.lineItems(items, country)
+    const lines = this.lineItems(
+      items.map((item) => ({
+        ...item,
+        free: item.price.billing_cycle !== null && item.price.trial_period !== null,
+      })),
+      country,
+    )
     const billed = status === "billed" && base?.status !== "billed"
     const checkout =
       input.checkout === undefined
@@ -1494,7 +1518,11 @@ export class PaddleAPI implements FetchAPI {
         proration: null,
         ...(lines[index] ? {} : {}),
       })),
-      details: transactionDetails(lines, currency),
+      details: (() => {
+        const details = transactionDetails(lines, currency)
+        details.totals.balance = details.totals.grand_total
+        return details
+      })(),
       payments: base?.payments ?? [],
       checkout,
       created_at: base?.created_at ?? at,
@@ -1534,6 +1562,12 @@ export class PaddleAPI implements FetchAPI {
   private renderTransaction(transaction: TransactionRecord, include: Set<string>) {
     return {
       ...transaction,
+      ...(include.has("adjustments")
+        ? { adjustments: transactionAdjustments(this.state, transaction.id) }
+        : {}),
+      ...(include.has("adjustments_totals")
+        ? { adjustments_totals: approvedTotals(this.state, transaction) }
+        : {}),
       ...(include.has("customer")
         ? {
             customer: transaction.customer_id
@@ -1593,7 +1627,15 @@ export class PaddleAPI implements FetchAPI {
     const ids = listParam(context.query.id)
     const customerIds = listParam(context.query.customer_id)
     const subscriptionIds = listParam(context.query.subscription_id)
-    const statuses = listParam(context.query.status)
+    const statuses = this.statusFilter(context, [
+      "draft",
+      "ready",
+      "billed",
+      "paid",
+      "completed",
+      "canceled",
+      "past_due",
+    ])
     const origins = listParam(context.query.origin)
     const collectionMode = str(context.query.collection_mode)
     const invoiceNumbers = listParam(context.query.invoice_number)
@@ -1610,7 +1652,7 @@ export class PaddleAPI implements FetchAPI {
             (t.customer_id !== null && customerIds.includes(t.customer_id))) &&
           (subscriptionIds === undefined ||
             (t.subscription_id !== null && subscriptionIds.includes(t.subscription_id))) &&
-          (statuses === undefined || statuses.includes(t.status)) &&
+          (statuses === undefined || statuses.has(t.status)) &&
           (origins === undefined || origins.includes(t.origin)) &&
           (collectionMode === undefined || t.collection_mode === collectionMode) &&
           (invoiceNumbers === undefined ||
@@ -1760,7 +1802,13 @@ export class PaddleAPI implements FetchAPI {
       payment_attempt_id: this.state.nextId("payment_attempt"),
       stored_payment_method_id: this.state.nextId("payment_method"),
       payment_method_id: this.state.nextId("payment_method"),
-      amount: transaction.details.totals.grand_total,
+      amount: String(
+        Math.max(
+          0,
+          Number(transaction.details.totals.grand_total) -
+            Number(transaction.details.totals.credit),
+        ),
+      ),
       status: "captured",
       error_code: null,
       method_details: {
@@ -1841,7 +1889,13 @@ export class PaddleAPI implements FetchAPI {
     const paid: TransactionRecord = {
       ...transaction,
       status: "completed",
-      payments: [...transaction.payments, this.captured(transaction, card)],
+      payments: [
+        ...transaction.payments,
+        ...(Number(transaction.details.totals.grand_total) >
+        Number(transaction.details.totals.credit)
+          ? [this.captured(transaction, card)]
+          : []),
+      ],
       invoice_id: transaction.invoice_id ?? this.state.nextId("invoice"),
       invoice_number: transaction.invoice_number ?? this.nextInvoiceNumber(),
       billed_at: transaction.billed_at ?? at,
@@ -1859,8 +1913,9 @@ export class PaddleAPI implements FetchAPI {
         null,
       )
       const period: Period = { starts_at: at, ends_at: nextBilledAt ?? addPeriod(at, cycle) }
+      const subscriptionId = this.state.nextId("subscription")
       subscription = {
-        id: this.state.nextId("subscription"),
+        id: subscriptionId,
         status: trialing ? "trialing" : "active",
         customer_id: transaction.customer_id as string,
         address_id: transaction.address_id as string,
@@ -1879,7 +1934,10 @@ export class PaddleAPI implements FetchAPI {
         current_billing_period: period,
         billing_cycle: cycle,
         scheduled_change: null,
-        management_urls: { update_payment_method: null, cancel: "" },
+        management_urls: this.managementUrls(
+          subscriptionId,
+          "https://sandbox-customer-portal.paddle.com",
+        ),
         items,
         custom_data: transaction.custom_data,
         import_meta: null,
@@ -1889,6 +1947,7 @@ export class PaddleAPI implements FetchAPI {
       paid.billing_period = period
       if (transaction.origin === "api") paid.origin = "web"
     }
+    paid.details = { ...paid.details, totals: { ...paid.details.totals, balance: "0" } }
     this.state.transactions.update(paid.id, paid)
     this.emit("transaction.paid", { ...paid, status: "paid" })
     this.emit("transaction.completed", paid)
@@ -2240,19 +2299,20 @@ export class PaddleAPI implements FetchAPI {
     }
   }
 
-  private renderSubscription(
-    subscription: SubscriptionRecord,
-    include: Set<string>,
-    origin: string,
-  ) {
-    const token = opaqueToken(`paddle-manage:${subscription.id}`, 32)
-    const base = `${origin}${this.prefix()}/subscription/${subscription.id}`
+  private managementUrls(id: string, origin: string) {
+    const token = opaqueToken(`paddle-manage:${id}`, 32)
+    const base = `${origin}${this.prefix()}/subscription/${id}`
+    return {
+      update_payment_method: `${base}/update-payment-method?token=${token}`,
+      cancel: `${base}/cancel?token=${token}`,
+    }
+  }
+
+  /** Render temporary management links for vendor and admin response boundaries. */
+  renderSubscription(subscription: SubscriptionRecord, include: Set<string>, origin: string) {
     return {
       ...subscription,
-      management_urls: {
-        update_payment_method: `${base}/update-payment-method?token=${token}`,
-        cancel: `${base}/cancel?token=${token}`,
-      },
+      management_urls: this.managementUrls(subscription.id, origin),
       ...(include.has("next_transaction")
         ? { next_transaction: this.nextTransactionPreview(subscription, origin) }
         : {}),
@@ -2273,7 +2333,13 @@ export class PaddleAPI implements FetchAPI {
     const customerIds = listParam(context.query.customer_id)
     const addressIds = listParam(context.query.address_id)
     const priceIds = listParam(context.query.price_id)
-    const statuses = listParam(context.query.status)
+    const statuses = this.statusFilter(context, [
+      "active",
+      "canceled",
+      "past_due",
+      "paused",
+      "trialing",
+    ])
     const collectionMode = str(context.query.collection_mode)
     const actions = listParam(context.query.scheduled_change_action)
     const rows = this.state.subscriptions
@@ -2283,7 +2349,7 @@ export class PaddleAPI implements FetchAPI {
           (customerIds === undefined || customerIds.includes(s.customer_id)) &&
           (addressIds === undefined || addressIds.includes(s.address_id)) &&
           (priceIds === undefined || s.items.some((i) => priceIds.includes(i.price.id))) &&
-          (statuses === undefined || statuses.includes(s.status)) &&
+          (statuses === undefined || statuses.has(s.status)) &&
           (collectionMode === undefined || s.collection_mode === collectionMode) &&
           (actions === undefined ||
             (s.scheduled_change !== null && actions.includes(s.scheduled_change.action))),
@@ -2354,6 +2420,8 @@ export class PaddleAPI implements FetchAPI {
     }
     const currency = str(body.currency_code) ?? subscription.currency_code
     let items = subscription.items
+    let cycle = subscription.billing_cycle
+    let cycleChanged = false
     let priced: Priced[] | undefined
     const catalog: (() => void)[] = []
     const prorationMode = str(body.proration_billing_mode)
@@ -2365,6 +2433,12 @@ export class PaddleAPI implements FetchAPI {
           message: "proration_billing_mode: required when items change",
         })
       }
+      if (subscription.status === "trialing" && prorationMode !== "do_not_bill") {
+        errors.push({
+          field: "proration_billing_mode",
+          message: "proration_billing_mode: trialing subscriptions require do_not_bill",
+        })
+      }
       const recurring = priced.filter((i) => i.price.billing_cycle !== null)
       if (recurring.length === 0) {
         errors.push({
@@ -2372,10 +2446,22 @@ export class PaddleAPI implements FetchAPI {
           message: "items: a subscription needs at least one recurring item",
         })
       }
-      if (recurring.some((i) => !samePeriod(i.price.billing_cycle, subscription.billing_cycle))) {
+      cycle = recurring[0]?.price.billing_cycle ?? subscription.billing_cycle
+      cycleChanged = !samePeriod(cycle, subscription.billing_cycle)
+      if (recurring.some((i) => !samePeriod(i.price.billing_cycle, cycle))) {
         errors.push({
           field: "items",
-          message: `items: recurring prices must bill every ${subscription.billing_cycle.frequency} ${subscription.billing_cycle.interval}`,
+          message: "items: recurring items must share one billing cycle",
+        })
+      }
+      if (
+        cycleChanged &&
+        !["prorated_immediately", "full_immediately", "do_not_bill"].includes(prorationMode ?? "")
+      ) {
+        errors.push({
+          field: "proration_billing_mode",
+          message:
+            "proration_billing_mode: changing billing frequency requires an immediate mode or do_not_bill",
         })
       }
       priced.forEach((item, index) => {
@@ -2416,20 +2502,37 @@ export class PaddleAPI implements FetchAPI {
     if (errors.length > 0) throw invalidField(errors)
     for (const commit of catalog) commit()
     const at = this.iso()
+    const period =
+      cycleChanged && subscription.status !== "paused" && subscription.status !== "trialing"
+        ? { starts_at: at, ends_at: addPeriod(at, cycle) }
+        : subscription.current_billing_period
+    const next =
+      nextBilledAt ??
+      (cycleChanged
+        ? (period?.ends_at ?? subscription.next_billed_at)
+        : subscription.next_billed_at)
     if (priced) {
       const existing = new Map(subscription.items.map((item) => [item.price.id, item]))
       items = priced.map((item) => {
         const previous = existing.get(item.price.id)
         const recurring = item.price.billing_cycle !== null
         return {
-          status: previous?.status ?? (recurring ? "active" : "inactive"),
+          status:
+            previous?.status ??
+            (recurring ? (subscription.status === "trialing" ? "trialing" : "active") : "inactive"),
           quantity: item.quantity,
           recurring,
           created_at: previous?.created_at ?? at,
           updated_at: at,
-          previously_billed_at: previous?.previously_billed_at ?? (recurring ? at : null),
-          next_billed_at: recurring ? subscription.next_billed_at : null,
-          trial_dates: previous?.trial_dates ?? null,
+          previously_billed_at:
+            previous?.previously_billed_at ??
+            (recurring && subscription.status !== "trialing" ? at : null),
+          next_billed_at: recurring ? next : null,
+          trial_dates:
+            previous?.trial_dates ??
+            (recurring && subscription.status === "trialing"
+              ? subscription.current_billing_period
+              : null),
           price: item.price,
           product: item.product,
         }
@@ -2441,7 +2544,9 @@ export class PaddleAPI implements FetchAPI {
       address_id: parties.address_id as string,
       business_id: parties.business_id,
       currency_code: currency,
-      next_billed_at: nextBilledAt ?? subscription.next_billed_at,
+      billing_cycle: cycle,
+      current_billing_period: period,
+      next_billed_at: next,
       collection_mode: collectionMode,
       billing_details: billingDetails,
       scheduled_change: body.scheduled_change === null ? null : subscription.scheduled_change,
@@ -2793,6 +2898,60 @@ export class PaddleAPI implements FetchAPI {
   }
 
   // ---------------------------------------------------------------------------------------
+  // Adjustments
+
+  private createAdjustmentOp(context: OperationContext): Response {
+    const adjustment = createAdjustment(this.state, this.body(context), this.iso())
+    this.emit("adjustment.created", adjustment)
+    return this.ok(context, 201, adjustment, {
+      adjustmentId: adjustment.id,
+      transactionId: adjustment.transaction_id,
+    })
+  }
+
+  /** Simulate Paddle approving or rejecting a pending refund. */
+  decideAdjustment(id: string, status: "approved" | "rejected") {
+    const adjustment = decideAdjustment(this.state, id, status, this.iso())
+    this.emit("adjustment.updated", adjustment)
+    return adjustment
+  }
+
+  private listAdjustments(context: OperationContext): Response {
+    const statuses = this.statusFilter(context, [
+      "pending_approval",
+      "approved",
+      "rejected",
+      "reversed",
+    ])
+    const actions = listParam(context.query.action)
+    const allowed = [
+      "refund",
+      "credit",
+      "chargeback",
+      "chargeback_reverse",
+      "chargeback_warning",
+      "chargeback_warning_reverse",
+      "credit_reverse",
+    ]
+    const unknown = actions?.find((action) => !allowed.includes(action))
+    if (unknown)
+      throw invalidField([{ field: "action", message: `action: ${unknown} is not a valid action` }])
+    const filters = ["id", "transaction_id", "customer_id", "subscription_id"] as const
+    const rows = this.state.adjustments
+      .list({
+        where: (adjustment) =>
+          (statuses === undefined || statuses.has(adjustment.status)) &&
+          (actions === undefined || actions.includes(adjustment.action)) &&
+          filters.every((field) => {
+            const ids = listParam(context.query[field])
+            const value = adjustment[field]
+            return ids === undefined || (value !== null && ids.includes(value))
+          }),
+      })
+      .map((row) => row.value)
+    return this.page(context, rows, this.state.adjustments, 10, 50)
+  }
+
   // Notification destinations and customer portal sessions
 
   /**
@@ -2825,12 +2984,12 @@ export class PaddleAPI implements FetchAPI {
     return [...new Set(names.filter((name) => name !== ""))]
   }
 
-  private notificationView(setting: NotificationSettingRecord, discloseSecret: boolean) {
+  private notificationView(setting: NotificationSettingRecord) {
     const { endpoint_secret_key: secret, subscribed_events: names, ...rest } = setting
     return {
       ...rest,
       subscribed_events: names.map((name) => ({ name })),
-      ...(discloseSecret ? { endpoint_secret_key: secret } : {}),
+      endpoint_secret_key: secret,
     }
   }
 
@@ -2843,12 +3002,42 @@ export class PaddleAPI implements FetchAPI {
   private listNotificationSettings(context: OperationContext): Response {
     const rows = this.state.notificationSettings
       .list()
-      .map((row) => this.notificationView(row.value, false))
+      .map((row) => this.notificationView(row.value))
     return this.page(context, rows, this.state.notificationSettings)
+  }
+
+  private validateDestination(type: string, destination: string): void {
+    let valid = false
+    if (type === "url") {
+      try {
+        const url = new URL(destination)
+        valid =
+          ["http:", "https:"].includes(url.protocol) &&
+          url.hostname !== "" &&
+          !/\s/.test(destination)
+      } catch {}
+    } else valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(destination)
+    if (!valid)
+      throw invalidField([
+        {
+          field: "destination",
+          message: `destination: must be a valid ${type === "url" ? "HTTP(S) URL" : "email address"}`,
+        },
+      ])
+  }
+
+  private deleteNotificationSetting(context: OperationContext): Response {
+    const setting = this.mustNotificationSetting(context.params.notification_setting_id ?? "")
+    this.state.notificationSettings.delete(setting.id)
+    this.syncDestinations()
+    return annotateResponse(new Response(null, { status: 204 }), {
+      ids: { notificationSettingId: setting.id },
+    })
   }
 
   private createNotificationSetting(context: OperationContext): Response {
     const body = this.body(context)
+    this.validateDestination(String(body.type), String(body.destination))
     const at = this.iso()
     const setting: NotificationSettingRecord = {
       id: this.state.nextId("notification_setting"),
@@ -2869,14 +3058,14 @@ export class PaddleAPI implements FetchAPI {
     }
     this.state.notificationSettings.insert(setting.id, setting)
     this.syncDestinations()
-    return this.ok(context, 201, this.notificationView(setting, true), {
+    return this.ok(context, 201, this.notificationView(setting), {
       notificationSettingId: setting.id,
     })
   }
 
   private getNotificationSetting(context: OperationContext): Response {
     const setting = this.mustNotificationSetting(context.params.notification_setting_id ?? "")
-    return this.ok(context, 200, this.notificationView(setting, false), {
+    return this.ok(context, 200, this.notificationView(setting), {
       notificationSettingId: setting.id,
     })
   }
@@ -2904,9 +3093,10 @@ export class PaddleAPI implements FetchAPI {
         : {}),
       updated_at: this.iso(),
     }
+    this.validateDestination(updated.type, updated.destination)
     this.state.notificationSettings.update(updated.id, updated)
     this.syncDestinations()
-    return this.ok(context, 200, this.notificationView(updated, false), {
+    return this.ok(context, 200, this.notificationView(updated), {
       notificationSettingId: updated.id,
     })
   }

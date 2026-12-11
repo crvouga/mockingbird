@@ -1,3 +1,4 @@
+import { resolveCollation } from "../types/collation.ts";
 import { checkStatementTimeout } from "../runtime/statement-timeout.ts";
 import type {
   ArrayCtor,
@@ -120,8 +121,10 @@ export function evalExpr(ctx: EngineCtx, scope: EvalScope, e: Expr): TypedValue 
     }
     case "cast":
       return evalCast(ctx, scope, e.expr, e.target);
-    case "collate":
-      return evalExpr(ctx, scope, e.expr);
+    case "collate": {
+      resolveCollation(ctx.state, e.collation);
+      return { ...evalExpr(ctx, scope, e.expr), collation: e.collation.join(".") };
+    }
     case "func":
       return evalFuncCall(ctx, scope, e);
     case "case":
@@ -862,10 +865,13 @@ function evalLike(ctx: EngineCtx, scope: EvalScope, e: LikeExpr): TypedValue {
     );
   }
   // bytea LIKE matches raw bytes, not the hex text form
-  const byteaStr = (v: TypedValue): TypedValue =>
-    v.t === "bytea" && v.v !== null ? tv("text", String.fromCharCode(...(v.v as Uint8Array))) : v;
-  const l = castTo(ctx, byteaStr(l0), "text", {});
-  const p = castTo(ctx, byteaStr(p0), "text", {});
+  const patternArg = (value: TypedValue): TypedValue =>
+    value.t === "bytea"
+      ? // An internal byte alphabet, not a PostgreSQL text datum: bytea may contain NUL.
+        { t: "bytea", v: value.v === null ? null : String.fromCharCode(...(value.v as Uint8Array)) }
+      : castTo(ctx, value, "text", {});
+  const l = patternArg(l0);
+  const p = patternArg(p0);
   const escTv = e.escape ? castTo(ctx, evalExpr(ctx, scope, e.escape), "text", {}) : null;
   if (l.v === null || p.v === null || (escTv !== null && escTv.v === null)) return tv("bool", null);
   const esc = escTv === null ? "\\" : (escTv.v as string);

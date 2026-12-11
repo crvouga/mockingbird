@@ -85,7 +85,7 @@ export const PAYLOAD_CMS_PRESETS: Record<string, FaultPreset> = {
 
 export type PayloadCmsRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

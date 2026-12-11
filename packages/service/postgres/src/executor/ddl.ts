@@ -1,5 +1,3 @@
-import { materializedTable } from "../storage/indexable-relation.ts";
-import { mergeIndexOptions, validateIndexOptions } from "./index-reloptions.ts";
 import type {
   AlterEnumStmt,
   AlterIndexStmt,
@@ -33,15 +31,11 @@ import {
   expressionTypeOf,
   referencingConstraints,
 } from "../constraints/enforce.ts";
-import { type PostgresError, pgError, unsupported } from "../errors/error.ts";
+import { PostgresError, pgError, unsupported } from "../errors/error.ts";
 import { sequenceNextval } from "../functions/misc-fns.ts";
 import { assertGinTrgmIndex } from "../functions/pgtrgm.ts";
 import { assertPgvectorIndex, PGVECTOR_ACCESS_METHODS, pgvectorInstalled } from "../functions/pgvector.ts";
 import { parse } from "../parser/index.ts";
-import { quoteIdent } from "../sql/deparse.ts";
-import { parseRelationInput } from "../types/regnamespace.ts";
-import { checkForeignKeyPersistence, relPersistence } from "../schema/persistence.ts";
-import { resolveStorage } from "../schema/storage.ts";
 import {
   ACCESS_METHODS,
   claimConstraintIndexName,
@@ -50,6 +44,9 @@ import {
   isKeyConstraint,
   otherRelationKind,
 } from "../schema/index-catalog.ts";
+import { checkForeignKeyPersistence, relPersistence } from "../schema/persistence.ts";
+import { resolveStorage } from "../schema/storage.ts";
+import { quoteIdent } from "../sql/deparse.ts";
 import {
   type ColumnMeta,
   type ConstraintMeta,
@@ -60,10 +57,12 @@ import {
   type SequenceData,
   TableData,
 } from "../storage/database-state.ts";
+import { materializedTable } from "../storage/indexable-relation.ts";
 import { castTo } from "../types/cast.ts";
+import { resolveCollation } from "../types/collation.ts";
+import { parseRelationInput } from "../types/regnamespace.ts";
 import { resolveTypeName } from "../types/resolve.ts";
 import { type Datum, type TypeId, tv, UNKNOWN } from "../types/value.ts";
-import { assertUniqueIndexBuildable, refusedInTransactionBlock, takeConcurrentBuildFault } from "./maintenance.ts";
 import {
   alterableColumn,
   alterNonTableRelation,
@@ -75,15 +74,11 @@ import {
   setColumnStorage,
   setSequenceLogged,
 } from "./alter-column.ts";
+import { findRoutineToDrop } from "./call.ts";
 import { addConstraintUsingIndex } from "./constraint-using-index.ts";
 import { assertNotExtensionMember, executeDropExtension } from "./extensions.ts";
-import { executeRenameEnum } from "./rename-type.ts";
-import { commandResult, type ExecEnv, type ExecResult, inferColumnName, RowScope } from "./relation.ts";
-import { evalScalar, executeSelectStmt } from "./select.ts";
-import { checkRoutineBody, compilePlpgsql } from "./plpgsql.ts";
-import { findRoutineToDrop } from "./call.ts";
-import { alterRowSecurity, dropPolicy } from "./row-security.ts";
-import { alterTableOwner } from "./roles.ts";
+import { mergeIndexOptions, validateIndexOptions } from "./index-reloptions.ts";
+import { assertUniqueIndexBuildable, refusedInTransactionBlock, takeConcurrentBuildFault } from "./maintenance.ts";
 import {
   attachPartition,
   createPartition,
@@ -93,6 +88,14 @@ import {
   partitionsToDrop,
   setPartitionKey,
 } from "./partition.ts";
+import { checkRoutineBody, compilePlpgsql } from "./plpgsql.ts";
+import { commandResult, type ExecEnv, type ExecResult, inferColumnName, RowScope } from "./relation.ts";
+import { executeRenameEnum } from "./rename-type.ts";
+import { alterTableOwner } from "./roles.ts";
+import { alterRowSecurity, dropPolicy } from "./row-security.ts";
+import { evalScalar, executeSelectStmt } from "./select.ts";
+import { tableOptions } from "./table-reloptions.ts";
+import { dropDependentViews, viewDependencies } from "./view-dependencies.ts";
 
 const state0 = (env: ExecEnv) => env.ctx.state;
 
@@ -107,8 +110,9 @@ function checkForeignKeyTargets(
     if (target && isPartitioned(state, target)) throw unsupported("foreign keys referencing a partitioned table");
   }
 }
-import { dropEventTrigger, eventTriggersUsing } from "./event-triggers.ts";
+
 import { dropComposite, findComposite, renameComposite } from "./composite.ts";
+import { dropEventTrigger, eventTriggersUsing } from "./event-triggers.ts";
 import {
   checkNoVirtualKey,
   checkVirtualGenerationExpr,
@@ -346,6 +350,7 @@ export function executeAlterSequence(env: ExecEnv, stmt: AlterSequenceStmt): Exe
   if (o.restart !== undefined) {
     seq.lastValue = o.restart === "default" ? seq.startValue : o.restart;
     seq.isCalled = false;
+    seq.logCount = 0n;
   }
   if (o.as) {
     const resolved = resolveTypeName(state, o.as);
@@ -456,13 +461,24 @@ function buildColumn(
         col.notNull = true;
         const name = makeName(truncIdent(`${tableName}_pkey`), taken);
         taken.add(name);
-        out.constraints.push({ kind: "primary_key", name, columns: [def.name] });
+        out.constraints.push({
+          kind: "primary_key",
+          name,
+          columns: [def.name],
+          ...(c.deferrable ? { deferrable: true, initiallyDeferred: c.initiallyDeferred === true } : {}),
+        });
         break;
       }
       case "unique": {
         const name = c.name ?? makeName(truncIdent(`${tableName}_${def.name}_key`), taken);
         taken.add(name);
-        out.constraints.push({ kind: "unique", name, columns: [def.name], nullsNotDistinct: c.nullsNotDistinct });
+        out.constraints.push({
+          kind: "unique",
+          name,
+          columns: [def.name],
+          nullsNotDistinct: c.nullsNotDistinct,
+          ...(c.deferrable ? { deferrable: true, initiallyDeferred: c.initiallyDeferred === true } : {}),
+        });
         break;
       }
       case "check": {
@@ -515,6 +531,7 @@ function buildColumn(
         }
         break;
       case "collate":
+        resolveCollation(state, c.collation);
         col.collate = c.collation.join(".");
         break;
       case "storage": {
@@ -558,13 +575,24 @@ function buildTableConstraint(
       checkCols(con.columns);
       const name = con.name ?? makeName(truncIdent(`${tableName}_pkey`), taken);
       taken.add(name);
-      return { kind: "primary_key", name, columns: con.columns };
+      return {
+        kind: "primary_key",
+        name,
+        columns: con.columns,
+        ...(con.deferrable ? { deferrable: true, initiallyDeferred: con.initiallyDeferred === true } : {}),
+      };
     }
     case "unique": {
       checkCols(con.columns);
       const name = con.name ?? makeName(truncIdent(`${tableName}_${con.columns.join("_")}_key`), taken);
       taken.add(name);
-      return { kind: "unique", name, columns: con.columns, nullsNotDistinct: con.nullsNotDistinct };
+      return {
+        kind: "unique",
+        name,
+        columns: con.columns,
+        nullsNotDistinct: con.nullsNotDistinct,
+        ...(con.deferrable ? { deferrable: true, initiallyDeferred: con.initiallyDeferred === true } : {}),
+      };
     }
     case "check": {
       const name = con.name ?? makeName(truncIdent(`${tableName}_check`), taken);
@@ -591,8 +619,39 @@ function buildTableConstraint(
         ...(con.deferrable ? { deferrable: true, initiallyDeferred: con.initiallyDeferred === true } : {}),
       };
     }
-    case "exclude":
-      throw unsupported("EXCLUDE constraints");
+    case "exclude": {
+      if (!["gist", "btree"].includes(con.method))
+        throw pgError(
+          "feature_not_supported",
+          `access method "${con.method}" does not support exclusion constraints`,
+          "0A000",
+        );
+      const keys = con.elements.map((element) => {
+        if (element.expr.type !== "colref") throw unsupported("expression exclusion constraints");
+        const column = element.expr.parts.at(-1)!;
+        checkCols([column]);
+        const type = columns.find((c) => c.name === column)!.type.id;
+        if (["@>", "<@"].includes(element.operator))
+          throw pgError(
+            "wrong_object_type",
+            `operator ${element.operator}(anyrange,anyrange) is not commutative`,
+            "42809",
+          );
+        if (!["=", "<>", "&&", "-|-"].includes(element.operator))
+          throw unsupported(`exclusion operator ${element.operator}`);
+        if (con.method === "gist" && !String(type).includes("range") && !state.catalogExtensions.has("btree_gist")) {
+          throw pgError(
+            "undefined_object",
+            `data type ${type} has no default operator class for access method "gist"`,
+            "42704",
+          );
+        }
+        return column;
+      });
+      const name = con.name ?? makeName(truncIdent(`${tableName}_${keys.join("_")}_excl`), taken);
+      taken.add(name);
+      return { ...con, name };
+    }
   }
 }
 
@@ -609,6 +668,7 @@ export function executeCreateTable(env: ExecEnv, stmt: CreateTableStmt): ExecRes
     throw pgError("duplicate_table", `relation "${name}" already exists`, "42P07");
   }
 
+  const options = tableOptions([], stmt.options ?? [], false);
   const built: BuiltColumns = { columns: [], constraints: [], sequences: [] };
   const taken = new Set<string>();
   const self: SelfTable = { schema: schema.name, name };
@@ -695,6 +755,7 @@ export function executeCreateTable(env: ExecEnv, stmt: CreateTableStmt): ExecRes
   table.unlogged = stmt.unlogged;
   table.onCommit = onCommit;
   table.constraints = built.constraints;
+  table.options = options.length > 0 ? options : undefined;
   if (stmt.partitionBy) setPartitionKey(env, table, stmt.partitionBy);
   checkForeignKeyTargets(state, built.constraints);
   schema.tables.set(name, table);
@@ -720,6 +781,7 @@ export function executeCreateTableAs(env: ExecEnv, stmt: CreateTableAsStmt): Exe
     if (stmt.ifNotExists) return commandResult("CREATE TABLE AS", 0);
     throw pgError("duplicate_table", `relation "${name}" already exists`, "42P07");
   }
+  const options = tableOptions([], stmt.options ?? [], false);
   const rel = executeSelectStmt(env, stmt.query);
   const columns: ColumnMeta[] = rel.columns.map((c, i) => ({
     name: stmt.columns?.[i] ?? c.name,
@@ -733,6 +795,7 @@ export function executeCreateTableAs(env: ExecEnv, stmt: CreateTableAsStmt): Exe
   }));
   const table = new TableData(schema.name, name, columns, state.nextOid(), stmt.temp);
   table.unlogged = stmt.unlogged === true;
+  table.options = options.length > 0 ? options : undefined;
   table.onCommit = onCommit;
   if (stmt.withData) {
     for (const row of rel.rows) {
@@ -750,7 +813,10 @@ export function executeCreateTableAs(env: ExecEnv, stmt: CreateTableAsStmt): Exe
 // CREATE INDEX / VIEW / SCHEMA / ENUM / DOMAIN / FUNCTION / TRIGGER
 // ---------------------------------------------------------------------------
 
-export function executeCreateIndex(env: ExecEnv, stmt: CreateIndexStmt): ExecResult {
+export type PreparedIndexBuild = { schema: SchemaData; table: TableData; index: IndexMeta };
+
+/** Validate an index definition without scanning its heap, so a wire concurrent build can wait. */
+export function prepareCreateIndex(env: ExecEnv, stmt: CreateIndexStmt): PreparedIndexBuild | null {
   const state = env.ctx.state;
   const view = state.findView(stmt.table);
   const table = state.findTable(stmt.table) ?? (view?.materialized ? materializedTable(view) : undefined);
@@ -766,7 +832,7 @@ export function executeCreateIndex(env: ExecEnv, stmt: CreateIndexStmt): ExecRes
     .join("_");
   const name = stmt.name ?? makeName(truncIdent(`${table.name}_${colPart}_idx`), taken);
   if (schema.indexes.has(name) || schema.hasRelation(name)) {
-    if (stmt.ifNotExists) return commandResult("CREATE INDEX", 0);
+    if (stmt.ifNotExists) return null;
     throw pgError("duplicate_table", `relation "${name}" already exists`, "42P07");
   }
   for (const c of stmt.columns) {
@@ -819,6 +885,15 @@ export function executeCreateIndex(env: ExecEnv, stmt: CreateIndexStmt): ExecRes
     ...(stmt.include.length > 0 ? { include: stmt.include.slice() } : {}),
     ...(stmt.options && stmt.options.length > 0 ? { options: stmt.options.map((option) => ({ ...option })) } : {}),
   };
+  return { schema, table, index };
+}
+
+/** Finish the actual build after the wire server has waited for older writers. */
+export function finishCreateIndex(env: ExecEnv, stmt: CreateIndexStmt, prepared: PreparedIndexBuild): ExecResult {
+  const state = env.ctx.state;
+  const { schema, table } = prepared;
+  const index = { ...prepared.index, valid: true };
+  const name = index.name;
   // The build: an armed fault interrupts a concurrent one, and a unique index needs unique rows.
   let failure = stmt.concurrently ? takeConcurrentBuildFault(state) : null;
   if (!failure) {
@@ -836,6 +911,11 @@ export function executeCreateIndex(env: ExecEnv, stmt: CreateIndexStmt): ExecRes
   schema.indexes.set(name, index);
   table.indexStores = null;
   return commandResult("CREATE INDEX", 0);
+}
+
+export function executeCreateIndex(env: ExecEnv, stmt: CreateIndexStmt): ExecResult {
+  const prepared = prepareCreateIndex(env, stmt);
+  return prepared ? finishCreateIndex(env, stmt, prepared) : commandResult("CREATE INDEX", 0);
 }
 
 export function executeCreateView(env: ExecEnv, stmt: CreateViewStmt): ExecResult {
@@ -867,6 +947,7 @@ export function executeCreateView(env: ExecEnv, stmt: CreateViewStmt): ExecResul
     name,
     schema: schema.name,
     query: stmt.query,
+    dependencies: viewDependencies(state, stmt.query),
     columns: stmt.columns,
     materialized: stmt.materialized,
     matRows,
@@ -874,7 +955,7 @@ export function executeCreateView(env: ExecEnv, stmt: CreateViewStmt): ExecResul
     temp: stmt.temp,
     oid: existing?.oid ?? state.nextOid(),
   });
-  return commandResult(stmt.materialized ? "CREATE MATERIALIZED VIEW" : "CREATE VIEW", 0);
+  return stmt.materialized ? commandResult("SELECT", matRows?.length ?? 0) : commandResult("CREATE VIEW", 0);
 }
 
 export function executeRefreshMatView(env: ExecEnv, stmt: RefreshMaterializedViewStmt): ExecResult {
@@ -1415,13 +1496,19 @@ export function executeAlterTable(env: ExecEnv, stmt: AlterTableStmt): ExecResul
             validateConstraint(env, table, con);
           } catch (err) {
             table.constraints.pop();
+            if (
+              (con.kind === "primary_key" || con.kind === "unique") &&
+              err instanceof PostgresError &&
+              err.code === "23505"
+            )
+              throw pgError("constraint_unique", `could not create unique index "${con.name}"`, "23505");
             throw err;
           }
         }
         break;
       }
       case "add_constraint_using_index":
-        addConstraintUsingIndex(state, table, action.constraint, action.name, action.index);
+        addConstraintUsingIndex(state, table, action.constraint, action.name, action.index, action);
         break;
       case "drop_constraint": {
         const idx = table.constraints.findIndex((c) => c.name === action.name);
@@ -1640,8 +1727,11 @@ export function executeAlterTable(env: ExecEnv, stmt: AlterTableStmt): ExecResul
         validateConstraint(env, table, con);
         break;
       }
-      case "reloptions":
+      case "reloptions": {
+        const options = tableOptions(table.options ?? [], action.options, action.reset);
+        table.options = options.length > 0 ? options : undefined;
         break;
+      }
     }
   }
   return commandResult("ALTER TABLE", 0);
@@ -1662,7 +1752,7 @@ function validateConstraint(env: ExecEnv, table: TableData, con: ConstraintMeta)
   for (let i = 0; i < table.rowCount(); i++) {
     const row = table.rowAt(i);
     checkChecks(env, table, row);
-    checkUnique(env, table, row, i);
+    checkUnique(env, table, row, i, true);
     checkForeignKeys(env, table, row);
   }
 }
@@ -1783,6 +1873,7 @@ export function executeDrop(env: ExecEnv, stmt: DropStmt): ExecResult {
           if (stmt.ifExists) break;
           throw pgError("undefined_table", `table "${parts.join(".")}" does not exist`, "42P01");
         }
+        dropDependentViews(state, table.schema, table.name, stmt.cascade, "table");
         const refs = referencingConstraints(env, table).filter((r) => r.table !== table);
         if (refs.length > 0 && !stmt.cascade) {
           throw pgError(
@@ -1827,6 +1918,7 @@ export function executeDrop(env: ExecEnv, stmt: DropStmt): ExecResult {
             "42P01",
           );
         }
+        dropDependentViews(state, view.schema, view.name, stmt.cascade, wantMat ? "materialized view" : "view");
         state.getSchema(view.schema).views.delete(view.name);
         break;
       }
@@ -2011,6 +2103,7 @@ export function executeTruncate(env: ExecEnv, stmt: TruncateStmt): ExecResult {
           const wseq = state.ensureWritableSequence(seq);
           wseq.lastValue = wseq.startValue;
           wseq.isCalled = false;
+          wseq.logCount = 0n;
         }
       }
     }

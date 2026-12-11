@@ -10,12 +10,12 @@ Guidance for humans and coding agents editing this repository. For install and c
 
 1. Custom snapshot codec (`PGMM`), not `pg_dump` / on-disk clusters
 2. Deterministic `random()` / `gen_random_uuid()` and fixed `now()` by default (injectable)
-3. Single-session **engine**: no MVCC across connections, no aborted-transaction (`25P02`) state in the sync API
-4. `NOT APPLICABLE` items: object-privilege enforcement (roles, `SET ROLE` and row-level security are modelled), replication, VACUUM internals, storage params, full PL/pgSQL
+3. Single-session **engine**: no MVCC across synchronous API instances; failed transaction blocks return `25P02` until rollback
+4. `NOT APPLICABLE` items: object-privilege enforcement (roles, `SET ROLE` and row-level security are modelled), replication, VACUUM internals, physical storage layout, full PL/pgSQL
 
 **Non-goals:** matching `pg`/`postgres.js` **client APIs**, full PL/pgSQL, or MVCC in the synchronous
 API. The optional wire-protocol server (`src/wire/`, a Node/Bun-only entry over the one engine) is
-in scope: it coordinates per-session `READ COMMITTED` workspaces and adds row locks (`FOR UPDATE`,
+in scope: it coordinates per-session workspaces with READ COMMITTED / REPEATABLE READ / conservative SERIALIZABLE and adds row locks (`FOR UPDATE`,
 `NOWAIT`, `SKIP LOCKED`, deadlock detection), advisory locks, `LISTEN`/`NOTIFY`, `CancelRequest`
 and per-connection `25P02`. `COPY` streaming remains an explicitly documented boundary.
 

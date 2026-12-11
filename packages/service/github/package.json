@@ -10,6 +10,7 @@
     "README.md",
     "CHANGELOG.md",
     "API_EVIDENCE.md",
+    "COMPATIBILITY.md",
     "SUPPORT.md",
     "DISCOVERY.md",
     "openapi.yaml",
@@ -70,6 +71,7 @@
     },
     "status": "wip",
     "parity": "GitHub REST repositories, refs and pull requests",
+    "parityTier": "warm",
     "discovery": {
       "guide": "DISCOVERY.md",
       "behavior": "README.md",

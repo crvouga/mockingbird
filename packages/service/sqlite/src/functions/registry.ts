@@ -2,6 +2,7 @@ import type { SqlValue } from "../types/value.ts";
 import { type AggregateAccumulator, type AggregateFactory, aggregateFunctions } from "./aggregate.ts";
 import { dateTimeFunctions } from "./datetime.ts";
 import { ftsAuxFunctions, rtreeAuxFunctions } from "./extensions.ts";
+import { geopolyAggregateFunctions, geopolyFunctions } from "./geopoly.ts";
 import { jsonAggregateFunctions, jsonScalarFunctions } from "./json.ts";
 import { mathFunctions } from "./math.ts";
 import { getScalarFunctions } from "./scalar.ts";
@@ -38,6 +39,8 @@ export class FunctionRegistry {
     for (const [name, fn] of Object.entries(getScalarFunctions())) this.scalars.set(name, fn);
     for (const [name, fn] of Object.entries(dateTimeFunctions)) this.scalars.set(name, fn);
     for (const [name, fn] of Object.entries(jsonScalarFunctions)) this.scalars.set(name, fn);
+    for (const [name, fn] of Object.entries(geopolyFunctions)) this.scalars.set(name, fn);
+    for (const [name, factory] of Object.entries(geopolyAggregateFunctions)) this.aggregates.set(name, factory);
     for (const [name, fn] of Object.entries(mathFunctions)) this.scalars.set(name, fn);
     for (const [name, fn] of Object.entries(ftsAuxFunctions)) this.scalars.set(name, fn);
     for (const [name, fn] of Object.entries(rtreeAuxFunctions)) this.scalars.set(name, fn);

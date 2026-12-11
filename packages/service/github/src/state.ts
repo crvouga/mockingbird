@@ -194,7 +194,7 @@ export class GitHubState {
       return invalid("Seeded branches must include the default branch")
     return this.sqlite.transaction(() => {
       const id = this.repositories.nextSequence(),
-        now = new Date(this.now()).toISOString()
+        now = new Date(Math.floor(this.now() / 1000) * 1000).toISOString().replace(".000Z", "Z")
       let identity = this.owners.get(owner.toLowerCase())
       if (!identity) {
         identity = {

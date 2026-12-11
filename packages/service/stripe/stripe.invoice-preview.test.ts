@@ -205,9 +205,11 @@ describe("POST /v1/invoices/create_preview", () => {
     const pending = (
       await h.stripe.invoiceItems.list({ customer: subscription.customer as string })
     ).data
-    expect(pending).toHaveLength(1)
+    expect(pending).toHaveLength(2)
     // The served clock ticks in real time between the two calls: allow the cent it may move.
-    expect(Math.abs((pending[0]?.amount ?? 0) - prorated)).toBeLessThanOrEqual(1)
+    expect(
+      Math.abs(pending.reduce((sum, item) => sum + item.amount, 0) - prorated),
+    ).toBeLessThanOrEqual(1)
   })
 
   test("proration_behavior=none previews only the next cycle at the new price", async () => {
@@ -270,11 +272,14 @@ describe("POST /v1/invoices/create_preview", () => {
     const h = await harness()
     const { subscription, item, pro } = await subscribed(h)
     await h.stripe.subscriptions.update(subscription.id, { items: [{ id: item, price: pro.id }] })
-    const [pending] = (
+    const pending = (
       await h.stripe.invoiceItems.list({ customer: subscription.customer as string })
     ).data
     const preview = await h.stripe.invoices.createPreview({ subscription: subscription.id })
-    expect(preview.lines.data.map((line) => line.amount)).toEqual([pending?.amount ?? NaN, 5_000])
+    expect(preview.lines.data.map((line) => line.amount)).toEqual([
+      ...[...pending].reverse().map((item) => item.amount),
+      5_000,
+    ])
     expect(preview.next_payment_attempt).toBe(subscription.current_period_end)
   })
 

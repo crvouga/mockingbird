@@ -1,0 +1,18 @@
+{
+  "issue": 1074,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "SELECT CAST('1' AS INTEGER),1+1,-5,(SELECT 2)",
+      "ok": true
+    },
+    {
+      "sql": "CREATE TABLE t(id INTEGER PRIMARY KEY,v)",
+      "ok": true
+    },
+    {
+      "sql": "INSERT INTO t(v) VALUES ('a') RETURNING rowid",
+      "ok": true
+    }
+  ]
+}

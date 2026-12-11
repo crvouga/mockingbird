@@ -16,6 +16,7 @@ import { getGitHubStore } from "./store.js";
 import type { GitHubStore } from "./store.js";
 import type { GitHubAppInstallation } from "./entities.js";
 import { generateNodeId } from "./helpers.js";
+import { createGitHubProtocol, type GitHubProtocolOptions } from "./protocol.js";
 import { usersRoutes } from "./routes/users.js";
 import { reposRoutes } from "./routes/repos.js";
 import { issuesRoutes } from "./routes/issues.js";
@@ -323,6 +324,17 @@ export function seedFromConfig(store: Store, baseUrl: string, config: GitHubSeed
     }
   }
 
+  if (config.tokens !== undefined) {
+    store.meta.insert("github:strict-tokens", true);
+    const tokens = new Map((store.getData<Array<{ token: string; login: string; id: number; scopes: string[] }>>("tokens") ?? []).map((entry) => [entry.token, entry]));
+    for (const [token, identity] of Object.entries(config.tokens)) {
+      const user = gh.users.findOneBy("login", identity.login);
+      if (!user) throw new Error("GitHub fixture token must reference a seeded user");
+      tokens.set(token, { token, login: user.login, id: user.id, scopes: identity.scopes ?? ["repo"] });
+    }
+    store.setData("tokens", [...tokens.values()]);
+  }
+
   if (config.orgs) {
     for (const o of config.orgs) {
       const existing = gh.orgs.findOneBy("login", o.login);
@@ -351,6 +363,7 @@ export function seedFromConfig(store: Store, baseUrl: string, config: GitHubSeed
       gh.orgs.update(org.id, { node_id: generateNodeId("Org", org.id) });
     }
   }
+
 
   if (config.orgs) {
     for (const orgConfig of config.orgs) {
@@ -634,56 +647,63 @@ async function deliverToAppWebhookUrls(
   }
 }
 
-export const githubPlugin: ServicePlugin = {
-  name: "github",
-  register(app: Hono<AppEnv>, store: Store, webhooks: WebhookDispatcher, baseUrl: string, tokenMap?: TokenMap): void {
-    const gh = getGitHubStore(store);
+export function createGitHubPlugin(options: GitHubProtocolOptions = {}) {
+  const protocol = createGitHubProtocol(options);
+  const plugin: ServicePlugin = {
+    name: "github",
+    register(app: Hono<AppEnv>, store: Store, webhooks: WebhookDispatcher, baseUrl: string, tokenMap?: TokenMap): void {
+      protocol.register(app, store, tokenMap);
+      const gh = getGitHubStore(store);
 
-    const originalDispatch = webhooks.dispatch.bind(webhooks);
-    webhooks.dispatch = async (
-      event: string,
-      action: string | undefined,
-      payload: unknown,
-      owner: string,
-      repo?: string,
-    ): Promise<void> => {
-      const installations = findInstallationsForRepo(gh, owner, repo, event);
+      const originalDispatch = webhooks.dispatch.bind(webhooks);
+      webhooks.dispatch = async (
+        event: string,
+        action: string | undefined,
+        payload: unknown,
+        owner: string,
+        repo?: string,
+      ): Promise<void> => {
+        const installations = findInstallationsForRepo(gh, owner, repo, event);
 
-      const enrichedPayload =
-        installations.length > 0 ? enrichPayloadWithInstallation(payload, installations[0]) : payload;
+        const enrichedPayload =
+          installations.length > 0 ? enrichPayloadWithInstallation(payload, installations[0]) : payload;
 
-      await originalDispatch(event, action, enrichedPayload, owner, repo);
-      await deliverToAppWebhookUrls(gh, event, action, payload, owner, repo, store.now);
-    };
+        await originalDispatch(event, action, enrichedPayload, owner, repo);
+        await deliverToAppWebhookUrls(gh, event, action, payload, owner, repo, store.now);
+      };
 
-    const ctx: RouteContext = { app, store, webhooks, baseUrl, tokenMap };
-    usersRoutes(ctx);
-    reposRoutes(ctx);
-    issuesRoutes(ctx);
-    pullsRoutes(ctx);
-    commentsRoutes(ctx);
-    reviewsRoutes(ctx);
-    labelsAndMilestonesRoutes(ctx);
-    branchesAndGitRoutes(ctx);
-    orgsAndTeamsRoutes(ctx);
-    releasesRoutes(ctx);
-    webhooksRoutes(ctx);
-    searchRoutes(ctx);
-    actionsRoutes(ctx);
-    checksRoutes(ctx);
-    rateLimitRoutes(ctx, store.now);
-    metaRoutes(ctx);
-    oauthRoutes(ctx);
-    appsRoutes(ctx);
-    installationTokenRoutes(ctx);
-    contentsRoutes(ctx);
-    // Registered last: the catch-all /commits/:ref{.+} route must not shadow
-    // /commits/:sha/comments (comments.ts) or /commits/:ref/check-* (checks.ts).
-    commitsRoutes(ctx);
-  },
-  seed(store: Store, baseUrl: string): void {
-    seedDefaults(store, baseUrl);
-  },
-};
+      const ctx: RouteContext = { app, store, webhooks, baseUrl, tokenMap };
+      usersRoutes(ctx);
+      reposRoutes(ctx);
+      issuesRoutes(ctx);
+      pullsRoutes(ctx);
+      commentsRoutes(ctx);
+      reviewsRoutes(ctx);
+      labelsAndMilestonesRoutes(ctx);
+      branchesAndGitRoutes(ctx);
+      orgsAndTeamsRoutes(ctx);
+      releasesRoutes(ctx);
+      webhooksRoutes(ctx);
+      searchRoutes(ctx);
+      actionsRoutes(ctx);
+      checksRoutes(ctx);
+      rateLimitRoutes(ctx);
+      metaRoutes(ctx);
+      oauthRoutes(ctx);
+      appsRoutes(ctx);
+      installationTokenRoutes(ctx);
+      contentsRoutes(ctx);
+      // Registered last: the catch-all /commits/:ref{.+} route must not shadow
+      // /commits/:sha/comments (comments.ts) or /commits/:ref/check-* (checks.ts).
+      commitsRoutes(ctx);
+    },
+    seed(store: Store, baseUrl: string): void {
+      seedDefaults(store, baseUrl);
+    },
+  };
 
+  return { plugin, finalize: protocol.finalize };
+}
+
+export const githubPlugin = createGitHubPlugin().plugin;
 export default githubPlugin;

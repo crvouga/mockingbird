@@ -656,7 +656,8 @@ export class OAuthAPI {
         tid: account.tenantId ?? "9188040d-6c67-4c5b-b112-36a304b66dad",
         preferred_username: account.preferredUsername ?? account.email,
       })
-    return claims
+    // OIDC Core 1.0 §5.3.2: unavailable claims are omitted, not empty strings. Keep false/0.
+    return Object.fromEntries(Object.entries(claims).filter(([, value]) => value !== ""))
   }
   private async idToken(grant: Grant, issuer: string, extra: Record<string, unknown> = {}) {
     const account = this.accounts.get(grant.accountId)
@@ -670,6 +671,9 @@ export class OAuthAPI {
       ...this.profile(account, grant),
       iss: issuer,
       aud: grant.clientId,
+      // Google's example includes azp=aud; our single-client model has no separate presenter.
+      // Best guess, not oracle-verified: Google's docs do not promise azp on every ID token.
+      ...(this.provider === "google" ? { azp: grant.clientId } : {}),
       iat,
       exp: iat + (tokens?.accessTtlSeconds ?? 3600),
       auth_time: Math.floor(grant.authTime / 1000) + skew,
@@ -799,7 +803,7 @@ export class OAuthAPI {
                   "nonce",
                   "picture",
                   "sub",
-                  ...(this.provider === "google" ? ["hd"] : []),
+                  ...(this.provider === "google" ? ["azp", "hd"] : []),
                 ],
       })
     if (request.method === "GET" && [paths.jwks, "/jwks"].includes(path))
@@ -933,11 +937,17 @@ export class OAuthAPI {
     let id = data.get("client_id") ?? "",
       secret = data.get("client_secret") ?? ""
     const auth = request.headers.get("authorization")
+    const basic = auth !== null && /^Basic(?:\s|$)/i.test(auth)
+    const invalidClient = (description: string) => {
+      const response = fail("invalid_client", description, 401)
+      // RFC 6749 §5.2, also used by revocation (RFC 7009 §2.2.1).
+      if (basic) response.headers.set("www-authenticate", 'Basic realm="oauth"')
+      return response
+    }
     if (auth) {
-      if (this.provider === "apple")
-        return fail("invalid_client", "Apple requires client_secret_post", 401)
-      if (!auth.startsWith("Basic ") || data.has("client_secret"))
-        return fail("invalid_client", "Invalid client authentication", 401)
+      if (this.provider === "apple") return invalidClient("Apple requires client_secret_post")
+      if (!/^Basic /i.test(auth) || data.has("client_secret"))
+        return invalidClient("Invalid client authentication")
       try {
         const decoded = atob(auth.slice(6))
         const colon = decoded.indexOf(":")
@@ -945,10 +955,10 @@ export class OAuthAPI {
         id = decodeURIComponent(decoded.slice(0, colon).replace(/\+/g, " "))
         secret = decodeURIComponent(decoded.slice(colon + 1).replace(/\+/g, " "))
       } catch {
-        return fail("invalid_client", "Malformed client authentication", 401)
+        return invalidClient("Malformed client authentication")
       }
       if (data.has("client_id") && data.get("client_id") !== id)
-        return fail("invalid_client", "Conflicting client identities", 401)
+        return invalidClient("Conflicting client identities")
     }
     const client = this.clients.get(id)
     if (
@@ -956,9 +966,9 @@ export class OAuthAPI {
       (client.secret !== undefined && client.secret !== secret) ||
       (client.secret === undefined && !client.apple && secret)
     )
-      return fail("invalid_client", "Client authentication failed", 401)
+      return invalidClient("Client authentication failed")
     if (client.apple && !(await verifyAppleSecret(secret, client.id, client.apple, this.now())))
-      return fail("invalid_client", "Invalid Apple client-secret JWT", 401)
+      return invalidClient("Invalid Apple client-secret JWT")
     return client
   }
   private async authorize(request: Request, p: URLSearchParams, issuer: string): Promise<Response> {
@@ -982,7 +992,7 @@ export class OAuthAPI {
         (this.provider === "github" ? "read:user" : this.provider === "apple" ? "openid" : ""),
       state: p.get("state") ?? "",
       nonce: p.get("nonce") ?? "",
-      responseType: p.get("response_type") ?? (this.provider === "github" ? "code" : ""),
+      responseType: p.get("response_type") || (this.provider === "github" ? "code" : ""),
       responseMode: ["query", "form_post", "fragment"].includes(mode) ? mode : "query",
       challenge: p.get("code_challenge") ?? "",
       expires: this.now() + 600000,
@@ -998,6 +1008,7 @@ export class OAuthAPI {
       return error("invalid_request", "Unsupported response_mode")
     const hd = this.provider === "google" ? (p.get("hd") ?? "").trim().toLowerCase() : ""
     if (hd) auth.hd = hd
+    if (!auth.responseType) return error("invalid_request", "Missing response_type")
     if (
       auth.responseType !== "code" &&
       !(this.provider === "apple" && auth.responseType === "code id_token") &&
@@ -1650,7 +1661,8 @@ export class OAuthAPI {
       return fail("invalid_request", "Expected form-encoded body without duplicate parameters")
     const client = await this.authenticate(request, p)
     if (client instanceof Response) return client
-    const type = p.get("grant_type") ?? (this.provider === "github" ? "authorization_code" : null)
+    const type = p.get("grant_type") || (this.provider === "github" ? "authorization_code" : null)
+    if (!type) return fail("invalid_request", "Missing grant_type")
     if (type !== "authorization_code" && type !== "refresh_token")
       return fail("unsupported_grant_type", "Unsupported grant_type")
     const key = p.get(type === "authorization_code" ? "code" : "refresh_token") ?? ""

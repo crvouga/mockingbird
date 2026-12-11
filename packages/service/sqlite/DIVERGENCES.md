@@ -2,11 +2,11 @@
 
 > Auto-generated from [`compat/divergences.json`](compat/divergences.json). Do not edit by hand — run `bun run divergences`.
 
-Generated: 2026-12-08 · 19 entries
+Generated: 2026-12-11 · 20 entries
 
 | ID | Scope | Predicate | Pinned by |
 | --- | --- | --- | --- |
-| `oracle-platform-sqlite-version` | oracle | sqlite_version() is 3.51.0 (macOS system libsqlite) or 3.53.0 (Bun Linux/Windows amalgamation) | `scripts/sqlite-compat-gate.ts`, `tests/harness/oracle-version.test.ts` |
+| `oracle-platform-sqlite-version` | oracle | Bun platform builds expose different SQLite versions (3.51.0 through 3.54.1). | `scripts/sqlite-compat-gate.ts`, `tests/harness/oracle-version.test.ts` |
 | `snapshot-sqlm` | snapshot | snapshot().encode() bytes are SQLM, not a .sqlite file | `SNP-hdr-01`, `SNP-rt-01` |
 | `deterministic-random-now` | runtime | default random() and date('now') are seeded/fixed | `DAT-now-01`, `DET-seed-01`, `DET-negzero-01` |
 | `negzero-canonicalization` | types | IEEE -0 becomes +0 on bind, affinity, and arithmetic | `TYP-negzero-01`, `TYP-negzero-02`, `TYP-negzero-03`, `DET-negzero-01` |
@@ -22,15 +22,16 @@ Generated: 2026-12-08 · 19 entries
 | `nan-infinity-bind` | bind | JS NaN and Infinity binds are rejected | `TYP-nan-04`, `TYP-nan-05` |
 | `double-quote-string-fallback` | lexer | SQLite may treat unknown double-quoted identifiers as strings; sqlite-mem rejects them | `TOK-07` |
 | `lone-surrogate-bind` | unicode | JS lone surrogates in string binds are engine-defined | `UNI-surr-01` |
-| `pragma-setter-noop` | pragma | Some pragma setters are accepted but do not change engine state yet | `PRG-beh-02`, `PRG-beh-03`, `PRG-beh-07` |
+| `pragma-setter-noop` | pragma | Some pragma setters are accepted but do not change engine state yet | `PRG-beh-02`, `PRG-beh-07` |
 | `generate-series-extension` | tvf | generate_series is a sqlite-mem extension | `FTS-series-01` |
 | `datetime-localtime-utc` | datetime | localtime/utc modifiers do not apply host timezone conversion | `tests/contract/date-time/modifiers.test.ts` |
+| `geopoly-physical-storage` | geopoly | Geopoly geometry and logical CRUD are modeled; physical R-Tree storage is not. | `tests/contract/geopoly-vtable.test.ts` |
 
 ## Specified behavior
 
 ### `oracle-platform-sqlite-version`
 
-Harness bootstrap asserts sqlite_version() is in {3.51.0, 3.53.0}. Dialect tests are version-tagged when 3.51≠3.53.
+Harness bootstrap enforces tests/harness/oracle-versions.ts. The reported regression batch ran SQLite 3.54.1 and the repository-pinned Bun 1.4.0 / SQLite 3.53.2; REAL-to-text formatting follows SQLite 3.53.2+ (17 digits), not the 15-digit conversion in 3.51.0.
 
 ### `snapshot-sqlm`
 
@@ -94,7 +95,7 @@ sqlite-mem stores the JS string as UTF-16-unpaired text; oracle may replace or e
 
 ### `pragma-setter-noop`
 
-defer_foreign_keys, recursive_triggers, and application_id getters remain 0 after SET.
+defer_foreign_keys and application_id getters remain 0 after SET.
 
 ### `generate-series-extension`
 
@@ -103,4 +104,8 @@ Present in sqlite-mem; not claimed vs bun:sqlite default inventory.
 ### `datetime-localtime-utc`
 
 Modifiers are accepted as no-ops; storage remains UTC-like fixed strings.
+
+### `geopoly-physical-storage`
+
+Geopoly scans use portable polygon predicates. changes/total_changes count logical rows, excluding native shadow-table maintenance. Native shadow-table access, SQLM encoding of Geopoly, and random rowid allocation after INT64_MAX fail explicitly as unsupported. In-memory snapshot forks preserve Geopoly tables. Geometry functions, storage classes, CRUD, conflicts, rollback, and INSERT RETURNING are oracle-verified on SQLite 3.53.2.
 

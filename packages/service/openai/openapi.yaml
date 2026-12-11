@@ -32,6 +32,62 @@
                   "type": "string"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Deterministic local fixture header; not an observed production quota."
+              },
+              "openai-processing-ms": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Deterministic local fixture header; not an observed production quota."
+              },
+              "openai-version": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Deterministic local fixture header; not an observed production quota."
+              },
+              "x-ratelimit-limit-requests": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Deterministic local fixture header; not an observed production quota."
+              },
+              "x-ratelimit-remaining-requests": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Deterministic local fixture header; not an observed production quota."
+              },
+              "x-ratelimit-reset-requests": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Deterministic local fixture header; not an observed production quota."
+              },
+              "x-ratelimit-limit-tokens": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Deterministic local fixture header; not an observed production quota."
+              },
+              "x-ratelimit-remaining-tokens": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Deterministic local fixture header; not an observed production quota."
+              },
+              "x-ratelimit-reset-tokens": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Deterministic local fixture header; not an observed production quota."
+              }
             }
           },
           "400": {
@@ -291,11 +347,17 @@
                     ]
                   },
                   "max_tokens": {
-                    "type": "integer",
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
                     "minimum": 1
                   },
                   "max_completion_tokens": {
-                    "type": "integer",
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
                     "minimum": 1
                   },
                   "stream": {
@@ -309,7 +371,15 @@
                       "object",
                       "null"
                     ],
-                    "additionalProperties": true
+                    "properties": {
+                      "include_usage": {
+                        "type": [
+                          "boolean",
+                          "null"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
                   },
                   "store": {
                     "type": [
@@ -318,20 +388,200 @@
                     ]
                   },
                   "prompt_cache_key": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "metadata": {
-                    "type": "object",
+                    "type": [
+                      "object",
+                      "null"
+                    ],
                     "additionalProperties": {
-                      "type": "string"
-                    }
+                      "type": "string",
+                      "maxLength": 512
+                    },
+                    "maxProperties": 16
+                  },
+                  "temperature": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 2
+                  },
+                  "top_p": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "frequency_penalty": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": -2,
+                    "maximum": 2
+                  },
+                  "presence_penalty": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": -2,
+                    "maximum": 2
+                  },
+                  "n": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1,
+                    "maximum": 128
+                  },
+                  "top_logprobs": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 20
+                  },
+                  "seed": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "logprobs": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "parallel_tool_calls": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "service_tier": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "auto",
+                      "default",
+                      "flex",
+                      "scale",
+                      "priority",
+                      "fast",
+                      null
+                    ]
+                  },
+                  "stop": {
+                    "oneOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 4,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "user": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "safety_identifier": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "response_format": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "enum": [
+                              "text",
+                              "json_object"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "const": "json_schema"
+                          },
+                          "json_schema": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "strict": {
+                                "type": [
+                                  "boolean",
+                                  "null"
+                                ]
+                              },
+                              "schema": {
+                                "type": "object",
+                                "additionalProperties": true
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "schema"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "json_schema"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
                   }
                 },
                 "required": [
                   "model",
                   "messages"
                 ],
-                "additionalProperties": true
+                "additionalProperties": false
               }
             }
           }
@@ -339,7 +589,8 @@
         "x-mockingbird": {
           "parity": {
             "safe": false
-          }
+          },
+          "reason": "Best guess, not oracle-verified: bounded structured JSON, token budgets, n choices, deterministic logprobs and quota headers. No billed inference."
         }
       },
       "get": {
@@ -3153,10 +3404,43 @@
               "cached_tokens": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "audio_tokens": {
+                "type": "integer",
+                "minimum": 0
               }
             },
             "required": [
-              "cached_tokens"
+              "cached_tokens",
+              "audio_tokens"
+            ],
+            "additionalProperties": false
+          },
+          "completion_tokens_details": {
+            "type": "object",
+            "properties": {
+              "reasoning_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "audio_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "accepted_prediction_tokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "rejected_prediction_tokens": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "reasoning_tokens",
+              "audio_tokens",
+              "accepted_prediction_tokens",
+              "rejected_prediction_tokens"
             ],
             "additionalProperties": false
           }
@@ -3165,7 +3449,8 @@
           "prompt_tokens",
           "completion_tokens",
           "total_tokens",
-          "prompt_tokens_details"
+          "prompt_tokens_details",
+          "completion_tokens_details"
         ],
         "additionalProperties": false
       },
@@ -3223,11 +3508,21 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "annotations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                      },
+                      "maxItems": 0
                     }
                   },
                   "required": [
                     "role",
-                    "content"
+                    "content",
+                    "refusal",
+                    "annotations"
                   ],
                   "additionalProperties": false
                 },
@@ -3242,7 +3537,35 @@
                   ]
                 },
                 "logprobs": {
-                  "type": "null"
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "content": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "$ref": "#/components/schemas/TokenLogprob"
+                      }
+                    },
+                    "refusal": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "$ref": "#/components/schemas/TokenLogprob"
+                      }
+                    }
+                  },
+                  "required": [
+                    "content",
+                    "refusal"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -3259,6 +3582,15 @@
           },
           "system_fingerprint": {
             "type": "null"
+          },
+          "service_tier": {
+            "type": "string",
+            "enum": [
+              "default",
+              "flex",
+              "scale",
+              "priority"
+            ]
           }
         },
         "required": [
@@ -3267,7 +3599,8 @@
           "created",
           "model",
           "choices",
-          "usage"
+          "usage",
+          "service_tier"
         ],
         "additionalProperties": true
       },
@@ -3648,6 +3981,72 @@
         "required": [
           "object",
           "data"
+        ],
+        "additionalProperties": false
+      },
+      "TopLogprob": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "logprob": {
+            "type": "number",
+            "maximum": 0
+          },
+          "bytes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          }
+        },
+        "required": [
+          "token",
+          "logprob",
+          "bytes"
+        ],
+        "additionalProperties": false
+      },
+      "TokenLogprob": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "logprob": {
+            "type": "number",
+            "maximum": 0
+          },
+          "bytes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          },
+          "top_logprobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TopLogprob"
+            },
+            "maxItems": 20
+          }
+        },
+        "required": [
+          "token",
+          "logprob",
+          "bytes",
+          "top_logprobs"
         ],
         "additionalProperties": false
       }

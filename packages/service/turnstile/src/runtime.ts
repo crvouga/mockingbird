@@ -29,7 +29,7 @@ export const TURNSTILE_PRESETS: Record<string, FaultPreset> = {
 }
 export type TurnstileRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: string | number
   adminPrefix?: string
   adminKey?: string

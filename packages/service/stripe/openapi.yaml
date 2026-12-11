@@ -12,6 +12,7 @@ servers:
   - url: https://api.stripe.com/
 security:
   - bearerAuth: []
+  - basicAuth: []
 paths:
   /c/3ds/{intent}/authenticate:
     post:
@@ -796,6 +797,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: payout
@@ -1098,6 +1101,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: starting_after
@@ -2409,6 +2414,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: payment_intent
@@ -3265,6 +3272,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: payment_intent
@@ -5987,9 +5996,11 @@ paths:
       parameters: []
       x-mockingbird:
         supported: true
+        reason: Payment-mode positive totals below the currency minimum are refused; creation-time validation is a best guess, not oracle-verified
         parity:
           enabled: true
           safe: false
+          reason: Payment-mode positive totals below the currency minimum are refused; creation-time validation is a best guess, not oracle-verified
   /v1/checkout/sessions/{session}:
     get:
       operationId: GetCheckoutSessionsSession
@@ -6641,6 +6652,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: path
           name: session
@@ -6822,6 +6835,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: starting_after
@@ -6974,11 +6989,156 @@ paths:
                   type: string
                   enum:
                     - usd
-                    - eur
-                    - gbp
-                    - jpy
-                    - cad
+                    - aed
+                    - afn
+                    - all
+                    - amd
+                    - ang
+                    - aoa
+                    - ars
                     - aud
+                    - awg
+                    - azn
+                    - bam
+                    - bbd
+                    - bdt
+                    - bgn
+                    - bhd
+                    - bif
+                    - bmd
+                    - bnd
+                    - bob
+                    - brl
+                    - bsd
+                    - bwp
+                    - byn
+                    - bzd
+                    - cad
+                    - cdf
+                    - chf
+                    - clp
+                    - cny
+                    - cop
+                    - crc
+                    - cve
+                    - czk
+                    - djf
+                    - dkk
+                    - dop
+                    - dzd
+                    - egp
+                    - etb
+                    - eur
+                    - fjd
+                    - fkp
+                    - gbp
+                    - gel
+                    - gip
+                    - gmd
+                    - gnf
+                    - gtq
+                    - gyd
+                    - hkd
+                    - hnl
+                    - hrk
+                    - htg
+                    - huf
+                    - idr
+                    - ils
+                    - inr
+                    - isk
+                    - jmd
+                    - jod
+                    - jpy
+                    - kes
+                    - kgs
+                    - khr
+                    - kmf
+                    - krw
+                    - kwd
+                    - kyd
+                    - kzt
+                    - lak
+                    - lbp
+                    - lkr
+                    - lrd
+                    - lsl
+                    - mad
+                    - mdl
+                    - mga
+                    - mkd
+                    - mmk
+                    - mnt
+                    - mop
+                    - mur
+                    - mvr
+                    - mwk
+                    - mxn
+                    - myr
+                    - mzn
+                    - nad
+                    - ngn
+                    - nio
+                    - nok
+                    - npr
+                    - nzd
+                    - omr
+                    - pab
+                    - pen
+                    - pgk
+                    - php
+                    - pkr
+                    - pln
+                    - pyg
+                    - qar
+                    - ron
+                    - rsd
+                    - rub
+                    - rwf
+                    - sar
+                    - sbd
+                    - scr
+                    - sek
+                    - sgd
+                    - shp
+                    - sle
+                    - sos
+                    - srd
+                    - std
+                    - szl
+                    - thb
+                    - tjs
+                    - tnd
+                    - top
+                    - try
+                    - ttd
+                    - twd
+                    - tzs
+                    - uah
+                    - ugx
+                    - uyu
+                    - uzs
+                    - vnd
+                    - vuv
+                    - wst
+                    - xaf
+                    - xcd
+                    - xcg
+                    - xof
+                    - xpf
+                    - yer
+                    - zar
+                    - zmw
+                    - usdc
+                    - btn
+                    - ghs
+                    - eek
+                    - lvl
+                    - svc
+                    - vef
+                    - ltl
+                    - sll
+                    - mro
                 currency_options:
                   additionalProperties:
                     properties:
@@ -7532,6 +7692,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: starting_after
@@ -7943,6 +8105,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: starting_after
@@ -8780,6 +8944,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - explode: true
           in: query
@@ -9218,6 +9384,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: starting_after
@@ -10641,6 +10809,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: starting_after
@@ -10790,11 +10960,156 @@ paths:
                   type: string
                   enum:
                     - usd
-                    - eur
-                    - gbp
-                    - jpy
-                    - cad
+                    - aed
+                    - afn
+                    - all
+                    - amd
+                    - ang
+                    - aoa
+                    - ars
                     - aud
+                    - awg
+                    - azn
+                    - bam
+                    - bbd
+                    - bdt
+                    - bgn
+                    - bhd
+                    - bif
+                    - bmd
+                    - bnd
+                    - bob
+                    - brl
+                    - bsd
+                    - bwp
+                    - byn
+                    - bzd
+                    - cad
+                    - cdf
+                    - chf
+                    - clp
+                    - cny
+                    - cop
+                    - crc
+                    - cve
+                    - czk
+                    - djf
+                    - dkk
+                    - dop
+                    - dzd
+                    - egp
+                    - etb
+                    - eur
+                    - fjd
+                    - fkp
+                    - gbp
+                    - gel
+                    - gip
+                    - gmd
+                    - gnf
+                    - gtq
+                    - gyd
+                    - hkd
+                    - hnl
+                    - hrk
+                    - htg
+                    - huf
+                    - idr
+                    - ils
+                    - inr
+                    - isk
+                    - jmd
+                    - jod
+                    - jpy
+                    - kes
+                    - kgs
+                    - khr
+                    - kmf
+                    - krw
+                    - kwd
+                    - kyd
+                    - kzt
+                    - lak
+                    - lbp
+                    - lkr
+                    - lrd
+                    - lsl
+                    - mad
+                    - mdl
+                    - mga
+                    - mkd
+                    - mmk
+                    - mnt
+                    - mop
+                    - mur
+                    - mvr
+                    - mwk
+                    - mxn
+                    - myr
+                    - mzn
+                    - nad
+                    - ngn
+                    - nio
+                    - nok
+                    - npr
+                    - nzd
+                    - omr
+                    - pab
+                    - pen
+                    - pgk
+                    - php
+                    - pkr
+                    - pln
+                    - pyg
+                    - qar
+                    - ron
+                    - rsd
+                    - rub
+                    - rwf
+                    - sar
+                    - sbd
+                    - scr
+                    - sek
+                    - sgd
+                    - shp
+                    - sle
+                    - sos
+                    - srd
+                    - std
+                    - szl
+                    - thb
+                    - tjs
+                    - tnd
+                    - top
+                    - try
+                    - ttd
+                    - twd
+                    - tzs
+                    - uah
+                    - ugx
+                    - uyu
+                    - uzs
+                    - vnd
+                    - vuv
+                    - wst
+                    - xaf
+                    - xcd
+                    - xcg
+                    - xof
+                    - xpf
+                    - yer
+                    - zar
+                    - zmw
+                    - usdc
+                    - btn
+                    - ghs
+                    - eek
+                    - lvl
+                    - svc
+                    - vef
+                    - ltl
+                    - sll
+                    - mro
                 description:
                   type: string
                   maxLength: 350
@@ -11017,6 +11332,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: page
@@ -11210,6 +11527,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: payment_intent
@@ -12055,6 +12374,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: starting_after
@@ -12371,6 +12692,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - explode: true
           in: query
@@ -12724,6 +13047,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: pending
@@ -12890,11 +13215,156 @@ paths:
                   type: string
                   enum:
                     - usd
-                    - eur
-                    - gbp
-                    - jpy
-                    - cad
+                    - aed
+                    - afn
+                    - all
+                    - amd
+                    - ang
+                    - aoa
+                    - ars
                     - aud
+                    - awg
+                    - azn
+                    - bam
+                    - bbd
+                    - bdt
+                    - bgn
+                    - bhd
+                    - bif
+                    - bmd
+                    - bnd
+                    - bob
+                    - brl
+                    - bsd
+                    - bwp
+                    - byn
+                    - bzd
+                    - cad
+                    - cdf
+                    - chf
+                    - clp
+                    - cny
+                    - cop
+                    - crc
+                    - cve
+                    - czk
+                    - djf
+                    - dkk
+                    - dop
+                    - dzd
+                    - egp
+                    - etb
+                    - eur
+                    - fjd
+                    - fkp
+                    - gbp
+                    - gel
+                    - gip
+                    - gmd
+                    - gnf
+                    - gtq
+                    - gyd
+                    - hkd
+                    - hnl
+                    - hrk
+                    - htg
+                    - huf
+                    - idr
+                    - ils
+                    - inr
+                    - isk
+                    - jmd
+                    - jod
+                    - jpy
+                    - kes
+                    - kgs
+                    - khr
+                    - kmf
+                    - krw
+                    - kwd
+                    - kyd
+                    - kzt
+                    - lak
+                    - lbp
+                    - lkr
+                    - lrd
+                    - lsl
+                    - mad
+                    - mdl
+                    - mga
+                    - mkd
+                    - mmk
+                    - mnt
+                    - mop
+                    - mur
+                    - mvr
+                    - mwk
+                    - mxn
+                    - myr
+                    - mzn
+                    - nad
+                    - ngn
+                    - nio
+                    - nok
+                    - npr
+                    - nzd
+                    - omr
+                    - pab
+                    - pen
+                    - pgk
+                    - php
+                    - pkr
+                    - pln
+                    - pyg
+                    - qar
+                    - ron
+                    - rsd
+                    - rub
+                    - rwf
+                    - sar
+                    - sbd
+                    - scr
+                    - sek
+                    - sgd
+                    - shp
+                    - sle
+                    - sos
+                    - srd
+                    - std
+                    - szl
+                    - thb
+                    - tjs
+                    - tnd
+                    - top
+                    - try
+                    - ttd
+                    - twd
+                    - tzs
+                    - uah
+                    - ugx
+                    - uyu
+                    - uzs
+                    - vnd
+                    - vuv
+                    - wst
+                    - xaf
+                    - xcd
+                    - xcg
+                    - xof
+                    - xpf
+                    - yer
+                    - zar
+                    - zmw
+                    - usdc
+                    - btn
+                    - ghs
+                    - eek
+                    - lvl
+                    - svc
+                    - vef
+                    - ltl
+                    - sll
+                    - mro
                 customer:
                   maxLength: 5000
                   type: string
@@ -13695,6 +14165,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: starting_after
@@ -15914,6 +16386,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: starting_after
@@ -21019,6 +21493,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: starting_after
@@ -21478,37 +21954,157 @@ paths:
                 currency:
                   type: string
                   enum:
+                    - usd
                     - aed
+                    - afn
+                    - all
+                    - amd
+                    - ang
+                    - aoa
                     - ars
                     - aud
+                    - awg
+                    - azn
+                    - bam
+                    - bbd
+                    - bdt
+                    - bgn
+                    - bhd
+                    - bif
+                    - bmd
+                    - bnd
+                    - bob
                     - brl
+                    - bsd
+                    - bwp
+                    - byn
+                    - bzd
                     - cad
+                    - cdf
                     - chf
+                    - clp
+                    - cny
                     - cop
+                    - crc
+                    - cve
                     - czk
+                    - djf
                     - dkk
+                    - dop
+                    - dzd
+                    - egp
+                    - etb
                     - eur
+                    - fjd
+                    - fkp
                     - gbp
+                    - gel
+                    - gip
+                    - gmd
+                    - gnf
+                    - gtq
+                    - gyd
                     - hkd
+                    - hnl
+                    - hrk
+                    - htg
                     - huf
                     - idr
                     - ils
                     - inr
+                    - isk
+                    - jmd
+                    - jod
                     - jpy
+                    - kes
+                    - kgs
+                    - khr
+                    - kmf
                     - krw
+                    - kwd
+                    - kyd
+                    - kzt
+                    - lak
+                    - lbp
+                    - lkr
+                    - lrd
+                    - lsl
+                    - mad
+                    - mdl
+                    - mga
+                    - mkd
+                    - mmk
+                    - mnt
+                    - mop
+                    - mur
+                    - mvr
+                    - mwk
                     - mxn
                     - myr
+                    - mzn
+                    - nad
+                    - ngn
+                    - nio
                     - nok
+                    - npr
                     - nzd
+                    - omr
+                    - pab
+                    - pen
+                    - pgk
                     - php
+                    - pkr
                     - pln
+                    - pyg
+                    - qar
                     - ron
+                    - rsd
                     - rub
+                    - rwf
+                    - sar
+                    - sbd
+                    - scr
                     - sek
                     - sgd
+                    - shp
+                    - sle
+                    - sos
+                    - srd
+                    - std
+                    - szl
                     - thb
-                    - usd
+                    - tjs
+                    - tnd
+                    - top
+                    - try
+                    - ttd
+                    - twd
+                    - tzs
+                    - uah
+                    - ugx
+                    - uyu
+                    - uzs
+                    - vnd
+                    - vuv
+                    - wst
+                    - xaf
+                    - xcd
+                    - xcg
+                    - xof
+                    - xpf
+                    - yer
                     - zar
+                    - zmw
+                    - usdc
+                    - btn
+                    - ghs
+                    - eek
+                    - lvl
+                    - svc
+                    - vef
+                    - ltl
+                    - sll
+                    - mro
                 customer:
                   maxLength: 5000
                   type: string
@@ -30355,6 +30951,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: page
@@ -30544,6 +31142,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: starting_after
@@ -32081,11 +32681,156 @@ paths:
             type: string
             enum:
               - usd
-              - eur
-              - gbp
-              - jpy
-              - cad
+              - aed
+              - afn
+              - all
+              - amd
+              - ang
+              - aoa
+              - ars
               - aud
+              - awg
+              - azn
+              - bam
+              - bbd
+              - bdt
+              - bgn
+              - bhd
+              - bif
+              - bmd
+              - bnd
+              - bob
+              - brl
+              - bsd
+              - bwp
+              - byn
+              - bzd
+              - cad
+              - cdf
+              - chf
+              - clp
+              - cny
+              - cop
+              - crc
+              - cve
+              - czk
+              - djf
+              - dkk
+              - dop
+              - dzd
+              - egp
+              - etb
+              - eur
+              - fjd
+              - fkp
+              - gbp
+              - gel
+              - gip
+              - gmd
+              - gnf
+              - gtq
+              - gyd
+              - hkd
+              - hnl
+              - hrk
+              - htg
+              - huf
+              - idr
+              - ils
+              - inr
+              - isk
+              - jmd
+              - jod
+              - jpy
+              - kes
+              - kgs
+              - khr
+              - kmf
+              - krw
+              - kwd
+              - kyd
+              - kzt
+              - lak
+              - lbp
+              - lkr
+              - lrd
+              - lsl
+              - mad
+              - mdl
+              - mga
+              - mkd
+              - mmk
+              - mnt
+              - mop
+              - mur
+              - mvr
+              - mwk
+              - mxn
+              - myr
+              - mzn
+              - nad
+              - ngn
+              - nio
+              - nok
+              - npr
+              - nzd
+              - omr
+              - pab
+              - pen
+              - pgk
+              - php
+              - pkr
+              - pln
+              - pyg
+              - qar
+              - ron
+              - rsd
+              - rub
+              - rwf
+              - sar
+              - sbd
+              - scr
+              - sek
+              - sgd
+              - shp
+              - sle
+              - sos
+              - srd
+              - std
+              - szl
+              - thb
+              - tjs
+              - tnd
+              - top
+              - try
+              - ttd
+              - twd
+              - tzs
+              - uah
+              - ugx
+              - uyu
+              - uzs
+              - vnd
+              - vuv
+              - wst
+              - xaf
+              - xcd
+              - xcg
+              - xof
+              - xpf
+              - yer
+              - zar
+              - zmw
+              - usdc
+              - btn
+              - ghs
+              - eek
+              - lvl
+              - svc
+              - vef
+              - ltl
+              - sll
+              - mro
           style: form
         - in: query
           name: ending_before
@@ -32115,6 +32860,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - explode: true
           in: query
@@ -32338,11 +33085,156 @@ paths:
                   type: string
                   enum:
                     - usd
-                    - eur
-                    - gbp
-                    - jpy
-                    - cad
+                    - aed
+                    - afn
+                    - all
+                    - amd
+                    - ang
+                    - aoa
+                    - ars
                     - aud
+                    - awg
+                    - azn
+                    - bam
+                    - bbd
+                    - bdt
+                    - bgn
+                    - bhd
+                    - bif
+                    - bmd
+                    - bnd
+                    - bob
+                    - brl
+                    - bsd
+                    - bwp
+                    - byn
+                    - bzd
+                    - cad
+                    - cdf
+                    - chf
+                    - clp
+                    - cny
+                    - cop
+                    - crc
+                    - cve
+                    - czk
+                    - djf
+                    - dkk
+                    - dop
+                    - dzd
+                    - egp
+                    - etb
+                    - eur
+                    - fjd
+                    - fkp
+                    - gbp
+                    - gel
+                    - gip
+                    - gmd
+                    - gnf
+                    - gtq
+                    - gyd
+                    - hkd
+                    - hnl
+                    - hrk
+                    - htg
+                    - huf
+                    - idr
+                    - ils
+                    - inr
+                    - isk
+                    - jmd
+                    - jod
+                    - jpy
+                    - kes
+                    - kgs
+                    - khr
+                    - kmf
+                    - krw
+                    - kwd
+                    - kyd
+                    - kzt
+                    - lak
+                    - lbp
+                    - lkr
+                    - lrd
+                    - lsl
+                    - mad
+                    - mdl
+                    - mga
+                    - mkd
+                    - mmk
+                    - mnt
+                    - mop
+                    - mur
+                    - mvr
+                    - mwk
+                    - mxn
+                    - myr
+                    - mzn
+                    - nad
+                    - ngn
+                    - nio
+                    - nok
+                    - npr
+                    - nzd
+                    - omr
+                    - pab
+                    - pen
+                    - pgk
+                    - php
+                    - pkr
+                    - pln
+                    - pyg
+                    - qar
+                    - ron
+                    - rsd
+                    - rub
+                    - rwf
+                    - sar
+                    - sbd
+                    - scr
+                    - sek
+                    - sgd
+                    - shp
+                    - sle
+                    - sos
+                    - srd
+                    - std
+                    - szl
+                    - thb
+                    - tjs
+                    - tnd
+                    - top
+                    - try
+                    - ttd
+                    - twd
+                    - tzs
+                    - uah
+                    - ugx
+                    - uyu
+                    - uzs
+                    - vnd
+                    - vuv
+                    - wst
+                    - xaf
+                    - xcd
+                    - xcg
+                    - xof
+                    - xpf
+                    - yer
+                    - zar
+                    - zmw
+                    - usdc
+                    - btn
+                    - ghs
+                    - eek
+                    - lvl
+                    - svc
+                    - vef
+                    - ltl
+                    - sll
+                    - mro
                 currency_options:
                   additionalProperties:
                     properties:
@@ -32660,9 +33552,11 @@ paths:
       parameters: []
       x-mockingbird:
         supported: true
+        reason: Accepts the advertised currency list; account-country and payment-method eligibility are not modelled
         parity:
           enabled: true
           safe: true
+          reason: Accepts the advertised currency list; account-country and payment-method eligibility are not modelled
   /v1/prices/{price}:
     get:
       operationId: GetPricesPrice
@@ -33059,6 +33953,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: shippable
@@ -33971,6 +34867,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: page
@@ -34196,6 +35094,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: starting_after
@@ -34779,6 +35679,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: payment_intent
@@ -35058,9 +35960,11 @@ paths:
       parameters: []
       x-mockingbird:
         supported: true
+        reason: refundFail succeeds then fails after 120 simulated seconds; delay and failure_reason are best guesses, not oracle-verified
         parity:
           enabled: true
           safe: false
+          reason: refundFail succeeds then fails after 120 simulated seconds; delay and failure_reason are best guesses, not oracle-verified
   /v1/refunds/{refund}:
     get:
       operationId: GetRefundsRefund
@@ -35370,6 +36274,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: payment_method
@@ -40369,6 +41275,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: starting_after
@@ -41347,6 +42255,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - explode: true
           in: query
@@ -42579,6 +43489,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: price
@@ -43703,9 +44615,11 @@ paths:
       parameters: []
       x-mockingbird:
         supported: true
+        reason: Renewals remain draft for one simulated hour; webhook-ACK timing is not modelled (best guess, not oracle-verified)
         parity:
           enabled: true
           safe: false
+          reason: Renewals remain draft for one simulated hour; webhook-ACK timing is not modelled (best guess, not oracle-verified)
   /v1/subscriptions/{subscription_exposed_id}:
     delete:
       operationId: DeleteSubscriptionsSubscriptionExposedId
@@ -45232,6 +46146,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: starting_after
@@ -45836,6 +46752,8 @@ paths:
           required: false
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
           style: form
         - in: query
           name: starting_after
@@ -47182,6 +48100,9 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
+    basicAuth:
+      type: http
+      scheme: basic
   schemas:
     account:
       properties:

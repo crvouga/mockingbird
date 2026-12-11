@@ -501,8 +501,14 @@ export type ColumnConstraint =
   | { kind: "not_null"; name: string | null }
   | { kind: "null"; name: string | null }
   | { kind: "default"; expr: Expr; name: string | null }
-  | { kind: "primary_key"; name: string | null }
-  | { kind: "unique"; name: string | null; nullsNotDistinct: boolean }
+  | { kind: "primary_key"; name: string | null; deferrable?: boolean; initiallyDeferred?: boolean }
+  | {
+      kind: "unique";
+      name: string | null;
+      nullsNotDistinct: boolean;
+      deferrable?: boolean;
+      initiallyDeferred?: boolean;
+    }
   | { kind: "check"; expr: Expr; name: string | null; noInherit: boolean }
   | {
       kind: "references";
@@ -534,8 +540,15 @@ export interface ColumnDef {
 }
 
 export type TableConstraint =
-  | { kind: "primary_key"; name: string | null; columns: string[] }
-  | { kind: "unique"; name: string | null; columns: string[]; nullsNotDistinct: boolean }
+  | { kind: "primary_key"; name: string | null; columns: string[]; deferrable?: boolean; initiallyDeferred?: boolean }
+  | {
+      kind: "unique";
+      name: string | null;
+      columns: string[];
+      nullsNotDistinct: boolean;
+      deferrable?: boolean;
+      initiallyDeferred?: boolean;
+    }
   | { kind: "check"; name: string | null; expr: Expr; noInherit: boolean }
   | {
       kind: "foreign_key";
@@ -552,10 +565,19 @@ export type TableConstraint =
       deferrable?: boolean;
       initiallyDeferred?: boolean;
     }
-  | { kind: "exclude"; name: string | null };
+  | {
+      kind: "exclude";
+      name: string | null;
+      method: string;
+      elements: Array<{ expr: Expr; operator: string }>;
+      where: Expr | null;
+      deferrable?: boolean;
+      initiallyDeferred?: boolean;
+    };
 
 export interface CreateTableStmt {
   readonly type: "create_table";
+  readonly options?: RelOption[];
   readonly name: string[];
   readonly ifNotExists: boolean;
   readonly temp: boolean;
@@ -575,6 +597,7 @@ export type OnCommitAction = "drop" | "delete_rows" | "preserve_rows";
 
 export interface CreateTableAsStmt {
   readonly type: "create_table_as";
+  readonly options?: RelOption[];
   readonly name: string[];
   readonly ifNotExists: boolean;
   readonly temp: boolean;
@@ -745,7 +768,14 @@ export type AlterTableAction =
   | { kind: "set_logged"; logged: boolean }
   | { kind: "add_constraint"; constraint: TableConstraint; skipValidation: boolean }
   /** `ADD [CONSTRAINT name] { UNIQUE | PRIMARY KEY } USING INDEX index`; the name defaults to the index's */
-  | { kind: "add_constraint_using_index"; name: string | null; constraint: "primary_key" | "unique"; index: string }
+  | {
+      kind: "add_constraint_using_index";
+      name: string | null;
+      constraint: "primary_key" | "unique";
+      index: string;
+      deferrable?: boolean;
+      initiallyDeferred?: boolean;
+    }
   | { kind: "drop_constraint"; name: string; ifExists: boolean; cascade: boolean }
   | { kind: "rename_column"; from: string; to: string }
   | { kind: "rename_constraint"; from: string; to: string }
@@ -755,7 +785,7 @@ export type AlterTableAction =
   | { kind: "add_identity"; column: string; always: boolean; options: SequenceOptions }
   | { kind: "drop_identity"; column: string; ifExists: boolean }
   | { kind: "validate_constraint"; name: string }
-  | { kind: "reloptions" }
+  | { kind: "reloptions"; options: RelOption[]; reset: boolean }
   /** `{ ENABLE | DISABLE } ROW LEVEL SECURITY` / `[NO] FORCE ROW LEVEL SECURITY` */
   | { kind: "row_security"; enable?: boolean; force?: boolean }
   | { kind: "attach_partition"; name: string[]; bound: PartitionBoundSpec }
@@ -901,7 +931,26 @@ export interface DeallocateStmt {
   readonly name: string | null; // null => ALL
 }
 
+export interface CreateCollationStmt {
+  readonly type: "create_collation";
+  readonly name: string[];
+  readonly provider: string;
+  readonly locale: string;
+  readonly deterministic: boolean;
+  readonly ifNotExists: boolean;
+}
+
+export interface PrepareTransactionStmt {
+  readonly type: "prepare_transaction";
+  readonly gid: string;
+}
+
 export interface ExplainStmt {
+  readonly format?: "text" | "json" | "yaml" | "xml";
+  readonly costs?: boolean;
+  readonly timing?: boolean;
+  readonly summary?: boolean;
+  readonly buffers?: boolean;
   readonly type: "explain";
   readonly analyze: boolean;
   readonly verbose: boolean;
@@ -970,6 +1019,8 @@ export type Statement =
   | UpdateStmt
   | DeleteStmt
   | MergeStmt
+  | CreateCollationStmt
+  | PrepareTransactionStmt
   | CreateTableStmt
   | CreateTableAsStmt
   | CreateIndexStmt

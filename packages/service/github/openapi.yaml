@@ -3,7 +3,7 @@
   "info": {
     "title": "GitHub REST subset (Mockingbird)",
     "version": "2026-03-10",
-    "description": "Synthetic repository, commit-backed reference and pull-request subset; no Git transport or credential enforcement.",
+    "description": "Synthetic GitHub REST subset with fixture-scoped credential policy, conditional reads and deterministic quota observations; no Git transport or real account authorization.",
     "x-mockingbird-upstream": {
       "url": "https://github.com/github/rest-api-description/blob/c6721f32a17a71397ae46be21be90d7f1a173b6e/descriptions/api.github.com/api.github.com.2026-03-10.json",
       "note": "Source-pinned REST subset. See API_EVIDENCE.md for bounded live comparisons and remaining limitations."
@@ -42,6 +42,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string",
+              "pattern": "^[\\t\\x20-\\x7E\\x80-\\xFF]*$"
+            },
+            "description": "Conditional read using a returned ETag, a list of validators, or *."
           }
         ],
         "responses": {
@@ -53,6 +62,26 @@
                   "$ref": "#/components/schemas/Repository"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
             }
           },
           "404": {
@@ -63,6 +92,23 @@
                   "$ref": "#/components/schemas/Error"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "501": {
@@ -72,6 +118,56 @@
                 "schema": {
                   "$ref": "#/components/schemas/MockError"
                 }
+              }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or missing credentials under the configured fixture policy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified; empty response body.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
               }
             }
           }
@@ -186,6 +282,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string",
+              "pattern": "^[\\t\\x20-\\x7E\\x80-\\xFF]*$"
+            },
+            "description": "Conditional read using a returned ETag, a list of validators, or *."
           }
         ],
         "responses": {
@@ -197,6 +302,26 @@
                   "$ref": "#/components/schemas/Reference"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
             }
           },
           "404": {
@@ -206,6 +331,23 @@
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
               }
             }
           },
@@ -217,6 +359,23 @@
                   "$ref": "#/components/schemas/Error"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "422": {
@@ -227,6 +386,23 @@
                   "$ref": "#/components/schemas/Error"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "501": {
@@ -236,6 +412,56 @@
                 "schema": {
                   "$ref": "#/components/schemas/MockError"
                 }
+              }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or missing credentials under the configured fixture policy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified; empty response body.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
               }
             }
           }
@@ -281,6 +507,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string",
+              "pattern": "^[\\t\\x20-\\x7E\\x80-\\xFF]*$"
+            },
+            "description": "Conditional read using a returned ETag, a list of validators, or *."
           }
         ],
         "responses": {
@@ -295,6 +530,26 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
             }
           },
           "404": {
@@ -304,6 +559,23 @@
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
               }
             }
           },
@@ -315,6 +587,23 @@
                   "$ref": "#/components/schemas/Error"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "422": {
@@ -325,6 +614,23 @@
                   "$ref": "#/components/schemas/Error"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "501": {
@@ -334,6 +640,56 @@
                 "schema": {
                   "$ref": "#/components/schemas/MockError"
                 }
+              }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or missing credentials under the configured fixture policy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified; empty response body.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
               }
             }
           }
@@ -378,6 +734,23 @@
                   "$ref": "#/components/schemas/Reference"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "403": {
@@ -387,6 +760,23 @@
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
               }
             }
           },
@@ -398,6 +788,23 @@
                   "$ref": "#/components/schemas/Error"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "409": {
@@ -408,6 +815,23 @@
                   "$ref": "#/components/schemas/Error"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "422": {
@@ -417,6 +841,23 @@
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
               }
             }
           },
@@ -436,14 +877,19 @@
                 }
               },
               "X-RateLimit-Remaining": {
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
               "X-RateLimit-Resource": {
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             }
           },
@@ -455,10 +901,54 @@
                   "$ref": "#/components/schemas/MockError"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "503": {
             "description": "Scripted unavailability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or missing credentials under the configured fixture policy.",
             "content": {
               "application/json": {
                 "schema": {
@@ -542,6 +1032,23 @@
                   "$ref": "#/components/schemas/Reference"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "403": {
@@ -551,6 +1058,23 @@
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
               }
             }
           },
@@ -562,6 +1086,23 @@
                   "$ref": "#/components/schemas/Error"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "409": {
@@ -572,6 +1113,23 @@
                   "$ref": "#/components/schemas/Error"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "422": {
@@ -581,6 +1139,23 @@
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
               }
             }
           },
@@ -600,14 +1175,19 @@
                 }
               },
               "X-RateLimit-Remaining": {
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
               "X-RateLimit-Resource": {
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             }
           },
@@ -619,10 +1199,54 @@
                   "$ref": "#/components/schemas/MockError"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "503": {
             "description": "Scripted unavailability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or missing credentials under the configured fixture policy.",
             "content": {
               "application/json": {
                 "schema": {
@@ -800,6 +1424,15 @@
               "minimum": 1,
               "default": 30
             }
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string",
+              "pattern": "^[\\t\\x20-\\x7E\\x80-\\xFF]*$"
+            },
+            "description": "Conditional read using a returned ETag, a list of validators, or *."
           }
         ],
         "responses": {
@@ -821,6 +1454,24 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
               }
             }
           },
@@ -832,6 +1483,23 @@
                   "$ref": "#/components/schemas/Error"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "404": {
@@ -841,6 +1509,23 @@
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
               }
             }
           },
@@ -852,6 +1537,23 @@
                   "$ref": "#/components/schemas/PullValidationError"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "501": {
@@ -861,6 +1563,56 @@
                 "schema": {
                   "$ref": "#/components/schemas/MockError"
                 }
+              }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or missing credentials under the configured fixture policy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified; empty response body.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
               }
             }
           }
@@ -903,6 +1655,23 @@
                   "$ref": "#/components/schemas/PullRequest"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "400": {
@@ -912,6 +1681,23 @@
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
               }
             }
           },
@@ -923,6 +1709,23 @@
                   "$ref": "#/components/schemas/Error"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "404": {
@@ -933,6 +1736,23 @@
                   "$ref": "#/components/schemas/Error"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "422": {
@@ -942,6 +1762,23 @@
                 "schema": {
                   "$ref": "#/components/schemas/PullValidationError"
                 }
+              }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
               }
             }
           },
@@ -961,14 +1798,19 @@
                 }
               },
               "X-RateLimit-Remaining": {
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
               "X-RateLimit-Resource": {
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             }
           },
@@ -980,10 +1822,54 @@
                   "$ref": "#/components/schemas/MockError"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "503": {
             "description": "Scripted unavailability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or missing credentials under the configured fixture policy.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1077,6 +1963,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string",
+              "pattern": "^[\\t\\x20-\\x7E\\x80-\\xFF]*$"
+            },
+            "description": "Conditional read using a returned ETag, a list of validators, or *."
           }
         ],
         "responses": {
@@ -1088,6 +1983,26 @@
                   "$ref": "#/components/schemas/PullRequest"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
             }
           },
           "400": {
@@ -1097,6 +2012,23 @@
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
               }
             }
           },
@@ -1108,6 +2040,23 @@
                   "$ref": "#/components/schemas/Error"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "422": {
@@ -1118,6 +2067,23 @@
                   "$ref": "#/components/schemas/PullValidationError"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "501": {
@@ -1127,6 +2093,56 @@
                 "schema": {
                   "$ref": "#/components/schemas/MockError"
                 }
+              }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or missing credentials under the configured fixture policy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified; empty response body.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
               }
             }
           }
@@ -1177,6 +2193,23 @@
                   "$ref": "#/components/schemas/PullRequest"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "400": {
@@ -1186,6 +2219,23 @@
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
               }
             }
           },
@@ -1197,6 +2247,23 @@
                   "$ref": "#/components/schemas/Error"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "404": {
@@ -1207,6 +2274,23 @@
                   "$ref": "#/components/schemas/Error"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "422": {
@@ -1216,6 +2300,23 @@
                 "schema": {
                   "$ref": "#/components/schemas/PullValidationError"
                 }
+              }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
               }
             }
           },
@@ -1235,14 +2336,19 @@
                 }
               },
               "X-RateLimit-Remaining": {
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
               "X-RateLimit-Resource": {
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             }
           },
@@ -1254,10 +2360,54 @@
                   "$ref": "#/components/schemas/MockError"
                 }
               }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
             }
           },
           "503": {
             "description": "Scripted unavailability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or missing credentials under the configured fixture policy.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4769,14 +5919,149 @@
             "enabled": false,
             "safe": false,
             "reason": "Verified against a pinned package oracle; independent live vendor evidence is not available."
-          }
+          },
+          "reason": "Docs-backed best guess, not oracle-verified: auth, caching, errors, issue/PR lists, timestamps and search. See README.md and API_EVIDENCE.md."
         },
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string",
+              "pattern": "^[\\t\\x20-\\x7E\\x80-\\xFF]*$"
+            },
+            "description": "Conditional read using a returned ETag, a list of validators, or *."
+          }
+        ],
         "responses": {
           "default": {
-            "description": "Provider response. Exact behavior is exercised against the pinned package oracle; not independently vendor-verified."
+            "description": "Provider response. Exact behavior is exercised against the pinned package oracle; not independently vendor-verified.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or missing credentials under the configured fixture policy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified; empty response body.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "200": {
+            "description": "Observe core/search fixture counters without consuming primary quota.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimits"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "description": "Observe core/search fixture counters without consuming primary quota."
       }
     },
     "/repos/{owner}/{repo}/actions/artifacts": {
@@ -6781,7 +8066,8 @@
             "enabled": false,
             "safe": false,
             "reason": "Verified against a pinned package oracle; independent live vendor evidence is not available."
-          }
+          },
+          "reason": "Docs-backed best guess, not oracle-verified: auth, caching, errors, issue/PR lists, timestamps and search. See README.md and API_EVIDENCE.md."
         },
         "parameters": [
           {
@@ -6799,13 +8085,235 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string",
+              "pattern": "^[\\t\\x20-\\x7E\\x80-\\xFF]*$"
+            },
+            "description": "Conditional read using a returned ETag, a list of validators, or *."
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "closed",
+                "all"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "created",
+                "updated",
+                "comments"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "direction",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Only entries updated strictly after this instant."
+          },
+          {
+            "in": "query",
+            "name": "labels",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "assignee",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "creator",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "milestone",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "default": {
-            "description": "Provider response. Exact behavior is exercised against the pinned package oracle; not independently vendor-verified."
+            "description": "Provider response. Exact behavior is exercised against the pinned package oracle; not independently vendor-verified.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or missing credentials under the configured fixture policy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified; empty response body.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "200": {
+            "description": "Includes both issues and pull requests, filtered before pagination.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Issue"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "description": "Includes both issues and pull requests, filtered before pagination."
       },
       "post": {
         "operationId": "POST /repos/:owner/:repo/issues",
@@ -6816,7 +8324,8 @@
             "enabled": false,
             "safe": false,
             "reason": "Verified against a pinned package oracle; independent live vendor evidence is not available."
-          }
+          },
+          "reason": "Docs-backed best guess, not oracle-verified: auth, caching, errors, issue/PR lists, timestamps and search. See README.md and API_EVIDENCE.md."
         },
         "parameters": [
           {
@@ -6838,7 +8347,126 @@
         ],
         "responses": {
           "default": {
-            "description": "Provider response. Exact behavior is exercised against the pinned package oracle; not independently vendor-verified."
+            "description": "Provider response. Exact behavior is exercised against the pinned package oracle; not independently vendor-verified.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or missing credentials under the configured fixture policy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Create an issue; missing title and invalid title have explicit validation errors.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Issue"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Create an issue; missing title and invalid title have explicit validation errors.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "title"
+                ],
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -6853,7 +8481,8 @@
             "enabled": false,
             "safe": false,
             "reason": "Verified against a pinned package oracle; independent live vendor evidence is not available."
-          }
+          },
+          "reason": "Docs-backed best guess, not oracle-verified: auth, caching, errors, issue/PR lists, timestamps and search. See README.md and API_EVIDENCE.md."
         },
         "parameters": [
           {
@@ -6879,13 +8508,146 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string",
+              "pattern": "^[\\t\\x20-\\x7E\\x80-\\xFF]*$"
+            },
+            "description": "Conditional read using a returned ETag, a list of validators, or *."
           }
         ],
         "responses": {
           "default": {
-            "description": "Provider response. Exact behavior is exercised against the pinned package oracle; not independently vendor-verified."
+            "description": "Provider response. Exact behavior is exercised against the pinned package oracle; not independently vendor-verified.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or missing credentials under the configured fixture policy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified; empty response body.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "200": {
+            "description": "Read an issue with second-precision timestamps and conditional requests.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Issue"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "description": "Read an issue with second-precision timestamps and conditional requests."
       },
       "patch": {
         "operationId": "PATCH /repos/:owner/:repo/issues/:issue_number",
@@ -6896,7 +8658,8 @@
             "enabled": false,
             "safe": false,
             "reason": "Verified against a pinned package oracle; independent live vendor evidence is not available."
-          }
+          },
+          "reason": "Docs-backed best guess, not oracle-verified: auth, caching, errors, issue/PR lists, timestamps and search. See README.md and API_EVIDENCE.md."
         },
         "parameters": [
           {
@@ -6926,9 +8689,104 @@
         ],
         "responses": {
           "default": {
-            "description": "Provider response. Exact behavior is exercised against the pinned package oracle; not independently vendor-verified."
+            "description": "Provider response. Exact behavior is exercised against the pinned package oracle; not independently vendor-verified.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or missing credentials under the configured fixture policy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Edit issue state and content.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Issue"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "description": "Edit issue state and content."
       }
     },
     "/repos/{owner}/{repo}/issues/{issue_number}/comments": {
@@ -8299,14 +10157,191 @@
             "enabled": false,
             "safe": false,
             "reason": "Verified against a pinned package oracle; independent live vendor evidence is not available."
-          }
+          },
+          "reason": "Docs-backed best guess, not oracle-verified: auth, caching, errors, issue/PR lists, timestamps and search. See README.md and API_EVIDENCE.md."
         },
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string",
+              "pattern": "^[\\t\\x20-\\x7E\\x80-\\xFF]*$"
+            },
+            "description": "Conditional read using a returned ETag, a list of validators, or *."
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Word terms and quoted phrases with supported qualifiers.",
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "default": {
-            "description": "Provider response. Exact behavior is exercised against the pinned package oracle; not independently vendor-verified."
+            "description": "Provider response. Exact behavior is exercised against the pinned package oracle; not independently vendor-verified.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or missing credentials under the configured fixture policy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified; empty response body.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "200": {
+            "description": "Search issue title/body words and quoted word phrases; limited deterministic indexing.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Used": {
+                "$ref": "#/components/headers/X-RateLimit-Used"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-RateLimit-Resource": {
+                "$ref": "#/components/headers/X-RateLimit-Resource"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "total_count",
+                    "incomplete_results",
+                    "items"
+                  ],
+                  "properties": {
+                    "total_count": {
+                      "type": "integer"
+                    },
+                    "incomplete_results": {
+                      "type": "boolean"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "GitHub-shaped error; exact validation wording/precedence is a documented best guess.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "description": "Search issue title/body words and quoted word phrases; limited deterministic indexing."
       }
     },
     "/search/labels": {
@@ -10074,6 +12109,33 @@
           },
           "status": {
             "type": "string"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "resource": {
+                      "type": "string"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              ]
+            }
           }
         }
       },
@@ -10295,6 +12357,198 @@
               }
             }
           }
+        }
+      },
+      "Issue": {
+        "type": "object",
+        "required": [
+          "id",
+          "node_id",
+          "number",
+          "title",
+          "body",
+          "state",
+          "created_at",
+          "updated_at",
+          "closed_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "node_id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "x-mockingbird-volatile": {
+              "kind": "timestamp"
+            }
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "x-mockingbird-volatile": {
+              "kind": "timestamp"
+            }
+          },
+          "closed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "x-mockingbird-volatile": {
+              "kind": "timestamp"
+            }
+          },
+          "pull_request": {
+            "type": "object",
+            "description": "Present only for issue entries representing a pull request.",
+            "required": [
+              "url",
+              "html_url",
+              "diff_url",
+              "patch_url",
+              "merged_at"
+            ],
+            "properties": {
+              "url": {
+                "type": "string"
+              },
+              "html_url": {
+                "type": "string"
+              },
+              "diff_url": {
+                "type": "string"
+              },
+              "patch_url": {
+                "type": "string"
+              },
+              "merged_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "x-mockingbird-volatile": {
+                  "kind": "timestamp"
+                }
+              }
+            }
+          }
+        }
+      },
+      "RateResource": {
+        "type": "object",
+        "required": [
+          "limit",
+          "remaining",
+          "used",
+          "reset",
+          "resource"
+        ],
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "remaining": {
+            "type": "integer"
+          },
+          "used": {
+            "type": "integer"
+          },
+          "reset": {
+            "type": "integer"
+          },
+          "resource": {
+            "type": "string"
+          }
+        }
+      },
+      "RateLimits": {
+        "type": "object",
+        "required": [
+          "resources",
+          "rate"
+        ],
+        "properties": {
+          "resources": {
+            "type": "object",
+            "required": [
+              "core",
+              "search"
+            ],
+            "properties": {
+              "core": {
+                "$ref": "#/components/schemas/RateResource"
+              },
+              "search": {
+                "$ref": "#/components/schemas/RateResource"
+              }
+            }
+          },
+          "rate": {
+            "$ref": "#/components/schemas/RateResource"
+          }
+        }
+      }
+    },
+    "headers": {
+      "X-RateLimit-Limit": {
+        "description": "Synthetic primary limit for this credential identity and resource family.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "X-RateLimit-Remaining": {
+        "description": "Remaining requests in the deterministic fixture window.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "X-RateLimit-Used": {
+        "description": "Requests charged in this window; authenticated 304 and rate_limit reads do not increment it.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "X-RateLimit-Reset": {
+        "description": "Window reset time as UTC epoch seconds.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "X-RateLimit-Resource": {
+        "description": "core or search; full account-specific quota families are not modeled.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "ETag": {
+        "description": "Opaque weak validator for this response representation.",
+        "schema": {
+          "type": "string"
         }
       }
     }

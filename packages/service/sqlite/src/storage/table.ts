@@ -710,13 +710,11 @@ export class Table {
     for (let i = 0; i < this.columns.length; i++) {
       const column = this.columns[i]!;
       const value = row.values[i] ?? null;
-      if ((column.notNull || column.primaryKey) && value === null) {
-        const category = column.primaryKey ? "constraint_primary" : "constraint_notnull";
-        const code = column.primaryKey ? "SQLITE_CONSTRAINT_PRIMARYKEY" : "SQLITE_CONSTRAINT_NOTNULL";
+      if ((column.notNull || (column.primaryKey && (this.strict || this.withoutRowid))) && value === null) {
         throw new SqliteError(
-          `${column.primaryKey ? "PRIMARY KEY" : "NOT NULL"} constraint failed: ${this.name}.${column.name}`,
-          category,
-          code,
+          `NOT NULL constraint failed: ${this.name}.${column.name}`,
+          "constraint_notnull",
+          "SQLITE_CONSTRAINT_NOTNULL",
         );
       }
     }
@@ -813,6 +811,22 @@ export class Table {
     return primary[0];
   }
 
+  resetAutoincrement(sequence: bigint): void {
+    if (this.maximumRowid === undefined) {
+      this.maximumRowid = null;
+      for (const rowid of this.allRowids())
+        if (this.maximumRowid === null || compareRowids(rowid, this.maximumRowid) > 0) this.maximumRowid = rowid;
+    }
+    const maximum = this.maximumRowid === null ? 0n : BigInt(this.maximumRowid);
+    this.nextRowid = canonicalRowid((maximum > sequence ? maximum : sequence) + 1n);
+  }
+
+  reserveRowid(): Rowid {
+    const rowid = this.allocateRowid();
+    this.nextRowid = incrementRowid(rowid);
+    return rowid;
+  }
+
   private allocateRowid(): Rowid {
     if (!this.columns.some((column) => column.autoincrement)) {
       if (this.maximumRowid === undefined) {
@@ -900,14 +914,10 @@ function namedFromArray(table: Table, values: readonly SqlValue[]): Map<string, 
   return named;
 }
 
-function asRowid(value: SqlValue, column: string): Rowid {
+function asRowid(value: SqlValue, _column: string): Rowid {
   if (typeof value === "bigint") return canonicalRowid(value);
   if (typeof value === "number" && Number.isSafeInteger(value)) return value;
-  throw new SqliteError(
-    `datatype mismatch for INTEGER PRIMARY KEY column: ${column}`,
-    "datatype_mismatch",
-    "SQLITE_MISMATCH",
-  );
+  throw new SqliteError("datatype mismatch", "datatype_mismatch", "SQLITE_MISMATCH");
 }
 
 function canonicalRowid(value: Rowid): Rowid {

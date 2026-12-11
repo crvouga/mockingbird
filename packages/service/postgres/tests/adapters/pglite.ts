@@ -1,3 +1,4 @@
+import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
 import { PGlite } from "@electric-sql/pglite";
 import { fuzzystrmatch } from "@electric-sql/pglite/contrib/fuzzystrmatch";
 import { pg_stat_statements } from "@electric-sql/pglite/contrib/pg_stat_statements";
@@ -52,7 +53,7 @@ async function getShared(variant: OracleVariant, raised: () => number): Promise<
         extensions:
           variant === "stat-statements"
             ? { pg_stat_statements }
-            : { fuzzystrmatch, pgcrypto, pg_trgm, uuid_ossp, vector },
+            : { btree_gist, fuzzystrmatch, pgcrypto, pg_trgm, uuid_ossp, vector },
       });
       await db.waitReady;
       // PGlite's WASM boot leaks process.exitCode = 99 (electric-sql/pglite#975);
@@ -74,6 +75,9 @@ async function resetOracle(db: PGlite): Promise<void> {
   } catch {
     // not in a transaction
   }
+  // Reset session defaults before beginning the multi-statement cleanup: a previous
+  // SET SESSION CHARACTERISTICS READ ONLY also applies to cleanup transactions.
+  await db.query("RESET ALL");
   await db.exec(`
     RESET ROLE;
     CLOSE ALL;
@@ -191,14 +195,38 @@ export class PgliteAdapter implements ContractDb {
     const { db, parsers } = await this.ready;
     try {
       if (!params || params.length === 0) {
-        // exec path: allow multi-statement scripts; capture the last result
-        const results = await db.exec(sql, { parsers, rowMode: "array" } as Parameters<PGlite["exec"]>[1]);
+        // Read CommandComplete directly. PGlite's high-level affectedRows discards SELECT n
+        // for CREATE TABLE AS / CREATE MATERIALIZED VIEW, which hid DDL count divergences.
+        const text = new TextEncoder().encode(`${sql}\0`);
+        const packet = new Uint8Array(5 + text.length);
+        packet[0] = 81;
+        new DataView(packet.buffer).setInt32(1, text.length + 4);
+        packet.set(text, 5);
+        const { messages } = await db.execProtocol(packet);
+        let columns: string[] = [];
+        let values: CellValue[][] = [];
+        let lastColumns: string[] = [];
+        let lastValues: CellValue[][] = [];
+        let command: string | undefined;
+        let changes = 0;
+        for (const message of messages) {
+          if (message.name === "rowDescription") {
+            columns = (message as unknown as { fields: Array<{ name: string }> }).fields.map((field) => field.name);
+            values = [];
+          } else if (message.name === "dataRow") {
+            values.push((message as unknown as { fields: Array<string | null> }).fields);
+          } else if (message.name === "commandComplete") {
+            const tag = (message as unknown as { text: string }).text;
+            lastColumns = columns;
+            lastValues = values;
+            columns = [];
+            values = [];
+            command = tag.split(/\s+/)[0];
+            changes = /\s(\d+)$/.test(tag) ? Number(/\s(\d+)$/.exec(tag)![1]) : 0;
+          }
+        }
         this.inTxn = applyTxnSqlScript(sql, this.inTxn);
-        const last = results[results.length - 1];
-        if (!last) return okResult([], [], 0, undefined, this.inTxn);
-        const columns = last.fields.map((f) => f.name);
-        const values = (last.rows as unknown as unknown[][]).map((row) => row.map(toCell));
-        return okResult(columns, values, last.affectedRows ?? 0, last.command, this.inTxn);
+        return okResult(lastColumns, lastValues, changes, command, this.inTxn);
       }
       const res = await db.query(sql, toParams(params), { parsers, rowMode: "array" } as Parameters<
         PGlite["query"]

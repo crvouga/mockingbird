@@ -1,0 +1,26 @@
+{
+  "issue": 1072,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "CREATE TABLE t(a,b)",
+      "ok": true
+    },
+    {
+      "sql": "CREATE INDEX idx ON t(a,b)",
+      "ok": true
+    },
+    {
+      "sql": "INSERT INTO t VALUES (1,1),(1,2),(2,3)",
+      "ok": true
+    },
+    {
+      "sql": "ANALYZE t",
+      "ok": true
+    },
+    {
+      "sql": "SELECT * FROM sqlite_stat1",
+      "ok": true
+    }
+  ]
+}

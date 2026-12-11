@@ -38,7 +38,7 @@ export type BinaryOp =
 export type UnaryOp = "+" | "-" | "~" | "NOT";
 
 /** Parsed SQL expression AST (literals, operators, functions, subqueries, …). */
-export type Expr =
+export type Expr = (
   | LiteralExpr
   | NullExpr
   | ColumnRefExpr
@@ -57,7 +57,8 @@ export type Expr =
   | SubqueryExpr
   | ParameterExpr
   | RowExpr
-  | CollateExpr;
+  | CollateExpr
+) & { sourceSql?: string };
 
 export interface LiteralExpr {
   type: "literal";
@@ -298,7 +299,9 @@ export interface Cte {
   select: SelectStmt;
 }
 
-export type ResultColumn = { type: "star"; table: string | null } | { type: "expr"; expr: Expr; alias: string | null };
+export type ResultColumn =
+  | { type: "star"; table: string | null }
+  | { type: "expr"; expr: Expr; alias: string | null; sourceSql?: string };
 
 export type FromItem = TableRef | JoinFrom | SubqueryFrom | TableFuncFrom;
 
@@ -351,6 +354,7 @@ export interface InsertStmt {
 }
 
 export interface UpsertClause {
+  next?: UpsertClause | null;
   targetColumns: string[] | null;
   targetExprs: Expr[] | null;
   targetWhere: Expr | null;

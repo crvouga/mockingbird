@@ -1,0 +1,22 @@
+{
+  "issue": 1050,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "CREATE TABLE t(a,b AS (a+1),c INT AS (abs(a)) STORED)",
+      "ok": true
+    },
+    {
+      "sql": "ALTER TABLE t ADD COLUMN d AS (a*2)",
+      "ok": true
+    },
+    {
+      "sql": "INSERT INTO t(a) VALUES (3)",
+      "ok": true
+    },
+    {
+      "sql": "SELECT * FROM t",
+      "ok": true
+    }
+  ]
+}

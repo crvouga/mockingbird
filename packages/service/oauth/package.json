@@ -71,7 +71,7 @@
       "description": "The OpenID Foundation maintains OpenID Connect, the identity layer on OAuth 2.0 used by Google, Apple, Microsoft and other sign-in providers."
     },
     "parity": "OIDC and social login",
-    "parityTier": "cold",
+    "parityTier": "hot",
     "examples": [
       {
         "id": "google-login",

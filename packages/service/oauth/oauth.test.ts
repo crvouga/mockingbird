@@ -515,6 +515,27 @@ describe("multi-provider runtime", () => {
     { path: "/oauth2", provider: "microsoft" as const, accounts: [account], clients: [client] },
   ] satisfies [OAuthMount, OAuthMount, OAuthMount]
 
+  test("now-only clocks drive all mounts without permitting clock controls (#1018)", async () => {
+    let now = Date.parse("2030-01-01T00:00:00Z")
+    const runtime = createMultiRuntime({ mounts, clock: { now: () => now } })
+    now += 1000
+    for (const { path } of mounts) {
+      const response = await runtime.fetch(new Request(`${issuer}${path}/__admin/clock`))
+      expect((await response.json()).now).toBe(now)
+      const mutation = await runtime.fetch(
+        new Request(`${issuer}${path}/__admin/clock`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ advance: "1h" }),
+        }),
+      )
+      expect(mutation.status).toBe(400)
+    }
+    await runtime.reset()
+    expect(runtime.clock.now()).toBe(now)
+    expect(() => runtime.clock.set(0)).toThrow("clock is externally driven")
+  })
+
   test("mounts exact independent issuers, keys and state", async () => {
     const runtime = createMultiRuntime({ mounts })
     const google = await (

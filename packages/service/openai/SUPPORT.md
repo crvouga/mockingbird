@@ -9,7 +9,7 @@ Generated from `openapi.yaml`; do not edit by hand.
 | operationId | route | emulator | parity | notes |
 | --- | --- | --- | --- | --- |
 | `ListChatCompletions` | `GET /v1/chat/completions` | ✅ supported | ✅ |  |
-| `CreateChatCompletion` | `POST /v1/chat/completions` | ✅ supported | ⚠️ unsafe (opt-in) |  |
+| `CreateChatCompletion` | `POST /v1/chat/completions` | ✅ supported | ⚠️ unsafe (opt-in) | Best guess, not oracle-verified: bounded structured JSON, token budgets, n choices, deterministic logprobs and quota headers. No billed inference. |
 | `GetChatCompletion` | `GET /v1/chat/completions/{completion_id}` | ✅ supported | ✅ |  |
 | `DeleteChatCompletion` | `DELETE /v1/chat/completions/{completion_id}` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `CreateEmbeddings` | `POST /v1/embeddings` | ✅ supported | ⚠️ unsafe (opt-in) |  |

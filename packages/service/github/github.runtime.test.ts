@@ -50,7 +50,7 @@ test("clock and faults preserve repository observations and namespace isolation"
   clock.freeze()
   const runtime = createRuntime({ clock })
   const repo = runtime.instance("a").state.seed(fixture)
-  expect(repo.created_at).toBe("2023-11-14T22:13:20.000Z")
+  expect(repo.created_at).toBe("2023-11-14T22:13:20Z")
   const configure = await runtime.fetch(
     new Request("http://github.mock/__admin/faults", {
       method: "POST",

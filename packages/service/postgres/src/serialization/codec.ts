@@ -1,3 +1,5 @@
+import type { CollationDefinition } from "../types/collation.ts";
+import type { ColumnStatistics } from "../schema/statistics.ts";
 import { catalogExtFromBjv, catalogExtToBjv } from "./catalog-ext-codec.ts";
 import { registerCodec } from "../api/database.ts";
 import type { SelectStmt } from "../ast/nodes.ts";
@@ -69,7 +71,10 @@ export interface DecodedSnapshot {
   runtime: SnapshotRuntime | null;
 }
 
+type EncodedTableStats = Omit<TableStats, "columns"> & { columns?: Array<[string, ColumnStatistics]> };
+
 interface TableMetaBjv {
+  options?: Array<{ name: string; value: string }>;
   xmins?: number[];
   name: string;
   schema: string;
@@ -81,12 +86,13 @@ interface TableMetaBjv {
   /** UNLOGGED table; absent for logged and temporary tables, and in snapshots written before it existed */
   unlogged?: true;
   /** ANALYZE bookkeeping; absent in snapshots of tables that were never analyzed */
-  stats?: TableStats;
+  stats?: EncodedTableStats;
   /** COMMENT ON TABLE; absent when there is none */
   comment?: string;
 }
 
 interface ViewMetaBjv {
+  dependencies?: Array<{ schema: string; name: string; oid?: number }>;
   name: string;
   schema: string;
   query: SelectStmt;
@@ -95,7 +101,7 @@ interface ViewMetaBjv {
   matColumns: Array<{ name: string; type: TypeId }> | null;
   temp: boolean;
   oid: number;
-  stats?: TableStats;
+  stats?: EncodedTableStats;
   comment?: string;
 }
 
@@ -181,6 +187,15 @@ export function encodeDatabaseState(state: DatabaseState, runtime: SnapshotRunti
   const catalogExt = catalogExtToBjv(state.catalogExt);
   if (catalogExt !== null) forceBjvStrings(pool, catalogExt);
 
+  const extraCatalog = {
+    defaultCollation: state.defaultCollation,
+    collations: [...state.collations.entries()].sort(([a], [b]) => compareNames(a, b)),
+    extensions: [...state.catalogExtensions].sort(),
+  };
+  const hasExtraCatalog =
+    extraCatalog.defaultCollation !== "C" || extraCatalog.collations.length > 0 || extraCatalog.extensions.length > 0;
+  if (hasExtraCatalog) forceBjvStrings(pool, extraCatalog);
+
   const internId = (s: string): number => pool.id(s);
   const forceId = (s: string): number => {
     const id = pool.id(s);
@@ -218,6 +233,7 @@ export function encodeDatabaseState(state: DatabaseState, runtime: SnapshotRunti
           columns: table.columns,
           constraints: table.constraints,
           triggers: table.triggers,
+          ...(table.options ? { options: table.options } : {}),
           temp: table.temp,
           oid: table.oid,
           ...unloggedBjv(table),
@@ -240,6 +256,7 @@ export function encodeDatabaseState(state: DatabaseState, runtime: SnapshotRunti
           name: view.name,
           schema: view.schema,
           query: view.query,
+          ...(view.dependencies ? { dependencies: view.dependencies } : {}),
           columns: view.columns,
           materialized: view.materialized,
           matColumns: view.matColumns,
@@ -276,6 +293,10 @@ export function encodeDatabaseState(state: DatabaseState, runtime: SnapshotRunti
   if (catalogExt !== null) {
     w.u8(CATALOG_EXT_TRAILER);
     writeBjv(w, catalogExt, forceId);
+  }
+  if (hasExtraCatalog) {
+    w.u8(0x46);
+    writeBjv(w, extraCatalog, forceId);
   }
   return w.finish();
 }
@@ -326,6 +347,7 @@ function decodeInner(snapshot: Uint8Array, prng: Prng, clock: Clock): DecodedSna
       const table = new TableData(meta.schema, meta.name, meta.columns, meta.oid, meta.temp);
       table.constraints = meta.constraints;
       table.triggers = meta.triggers;
+      table.options = meta.options;
       table.unlogged = meta.unlogged === true;
       if (typeof meta.comment === "string") table.comment = meta.comment;
       table.slabXmins = meta.xmins ?? null;
@@ -333,7 +355,7 @@ function decodeInner(snapshot: Uint8Array, prng: Prng, clock: Clock): DecodedSna
         state.xidCounter,
         (meta.xmins ?? []).reduce((max, xid) => Math.max(max, xid + 1), 3),
       );
-      if (meta.stats) state.tableStats.set(table.oid, meta.stats);
+      if (meta.stats) state.tableStats.set(table.oid, decodeStats(meta.stats));
       const rowCount = readVarintU32(r);
       if (meta.xmins && meta.xmins.length !== rowCount) throw snapshotError();
       const slabColumns: SlabColumn[] = [];
@@ -358,7 +380,7 @@ function decodeInner(snapshot: Uint8Array, prng: Prng, clock: Clock): DecodedSna
       }
       const { stats, ...viewMeta } = meta as ViewMetaBjv;
       const view: ViewData = { ...viewMeta, matRows };
-      if (stats) state.tableStats.set(view.oid, stats);
+      if (stats) state.tableStats.set(view.oid, decodeStats(stats));
       schema.views.set(view.name, view);
     }
 
@@ -372,9 +394,26 @@ function decodeInner(snapshot: Uint8Array, prng: Prng, clock: Clock): DecodedSna
   state.lastSequence = r.u8() === 1 ? { schema: str(readVarintU32(r)), name: str(readVarintU32(r)) } : null;
   if (r.remaining() < 16) throw snapshotError();
   const runtime: SnapshotRuntime = { prngState: r.u64(), nowMs: finiteNowMs(Number(r.i64())) };
-  if (!r.done()) {
-    if (r.u8() !== CATALOG_EXT_TRAILER) throw snapshotError();
-    state.catalogExt = catalogExtFromBjv(readBjv(r, intern));
+  while (!r.done()) {
+    const tag = r.u8();
+    if (tag === CATALOG_EXT_TRAILER) state.catalogExt = catalogExtFromBjv(readBjv(r, intern));
+    else if (tag === 0x46) {
+      const extra = readBjv(r, intern) as {
+        defaultCollation: string;
+        collations: Array<[string, CollationDefinition]>;
+        extensions: string[];
+      };
+      if (
+        !extra ||
+        typeof extra.defaultCollation !== "string" ||
+        !Array.isArray(extra.collations) ||
+        !Array.isArray(extra.extensions)
+      )
+        throw snapshotError();
+      state.defaultCollation = extra.defaultCollation;
+      state.collations = new Map(extra.collations);
+      state.catalogExtensions = new Set(extra.extensions);
+    } else throw snapshotError();
   }
   if (!r.done()) throw new PostgresError("snapshot_format", "snapshot has trailing data", "XX000");
   return { state, runtime };
@@ -837,9 +876,13 @@ function unloggedBjv(table: TableData): { unlogged?: true } {
   return table.unlogged ? { unlogged: true } : {};
 }
 
-function statsBjv(state: DatabaseState, oid: number): { stats?: TableStats } {
+function statsBjv(state: DatabaseState, oid: number): { stats?: EncodedTableStats } {
   const stats = state.tableStats.get(oid);
-  return stats ? { stats: { analyzeCount: stats.analyzeCount, lastAnalyze: stats.lastAnalyze } } : {};
+  return stats ? { stats: { ...stats, columns: stats.columns ? [...stats.columns] : undefined } } : {};
+}
+
+function decodeStats(stats: EncodedTableStats): TableStats {
+  return { ...stats, columns: stats.columns ? new Map(stats.columns) : undefined };
 }
 
 function readSchemaCatalog(
@@ -1017,6 +1060,7 @@ function forceSchemaIntern(pool: InternPool, state: DatabaseState, schemas: Sche
         columns: table.columns,
         constraints: table.constraints,
         triggers: table.triggers,
+        ...(table.options ? { options: table.options } : {}),
         temp: table.temp,
         oid: table.oid,
         ...unloggedBjv(table),
@@ -1031,6 +1075,7 @@ function forceSchemaIntern(pool: InternPool, state: DatabaseState, schemas: Sche
         name: view.name,
         schema: view.schema,
         query: view.query,
+        ...(view.dependencies ? { dependencies: view.dependencies } : {}),
         columns: view.columns,
         materialized: view.materialized,
         matColumns: view.matColumns,

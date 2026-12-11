@@ -24,7 +24,7 @@ export const TAVILY_PRESETS: Record<string, FaultPreset> = {
   connection_drop: { description: "Connection lost", rules: [{ drop: true }] },
 }
 export type TavilyRuntimeOptions = Omit<TavilyAPIOptions, "namespace" | "now"> & {
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: string | number
   adminPrefix?: string
   adminKey?: string

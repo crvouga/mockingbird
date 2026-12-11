@@ -1,0 +1,26 @@
+{
+  "issue": 1075,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "SELEC 1",
+      "ok": false
+    },
+    {
+      "sql": "SELECT 1 FROM",
+      "ok": false
+    },
+    {
+      "sql": "CREATE TABLE t(a)",
+      "ok": true
+    },
+    {
+      "sql": "CREATE TABLE t(b)",
+      "ok": false
+    },
+    {
+      "sql": "INSERT INTO t(nope) VALUES (1)",
+      "ok": false
+    }
+  ]
+}

@@ -1,6 +1,6 @@
-import { materializedTable } from "../storage/indexable-relation.ts";
 import { pgError } from "../errors/error.ts";
 import type { ConstraintMeta, DatabaseState, IndexMeta, SchemaData, TableData } from "../storage/database-state.ts";
+import { materializedTable } from "../storage/indexable-relation.ts";
 
 /**
  * Index identity. Every index, including the one PostgreSQL creates behind a
@@ -33,15 +33,22 @@ export const indexMethod = (index: IndexMeta): string => index.method ?? "btree"
 /** Number of key columns plus INCLUDE columns (`pg_index.indnatts`). */
 export const indexAttributeCount = (index: IndexMeta): number => index.columns.length + (index.include?.length ?? 0);
 
-function keyColumns(constraint: KeyConstraint): IndexMeta["columns"] {
+type BackedConstraint = KeyConstraint | Extract<ConstraintMeta, { kind: "exclude" }>;
+const isBackedConstraint = (c: ConstraintMeta): c is BackedConstraint => isKeyConstraint(c) || c.kind === "exclude";
+
+function keyColumns(constraint: BackedConstraint): IndexMeta["columns"] {
+  if (constraint.kind === "exclude")
+    return constraint.elements.map((e) => ({
+      column: e.expr.type === "colref" ? e.expr.parts.at(-1)! : null,
+      expr: e.expr.type === "colref" ? null : e.expr,
+      dir: "asc",
+      nulls: "last",
+    }));
   return constraint.columns.map((column) => ({ column, expr: null, dir: "asc", nulls: "last" }));
 }
 
-function sameKeyColumns(index: IndexMeta, constraint: KeyConstraint): boolean {
-  return (
-    index.columns.length === constraint.columns.length &&
-    index.columns.every((column, position) => column.column === constraint.columns[position])
-  );
+function sameKeyColumns(index: IndexMeta, constraint: BackedConstraint): boolean {
+  return JSON.stringify(index.columns) === JSON.stringify(keyColumns(constraint));
 }
 
 /** A relation of any kind already uses `name` in `schema` (indexes share the pg_class namespace). */
@@ -60,10 +67,10 @@ export function syncIndexCatalog(state: DatabaseState): void {
   }
 
   // Constraint-backed indexes that already exist, by oid.
-  const backing = new Map<number, { table: TableData; constraint: KeyConstraint }>();
+  const backing = new Map<number, { table: TableData; constraint: BackedConstraint }>();
   for (const { table } of tables.values()) {
     for (const constraint of table.constraints) {
-      if (isKeyConstraint(constraint) && constraint.indexOid !== undefined) {
+      if (isBackedConstraint(constraint) && constraint.indexOid !== undefined) {
         backing.set(constraint.indexOid, { table, constraint });
       }
     }
@@ -119,12 +126,14 @@ export function syncIndexCatalog(state: DatabaseState): void {
 
   // Key constraints without an index yet: a new table, ADD CONSTRAINT, or an older snapshot.
   for (const { schema, table } of [...tables.values()]) {
-    if (!table.constraints.some((c) => isKeyConstraint(c) && (c.indexOid === undefined || !linked.has(c.indexOid)))) {
+    if (
+      !table.constraints.some((c) => isBackedConstraint(c) && (c.indexOid === undefined || !linked.has(c.indexOid)))
+    ) {
       continue;
     }
     const writable = state.ensureWritableTable(table);
     for (const constraint of writable.constraints) {
-      if (!isKeyConstraint(constraint)) continue;
+      if (!isBackedConstraint(constraint)) continue;
       if (constraint.indexOid !== undefined && linked.has(constraint.indexOid)) continue;
       if (nameTaken(schema, constraint.name)) {
         delete constraint.indexOid;
@@ -138,9 +147,10 @@ export function syncIndexCatalog(state: DatabaseState): void {
         schema: schema.name,
         table: writable.name,
         tableOid: writable.oid,
-        unique: true,
+        unique: constraint.kind !== "exclude",
+        ...(constraint.kind === "exclude" ? { method: constraint.method } : {}),
         columns: keyColumns(constraint),
-        where: null,
+        where: constraint.kind === "exclude" ? constraint.where : null,
         nullsNotDistinct: constraint.kind === "unique" && constraint.nullsNotDistinct,
         isConstraint: true,
         valid: true,

@@ -1,7 +1,7 @@
 import { jsonResponse, type OperationHandler } from "@crvouga/mockingbird-service"
 import { invalidRequest, resourceMissing } from "./errors.js"
 import { requestScope, type Services, stringOf } from "./internal.js"
-import { clampLimit, matchesCreated } from "./list.js"
+import { listLimit, matchesCreated } from "./list.js"
 import { queryParams } from "./params.js"
 import type { AccountState, InvoiceRecord } from "./state.js"
 
@@ -114,7 +114,7 @@ export const invoicePaymentHandlers = (services: Services): Record<string, Opera
         record === null
       )
     }
-    const limit = clampLimit(params.limit)
+    const limit = listLimit(params.limit)
     let data: RecordValue[]
     let hasMore: boolean
     if (before !== -1) {

@@ -34,61 +34,9 @@ export function normalizeErrorMessage(message: string): string {
     .trim();
 }
 
-/**
- * Normalize error messages for differential comparison.
- * Keeps category-defining prefixes; strips engine-specific detail that SQLite
- * versions legitimately vary on (column lists after UNIQUE/CHECK, etc.).
- */
+/** Only driver class prefixes and whitespace are normalized; SQL identifiers remain significant. */
 export function normalizeErrorMessageForCompare(message: string): string {
-  const msg = normalizeErrorMessage(message);
-  const lower = msg.toLowerCase();
-
-  if (lower.startsWith("unique constraint failed")) {
-    return "UNIQUE constraint failed";
-  }
-  if (lower.startsWith("primary key constraint failed")) {
-    return "PRIMARY KEY constraint failed";
-  }
-  if (lower.startsWith("not null constraint failed")) {
-    return "NOT NULL constraint failed";
-  }
-  if (lower.startsWith("check constraint failed")) {
-    return "CHECK constraint failed";
-  }
-  if (lower.startsWith("foreign key constraint failed")) {
-    return "FOREIGN KEY constraint failed";
-  }
-  if (lower.includes("cannot store") && lower.includes("column")) {
-    return "cannot store value in STRICT column";
-  }
-  if (lower.startsWith("unknown datatype")) {
-    return "unknown datatype";
-  }
-  if (/selects to the left and right of .+ do not have the same number of result columns/.test(lower)) {
-    return "compound select column count mismatch";
-  }
-  if (lower.startsWith("cannot drop primary key") || lower.startsWith("cannot drop column")) {
-    return "cannot drop column";
-  }
-  if (lower.startsWith("misuse of window function") || lower.includes("window expression requires window")) {
-    return "misuse of window function";
-  }
-  if (lower.startsWith("no such column")) {
-    return "no such column";
-  }
-  if (lower.startsWith("no such table")) {
-    return "no such table";
-  }
-  if (/syntax error|unexpected token|near "/.test(lower)) {
-    return "syntax error";
-  }
-  if (lower.startsWith("unrecognized token")) {
-    return "unrecognized token";
-  }
-  if (lower.startsWith("datatype mismatch")) {
-    return "datatype mismatch";
-  }
-  return msg;
+  return normalizeErrorMessage(message);
 }
 
 export function categorizeErrorMessage(message: string): ErrorCategory {
@@ -328,8 +276,8 @@ export interface CompareOptions {
   /** Skip inTransaction comparison. */
   ignoreSession?: boolean;
   /**
-   * Error message comparison: A = exact (after SqliteError prefix strip);
-   * B = prefix-normalized (UNIQUE/CHECK/no such table, …).
+   * Legacy option names: both A and B preserve the full message after stripping
+   * only driver class prefixes and normalizing whitespace.
    */
   messageTier?: "A" | "B";
   /** Skip sqliteCode comparison when either side is missing a code. */
@@ -405,6 +353,21 @@ export function deepCompareResults(
 
   if (na.rows.length !== nb.rows.length) {
     return { equal: false, reason: `row count mismatch: ${na.rows.length} vs ${nb.rows.length}` };
+  }
+
+  if (a.cellSignatures || b.cellSignatures) {
+    if (!a.cellSignatures || !b.cellSignatures) return { equal: false, reason: "missing SQL cell signatures" };
+    for (let r = 0; r < na.rows.length; r++) {
+      for (let c = 0; c < na.rows[r]!.length; c++) {
+        const sa = a.cellSignatures[r]?.[c];
+        const sb = b.cellSignatures[r]?.[c];
+        if (!sa || !sb || sa[0] !== sb[0])
+          return { equal: false, reason: `storage class mismatch at row ${r}, column ${c}: ${sa?.[0]} vs ${sb?.[0]}` };
+        if (sa[1] !== sb[1] && !(realEpsilon !== undefined && sa[0] === "real")) {
+          return { equal: false, reason: `SQL quote mismatch at row ${r}, column ${c}: ${sa[1]} vs ${sb[1]}` };
+        }
+      }
+    }
   }
 
   for (let r = 0; r < na.rows.length; r++) {

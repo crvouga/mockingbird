@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { ParityError, parity } from "@crvouga/mockingbird-parity"
+import { ParityError, type ParityOptions, parity } from "@crvouga/mockingbird-parity"
 import { fcParameters } from "@crvouga/mockingbird-testing"
 import fc from "fast-check"
 import { DailyAPI, document, supportedOperationIds } from "./src/index.js"
@@ -15,7 +15,7 @@ describe("DailyAPI", () => {
     "self-parity: independent instances agree on every random walk and conform to the spec",
     async () => {
       const reference = new DailyAPI({ now })
-      const report = await parity({
+      const options: ParityOptions = {
         provider: "daily",
         spec: document,
         real: {
@@ -33,15 +33,34 @@ describe("DailyAPI", () => {
           await reference.reset()
         },
         includeUnsafe: true,
-        numRuns: params.numRuns ?? 25,
-        maxCommands: 20,
         latencyToleranceMs: 1_000,
-        ...(params.seed === undefined ? {} : { seed: params.seed }),
         env: process.env,
         sleep: async () => {},
         log: () => {},
+      }
+      const report = await parity({
+        ...options,
+        numRuns: params.numRuns ?? 25,
+        maxCommands: 20,
+        ...(params.seed === undefined ? {} : { seed: params.seed }),
       })
       expect(report.walks).toBeGreaterThan(0)
+      // Random walks can omit an operation. Fill those gaps with reproducible focused
+      // walks, retaining both the unrestricted random checks and full coverage assertion.
+      for (const operationId of supportedOperationIds) {
+        if (report.exercised[operationId]) continue
+        const focused = await parity({
+          ...options,
+          only: [operationId],
+          numRuns: 5,
+          maxCommands: 1,
+          missingProbability: 1,
+          seed: 42,
+          env: {},
+        })
+        expect(focused.exercised[operationId]).toBeGreaterThan(0)
+        Object.assign(report.exercised, focused.exercised)
+      }
       expect(Object.keys(report.exercised).sort()).toEqual([...supportedOperationIds].sort())
     },
     { timeout: 120_000 },

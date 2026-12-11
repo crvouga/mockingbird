@@ -91,7 +91,7 @@ export type GoogleAdsRuntimeOptions = Omit<
   "now" | "namespace" | "publicNamespace"
 > & {
   adminPrefix?: string
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminKey?: string
   /** Admin controls to boot with: clock, latency, faults, seed, a starting snapshot. */

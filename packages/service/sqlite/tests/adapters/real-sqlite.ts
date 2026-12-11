@@ -1,5 +1,6 @@
 import { Database as BunDatabase, SQLiteError } from "bun:sqlite";
 import { okResult } from "../harness/assert.ts";
+import type { CellSignature } from "../harness/cell-signatures.ts";
 import {
   categorizeErrorMessage,
   normalizeError,
@@ -94,7 +95,7 @@ class RealSqliteStatement implements ContractStatement {
           inTransaction: shaped.inTransaction,
         });
       }
-      return okResult(
+      const result = okResult(
         shaped.columns,
         [shaped.rows[0]!],
         shaped.changes,
@@ -102,6 +103,8 @@ class RealSqliteStatement implements ContractStatement {
         shaped.values ? [shaped.values[0]!] : undefined,
         { totalChanges: shaped.totalChanges, inTransaction: shaped.inTransaction },
       );
+      result.cellSignatures = shaped.cellSignatures?.slice(0, 1);
+      return result;
     } catch (error) {
       return this.adapter.mapStep(error);
     }
@@ -125,8 +128,8 @@ export class RealSqliteAdapter implements ContractDb {
    * the `total_changes()` delta, which also counts trigger and foreign key writes; SQLite's own
    * `changes()` does not, and newer Bun agrees with it.
    */
-  recordRun(reported: number, lastInsertRowid: number | bigint): number {
-    this.lastChanges = reported === 0 ? 0 : Math.min(reported, this.readChanges());
+  recordRun(_reported: number, lastInsertRowid: number | bigint): number {
+    this.lastChanges = this.readChanges();
     this.lastInsertRowid = lastInsertRowid;
     return this.lastChanges;
   }
@@ -150,17 +153,25 @@ export class RealSqliteAdapter implements ContractDb {
 
   shapeStatementResult(stmt: ReturnType<BunDatabase["prepare"]>, params?: SqlValue[]): QueryResult {
     const columns = columnNamesFromStatement(stmt);
-    let typeWidth = 0;
-    try {
-      typeWidth = Array.isArray(stmt.columnTypes) ? stmt.columnTypes.length : 0;
-    } catch {
-      typeWidth = 0;
-    }
-
+    // Bun's safeIntegers keeps every SQLITE_INTEGER as bigint while SQLITE_FLOAT
+    // remains number, including whole-valued REALs. Rebinding the typed cell to
+    // SQLite's typeof()/quote() is lossless and does not execute the query twice.
+    stmt.safeIntegers(true);
     const rawValues = params && params.length > 0 ? stmt.values(...(params as never[])) : stmt.values();
-    const valueRows = (rawValues ? [...rawValues] : []) as SqlValue[][];
+    const signatures: CellSignature[][] = [];
+    const valueRows = ((rawValues ?? []) as SqlValue[][]).map((row) => {
+      const cells: CellSignature[] = [];
+      const values = row.map((value) => {
+        const expr = typeof value === "number" ? "CAST(?1 AS REAL)" : "?1";
+        const pair = this.db.query(`SELECT typeof(${expr}), quote(${expr})`).values(value as never)[0]!;
+        cells.push([String(pair[0]), String(pair[1])]);
+        return typeof value === "bigint" && Number.isSafeInteger(Number(value)) ? Number(value) : value;
+      });
+      signatures.push(cells);
+      return values;
+    });
 
-    const width = Math.max(typeWidth, valueRows[0]?.length ?? 0, columns.length);
+    const width = Math.max(valueRows[0]?.length ?? 0, columns.length);
     const resolvedColumns = columns.length > 0 ? columns : Array.from({ length: width }, (_, i) => `column${i}`);
     const rows = valueRows.map((values) => {
       const object: Record<string, SqlValue> = {};
@@ -170,7 +181,7 @@ export class RealSqliteAdapter implements ContractDb {
       }
       return object;
     });
-    return okWithSession(
+    const result = okWithSession(
       resolvedColumns,
       rows,
       this.lastChanges,
@@ -179,6 +190,8 @@ export class RealSqliteAdapter implements ContractDb {
       this.txnOpen,
       valueRows,
     );
+    result.cellSignatures = signatures;
+    return result;
   }
 
   exec(sql: string, params?: SqlValue[]): QueryResult {

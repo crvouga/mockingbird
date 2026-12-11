@@ -1,10 +1,11 @@
 import type { Relation, RelColumn } from "../executor/relation.ts";
 import type { EngineCtx } from "../expressions/context.ts";
-import { numericFromBigInt } from "../types/numeric.ts";
 import type { DatabaseState } from "../storage/database-state.ts";
+import { numericFromBigInt } from "../types/numeric.ts";
 import type { Datum, TypeId } from "../types/value.ts";
-import { AVAILABLE_EXTENSIONS, installedExtension, installedExtensions } from "./extensions.ts";
 import { isExtensionView } from "./extension-views.ts";
+import { AVAILABLE_EXTENSIONS, installedExtension, installedExtensions } from "./extensions.ts";
+import { hypotheticalIndexesRelation } from "./hypothetical.ts";
 
 type ColSpec = readonly [name: string, type: TypeId];
 
@@ -239,5 +240,6 @@ function pgStatStatementsInfo(state: DatabaseState): Relation {
 /** A view an installed extension owns in `schema`, or null. */
 export function extensionViewRelation(ctx: EngineCtx, schema: string, name: string): Relation | null {
   if (!isExtensionView(ctx.state, schema, name)) return null;
+  if (name === "hypopg_list_indexes") return hypotheticalIndexesRelation(ctx);
   return name === "pg_stat_statements" ? pgStatStatements(ctx) : pgStatStatementsInfo(ctx.state);
 }

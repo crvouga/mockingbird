@@ -311,3 +311,53 @@ pagination, real access control, rulesets, rate quotas or network-loss guarantee
 
 
 Added vendor routes are checked against the pinned Emulate 0.12.1 npm package and licensed provider regression tests. Native fixture, namespace, checkpoint, branch and clock checks run separately. This is offline package evidence, not live vendor proof. See [coverage audit](../../../docs/EMULATE_COVERAGE.md) for the pinned source, coverage gate, reviewed differences and exact commands.
+
+## Issue audit #1006–#1011: documentation-backed fallback
+
+Context7 was unavailable in this agent's tool inventory. Read the official immutable
+[2026-03-10 OpenAPI source](https://raw.githubusercontent.com/github/rest-api-description/c6721f32a17a71397ae46be21be90d7f1a173b6e/descriptions/api.github.com/api.github.com.2026-03-10.json)
+and these official pages with the selected API version where the site supports it:
+
+- #1006: [authentication failures](https://docs.github.com/en/rest/authentication/authenticating-to-the-rest-api?apiVersion=2026-03-10#failed-login-limit)
+  and [private-resource concealment](https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api?apiVersion=2026-03-10#404-not-found-for-an-existing-resource).
+  Invalid credentials are 401; inaccessible private resources are concealed. Explicit
+  fixture token maps opt into rejection; omitted maps deliberately retain permissive
+  compatibility. The vendor cannot validate inert local fixture strings.
+- #1007: [conditional requests](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api?apiVersion=2026-03-10#use-conditional-requests-if-appropriate),
+  [rate-limit headers and quotas](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api?apiVersion=2026-03-10),
+  and [GET /rate_limit](https://docs.github.com/en/rest/rate-limit/rate-limit?apiVersion=2026-03-10#get-rate-limit-status-for-the-authenticated-user).
+  These support authenticated 304 exemptions, rate_limit exemptions, and header
+  meanings. Exact counters, reset boundaries, ETag algorithm and unsupported quota
+  families remain an explicit synthetic profile.
+- #1008: [validation errors](https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api?apiVersion=2026-03-10#validation-failed),
+  [create issue](https://docs.github.com/en/rest/issues/issues?apiVersion=2026-03-10#create-an-issue),
+  [get issue](https://docs.github.com/en/rest/issues/issues?apiVersion=2026-03-10#get-an-issue),
+  and [search issues](https://docs.github.com/en/rest/search/search?apiVersion=2026-03-10#search-issues-and-pull-requests).
+  The schema supports detailed validation errors; exact selected missing/empty-title
+  and missing-query wording comes from the report and is **not live-confirmed**.
+- #1009: [list repository issues](https://docs.github.com/en/rest/issues/issues?apiVersion=2026-03-10#list-repository-issues).
+  The versioned schema explicitly says every PR is an issue, identifies the
+  `pull_request` marker, and distinguishes issue IDs from PR IDs.
+- #1010: [time zones](https://docs.github.com/en/rest/using-the-rest-api/timezones-and-the-rest-api?apiVersion=2026-03-10)
+  requires returned UTC ISO 8601 timestamps. Versioned issue/PR schema examples use
+  whole seconds. Truncation is the tested chosen profile; examples alone do not
+  establish universal precision for every upstream field.
+- #1011: [non-code search syntax](https://docs.github.com/en/search-github/getting-started-with-searching-on-github/understanding-the-search-syntax)
+  and the versioned search endpoint above. These establish keywords, qualifiers and
+  quoted phrases, but not GitHub's full tokenizer. Unicode word boundaries and
+  contiguous phrase tokens are a deterministic **best guess, not oracle-verified**.
+
+Eight initial package regressions failed before edits, covering all six reports.
+The expanded ten-test scenario corpus covers both native and expanded auth surfaces,
+credential reset, private 404s, conditional polling after edits/deletion, quota
+namespace/Timeline/reset behavior, error details without issue creation, mixed
+issue/PR paging and lifecycle, timestamp preservation/since, and term/phrase filtering.
+No live token or oracle access was requested, no live request replay was performed,
+and no external resources or notifications were created for these changes. Earlier
+US-030 live evidence remains scoped to its own observed ref/PR projections.
+
+The pinned emulate 0.12.1 package predates these corrections. Its missing status/error
+fields and static rate-limit response are deliberately recorded as exact reviewed
+shape differences, not accepted as vendor authority. Its adapted private-access and
+App timestamp assertions now check the corrected profile. Full fallback details and
+unsupported behavior are in [COMPATIBILITY.md](COMPATIBILITY.md).

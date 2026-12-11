@@ -158,7 +158,7 @@ function sortIssues(
     const bs = String(bv);
     if (as < bs) return -1 * mul;
     if (as > bs) return 1 * mul;
-    return 0;
+    return (a.number - b.number) * mul;
   });
   return sorted;
 }
@@ -214,7 +214,7 @@ export function issuesRoutes({ app, store, webhooks, baseUrl }: RouteContext): v
     const { page, per_page } = parsePagination(c);
     const { state, labelNames, sort, direction, milestoneQ, assigneeQ, creatorQ, sinceQ } = parseIssueListFilters(c);
 
-    let list = gh.issues.findBy("repo_id", repo.id).filter((i) => !i.is_pull_request);
+    let list = gh.issues.findBy("repo_id", repo.id);
 
     if (state === "open") list = list.filter((i) => i.state === "open");
     else if (state === "closed") list = list.filter((i) => i.state === "closed");
@@ -265,7 +265,7 @@ export function issuesRoutes({ app, store, webhooks, baseUrl }: RouteContext): v
     }
 
     if (sinceQ) {
-      list = list.filter((i) => i.updated_at >= sinceQ);
+      list = list.filter((i) => Date.parse(i.updated_at) > Date.parse(sinceQ));
     }
 
     list = sortIssues(list, sort, direction);
@@ -290,8 +290,11 @@ export function issuesRoutes({ app, store, webhooks, baseUrl }: RouteContext): v
     const body = await parseJsonBody(c);
 
     const title = body.title;
+    if (title === undefined) {
+      throw new ApiError(422, 'Invalid request.\n\n"title" wasn\'t supplied.');
+    }
     if (typeof title !== "string" || !title.trim()) {
-      throw new ApiError(422, "Validation failed");
+      throw new ApiError(422, "Validation Failed", [{ resource: "Issue", field: "title", code: typeof title === "string" ? "missing_field" : "invalid" }]);
     }
 
     const issueBody = typeof body.body === "string" || body.body === null ? (body.body as string | null) : null;

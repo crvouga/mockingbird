@@ -65,10 +65,12 @@ export type Priced = {
   quantity: number
   /** `include_in_totals: false` preview items are listed but not summed. */
   counted?: boolean
+  /** Trial signup lines do not charge until the first paid billing period. */
+  free?: boolean
 }
 
 export const previewLineItem = (item: Priced, countryCode: string | null): PreviewLineItem => {
-  const unit = unitAmount(item.price, countryCode)
+  const unit = item.free ? 0 : unitAmount(item.price, countryCode)
   return {
     price_id: item.price.id,
     quantity: item.quantity,

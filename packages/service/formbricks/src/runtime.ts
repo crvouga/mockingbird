@@ -107,7 +107,7 @@ type WebhookHubOptionsSubset = {
 
 export type FormbricksRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

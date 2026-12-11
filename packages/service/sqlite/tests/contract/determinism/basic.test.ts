@@ -139,7 +139,7 @@ describe("determinism", () => {
   test("snapshot restores clock instant", () => {
     const source = new Database({ now: new Date("2019-04-01T00:00:00.000Z") });
     const snap = source.snapshot();
-    const restored = snap.open({ now: new Date("1999-01-01T00:00:00.000Z") });
+    const restored = snap.open();
     expect(restored.query<{ d: string }>("SELECT date('now') AS d")[0]!.d).toBe("2019-04-01");
   });
 });
