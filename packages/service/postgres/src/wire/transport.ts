@@ -140,6 +140,26 @@ const hostSession = (cluster: Cluster): Session => ({
 
 /** Create a wire-protocol server that accepts connections from {@link WireServer.accept}. */
 export const createWireServer = async (options: WireServerOptions = {}): Promise<WireServer> => {
+  const durable = durableOptions(options.durable);
+  const image = durable ? await durable.storage.read() : null;
+  const { server, durability } = assemble(options, durable, image);
+  // An empty storage is initialised with the starting state, so the first restart finds a cluster.
+  if (durability && !image) await durability.persist("all");
+  return server;
+};
+
+/**
+ * {@link createWireServer} without durable storage, which is the only part that has to wait: for a
+ * host that builds its server in a constructor or another synchronous path.
+ */
+export const openWireServer = (options: Omit<WireServerOptions, "durable"> = {}): WireServer =>
+  assemble(options, null, null).server;
+
+const assemble = (
+  options: WireServerOptions,
+  durable: ReturnType<typeof durableOptions>,
+  image: Awaited<ReturnType<DurableStorage["read"]>> | null,
+): { server: WireServer; durability: Durability | null } => {
   const auth = options.auth ?? (options.password !== undefined ? "scram-sha-256" : "trust");
   if (auth !== "trust" && auth !== "scram-sha-256")
     throw new Error(`createWireServer: unsupported auth ${String(auth)}`);
@@ -152,8 +172,6 @@ export const createWireServer = async (options: WireServerOptions = {}): Promise
   const scramCredentials = new ScramCredentialStore();
   const seed = isSnapshot(options.database) ? options.database.open() : (options.database ?? new Database());
   const initialName = options.databaseName ?? "postgres";
-  const durable = durableOptions(options.durable);
-  const image = durable ? await durable.storage.read() : null;
   const restored = image ? openImage(image, seed) : null;
   if (restored && !restored.has(initialName)) {
     throw new Error(
@@ -166,15 +184,13 @@ export const createWireServer = async (options: WireServerOptions = {}): Promise
   if (durable) {
     durability = new Durability(cluster, durable.storage, durable);
     cluster.durability = durability;
-    // An empty storage is initialised with the starting state, so the first restart finds a cluster.
     if (image) durability.adopt(image);
-    else await durability.persist("all");
   }
   const faults: ServerFaults = {};
   const connections = new Set<Connection>();
   let closed = false;
 
-  return {
+  const server: WireServer = {
     accept(stream) {
       // read before the socket can close: a closed Node socket forgets its addresses
       const addresses = socketAddresses(stream);
@@ -244,6 +260,7 @@ export const createWireServer = async (options: WireServerOptions = {}): Promise
       await durability?.idle();
     },
   };
+  return { server, durability };
 };
 
 export type { ServerFaults, ServerLog, ServerLogPhase } from "./connection.ts";

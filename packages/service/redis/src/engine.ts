@@ -651,8 +651,13 @@ export class Redis {
       this.controlPaused = false
     }
   }
-  snapshot(): object {
-    if (this.pendingCommands > 0) throw new Error("Redis is not quiescent")
+  /**
+   * Capture every database. Refuses while a command is running or blocked, unless `live`: each
+   * command applies in one step, so what is committed between them is consistent. A blocked
+   * command (`BRPOP`, a BullMQ worker) has changed nothing yet, and is not part of the snapshot.
+   */
+  snapshot({ live = false }: { live?: boolean } = {}): object {
+    if (!live && this.pendingCommands > 0) throw new Error("Redis is not quiescent")
     const handle = {}
     this.snapshots.set(handle, {
       dbs: this.dbs.map((db) => db.snapshot()),

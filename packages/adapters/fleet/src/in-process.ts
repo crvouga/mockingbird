@@ -6,10 +6,7 @@ import {
   inspectArchive,
   sealArchive,
 } from "@crvouga/mockingbird-core"
-import {
-  createNotificationHarness,
-  type NotificationHarness,
-} from "@crvouga/mockingbird-notifications"
+import type { NotificationHarness } from "@crvouga/mockingbird-notifications"
 import {
   type Clock,
   createClock,
@@ -18,18 +15,42 @@ import {
   type UpstreamOptions,
 } from "@crvouga/mockingbird-service"
 import { createAdmission, FleetAdmissionTimeout } from "./admission.js"
+import type { FleetConnection } from "./emulators.js"
+import {
+  attachClock,
+  createStateStore,
+  detachClock,
+  FLEET_RECORD,
+  type FleetPersistence,
+} from "./persistence.js"
 
+export {
+  type FleetConnection,
+  httpEmulator,
+  postgresEmulator,
+  redisEmulator,
+  sqliteEmulator,
+  webSocketConnection,
+} from "./emulators.js"
+export { isPublicHost, type RestrictedFetchOptions, restrictFetch } from "./outbound.js"
 export {
   mountedParticipant,
   postgresParticipant,
   redisParticipant,
   snapshotParticipant,
 } from "./participants.js"
+export { type FleetPersistence, FleetStateTooLarge, type FleetStorage } from "./persistence.js"
 
 /** Listener-free fleet host. All stateful traffic must pass through this coordinator. */
 export type InProcessRuntime = {
   dispose?(): void | Promise<void>
-  webhooks?: { pending(namespace: string): number } | undefined
+  webhooks?:
+    | {
+        pending(namespace: string): number
+        /** Told of every delivery that finishes, which changes state after the request is over. */
+        observeDeliveries?(listener: () => void): () => void
+      }
+    | undefined
   fetch(request: Request): Promise<Response>
   namespaces(): string[]
   namespaceOf?(request: Request): string
@@ -40,11 +61,18 @@ export type InProcessRuntime = {
     list(namespace?: string): { id: string }[]
     restore(id: string, namespace?: string): void
     delete(id: string, namespace?: string): boolean
+    /** Portable form of a named snapshot. Without both of these, named snapshots are not saved. */
+    export?(id: string, namespace?: string): unknown
+    // A method, so a runtime that takes its own document type is assignable.
+    import?(document: never, options?: { name?: string; namespace?: string }): unknown
   }
-  fleetSnapshot(namespace: string): object
+  /** `live`: capture what is committed now, even while webhooks or blocked commands wait. */
+  fleetSnapshot(namespace: string, options?: { live?: boolean }): object
   fleetExport(point: object): unknown
   fleetImport(namespace: string, document: unknown): object
   fleetRestore(point: object, namespace: string): void
+  /** Serve one client of a wire protocol. Resolves when it disconnects. */
+  accept?(connection: FleetConnection, namespace: string): Promise<void>
 }
 export type InProcessService = {
   /** Pin the installed package version for archive compatibility. */
@@ -74,8 +102,25 @@ export type InProcessFleetOptions<
   controlTimeoutMs?: number
   /** Factories must forward this transport to their webhook options. */
   fetch?: typeof globalThis.fetch
+  /**
+   * Keep every emulator's state in `storage`: it is read back when the emulator starts, and saved
+   * shortly after it changes. For a host that can be evicted or redeployed at any time.
+   */
+  persistence?: FleetPersistence
+  /**
+   * What a fleet-wide control (reset, clock, snapshot, …) does about a service nothing has used
+   * yet. `"start"` starts it. `"skip"` leaves it alone, since it is already at its boot state: the
+   * right choice for a fleet that offers many emulators and runs few. Default: `"skip"` with
+   * `persistence`, otherwise `"start"`.
+   */
+  idleServices?: "start" | "skip"
 }
 const json = (status: number, body: unknown) => Response.json(body, { status })
+const isAdmin = (definition: InProcessService, request: Request) => {
+  const prefix = definition.adminPrefix ?? "/__admin"
+  const { pathname } = new URL(request.url)
+  return pathname === prefix || pathname.startsWith(`${prefix}/`)
+}
 const unsupported = () =>
   json(501, {
     error: {
@@ -95,6 +140,7 @@ export function createFleet<S extends Record<string, InProcessService>>(
   const sourceId = crypto.randomUUID()
   let dashboard: NotificationHarness | undefined
   const active = new Map<string, number>()
+  const connections = new Map<string, number>()
   const startedAt = new Date().toISOString()
   const namespaces = new Map<
     string,
@@ -109,8 +155,13 @@ export function createFleet<S extends Record<string, InProcessService>>(
       createdAt: string
       values: Map<string, unknown>
       clock: ReturnType<Clock["state"]>
+      /** Taken of the whole fleet, so restoring it also resets a service started since. */
+      complete: boolean
     }
   >()
+  const skipIdle = (options.idleServices ?? (options.persistence ? "skip" : "start")) === "skip"
+  /** Whether a service holds anything: it is running, or it was saved by an earlier process. */
+  const inUse = (name: string) => runtimes.has(name) || store?.has(name) === true
   const remember = (namespace: string) => {
     let state = namespaces.get(namespace)
     if (!state) {
@@ -149,6 +200,7 @@ export function createFleet<S extends Record<string, InProcessService>>(
     ),
   })
   const select = (input: Record<string, unknown>) => {
+    if (input.services === undefined && skipIdle) return [...definitions.keys()].filter(inUse)
     const selected = input.services ?? [...definitions.keys()]
     if (
       !Array.isArray(selected) ||
@@ -162,7 +214,7 @@ export function createFleet<S extends Record<string, InProcessService>>(
     let clock = clocks.get(namespace)
     if (!clock) {
       clock = createClock()
-      const first = entries[0]?.[0]
+      const first = skipIdle ? [...definitions.keys()].find(inUse) : entries[0]?.[0]
       if (first) {
         const response = await clockRequest(first, namespace)
         if (!response.ok) throw new Error(`clock control rejected by ${first}`)
@@ -172,9 +224,14 @@ export function createFleet<S extends Record<string, InProcessService>>(
     }
     return clock
   }
-  const clockRequest = async (name: string, namespace: string, body?: Record<string, unknown>) => {
+  const clockRequest = async (
+    name: string,
+    namespace: string,
+    body?: Record<string, unknown>,
+    instance?: InProcessRuntime,
+  ) => {
     const definition = definitions.get(name) as InProcessService
-    return (await runtime(name)).fetch(
+    return (instance ?? (await runtime(name))).fetch(
       new Request(`http://fleet.internal${definition.adminPrefix ?? "/__admin"}/clock`, {
         method: body ? "POST" : "GET",
         headers: {
@@ -203,10 +260,90 @@ export function createFleet<S extends Record<string, InProcessService>>(
   const definitions = new Map(entries)
   const runtimes = new Map<string, Promise<InProcessRuntime>>()
   const resolved = new WeakMap<Promise<InProcessRuntime>, InProcessRuntime>()
+  const settledFailures = new WeakSet<Promise<InProcessRuntime>>()
   const failures = new Map<string, string>()
   const cleanupFailures = new Map<string, string>()
   const admission = createAdmission(options.controlTimeoutMs ?? 30000)
+  const store = options.persistence
+    ? createStateStore({
+        ...options.persistence,
+        instance: (name) => {
+          const promise = runtimes.get(name)
+          return promise && resolved.get(promise)
+        },
+        version: (name) => definitions.get(name)?.version ?? "",
+        adminPrefix: (name) => definitions.get(name)?.adminPrefix ?? "/__admin",
+        adminKey: (name) => definitions.get(name)?.adminKey,
+        admit: () => admission.read(),
+        captureFleet: () => ({
+          format: "mockingbird.fleet-state/v1",
+          namespaces: [...namespaces],
+          clocks: [...clocks].map(([namespace, clock]) => [
+            namespace,
+            detachClock({ clock: clock.state() }),
+          ]),
+          checkpoints: [...checkpoints].map(([id, point]) => [
+            id,
+            { ...point, values: [...point.values] },
+          ]),
+        }),
+        restoreFleet: (document) => {
+          const state = document as {
+            format?: unknown
+            namespaces: [string, NonNullable<ReturnType<typeof namespaces.get>>][]
+            clocks: [string, unknown][]
+            checkpoints: [
+              string,
+              Omit<NonNullable<ReturnType<typeof checkpoints.get>>, "values"> & {
+                values: [string, unknown][]
+              },
+            ][]
+          }
+          if (state?.format !== "mockingbird.fleet-state/v1")
+            throw new Error("unsupported saved fleet state")
+          for (const [namespace, entry] of state.namespaces) namespaces.set(namespace, entry)
+          for (const [namespace, saved] of state.clocks) {
+            const clock = createClock()
+            restoreClock(clock, (attachClock(saved) as { clock: ReturnType<Clock["state"]> }).clock)
+            clocks.set(namespace, clock)
+          }
+          for (const [id, point] of state.checkpoints)
+            checkpoints.set(id, { ...point, values: new Map(point.values) })
+        },
+      })
+    : undefined
+  /** A control changed something: save every running service, and the fleet's own record. */
+  const touchAll = () => {
+    if (!store) return
+    for (const name of runtimes.keys()) store.touch(name)
+    store.touch(FLEET_RECORD)
+  }
+  /** Start a service, with the state an earlier process saved, or else at the fleet's clock. */
+  async function start(name: string, definition: InProcessService): Promise<InProcessRuntime> {
+    await store?.hydrate()
+    let instance = await boot(name, definition)
+    let restored = false
+    try {
+      restored = (await store?.restore(name, instance)) ?? false
+    } catch (error) {
+      await disposeRuntime(name, instance)
+      store?.report(error, { service: name, phase: "restore" })
+      if (options.persistence?.onRestoreError !== "empty")
+        throw new Error("saved state could not be restored", { cause: error })
+      instance = await boot(name, definition)
+    }
+    // A skipped service has missed every clock control so far.
+    if (skipIdle && !restored)
+      for (const [namespace, clock] of clocks) {
+        const { now, frozen, offsetMs } = clock.state()
+        if (frozen || Math.abs(offsetMs) >= 50)
+          await clockRequest(name, namespace, { set: now, freeze: frozen }, instance)
+      }
+    instance.webhooks?.observeDeliveries?.(() => store?.touch(name))
+    return instance
+  }
   async function exclusive<T>(work: () => Promise<T>): Promise<T> {
+    await store?.hydrate()
     const release = await admission.write()
     try {
       return await work()
@@ -226,9 +363,13 @@ export function createFleet<S extends Record<string, InProcessService>>(
     const definition = definitions.get(name)
     if (!definition) throw new Error(`unknown service: ${name}`)
     let promise = runtimes.get(name)
-    if (!promise) {
+    // What failed may have been a module that did not load, or storage that did not answer. A
+    // durable host has no one to restart it, so the next request tries again.
+    const retrying =
+      store !== undefined && failures.has(name) && !(promise && resolved.has(promise))
+    if (!promise || (retrying && settledFailures.has(promise))) {
       promise = Promise.resolve()
-        .then(() => boot(name, definition))
+        .then(() => start(name, definition))
         .catch((error: unknown) => {
           failures.set(name, error instanceof Error ? error.message : "factory failed")
           throw error
@@ -236,8 +377,11 @@ export function createFleet<S extends Record<string, InProcessService>>(
       runtimes.set(name, promise)
       const pending = promise
       void pending.then(
-        (instance) => resolved.set(pending, instance),
-        () => {},
+        (instance) => {
+          resolved.set(pending, instance)
+          if (retrying) failures.delete(name)
+        },
+        () => settledFailures.add(pending),
       )
     }
     return promise
@@ -261,7 +405,7 @@ export function createFleet<S extends Record<string, InProcessService>>(
   async function capture(): Promise<InProcessArchive> {
     const services: InProcessArchive["services"] = {}
     for (const [name, definition] of entries) {
-      const existing = runtimes.get(name)
+      const existing = runtimes.get(name) ?? (store?.has(name) ? runtime(name) : undefined)
       if (!existing) {
         services[name] = { version: definition.version, state: null }
         continue
@@ -377,9 +521,11 @@ export function createFleet<S extends Record<string, InProcessService>>(
     }
     const retired = new Map(runtimes)
     runtimes.clear()
-    for (const [name, instance] of staged) {
-      runtimes.set(name, instance)
-      resolved.set(instance, await instance)
+    for (const [name, promise] of staged) {
+      runtimes.set(name, promise)
+      const instance = await promise
+      resolved.set(promise, instance)
+      instance.webhooks?.observeDeliveries?.(() => store?.touch(name))
     }
     failures.clear()
     for (const saved of Object.values(archive.services))
@@ -398,6 +544,11 @@ export function createFleet<S extends Record<string, InProcessService>>(
         clocks.set(namespace, clock)
       }
     }
+    if (store) {
+      // What the archive holds no state for is back at its boot state.
+      for (const name of definitions.keys()) if (!staged.has(name)) await store.forget(name)
+      touchAll()
+    }
     // State has committed. Cleanup errors cannot truthfully be described as rollback;
     // return them explicitly and retain diagnostics in status.
     const cleanupErrors = await dispose(retired)
@@ -405,7 +556,8 @@ export function createFleet<S extends Record<string, InProcessService>>(
   }
 
   async function fetchService(name: string, request: Request): Promise<Response> {
-    if (!definitions.has(name)) return json(404, { error: "unknown service" })
+    const definition = definitions.get(name)
+    if (!definition) return json(404, { error: "unknown service" })
     const unlock = await admission.read()
     let activeKey = `${name}\0${request.headers.get("x-mockingbird-namespace") ?? "default"}`
     active.set(activeKey, (active.get(activeKey) ?? 0) + 1)
@@ -438,7 +590,20 @@ export function createFleet<S extends Record<string, InProcessService>>(
         active.set(key, (active.get(key) ?? 0) + 1)
       }
       remember(namespace).activityAt = Date.now()
+      if (store?.full(name) && !isAdmin(definition, request)) {
+        release()
+        return json(507, {
+          error: {
+            type: "mockingbird_state_limit",
+            service: name,
+            message: `${name} holds more than ${store.limit} bytes of compressed state; reset it to go on`,
+          },
+        })
+      }
+      const setting = store && (await store.settingOf(name, request, () => namespace))
       const response = await instance.fetch(request)
+      if (response.ok) store?.keepSetting(name, setting)
+      store?.touch(name)
       if (!response.body) {
         release()
         return response
@@ -450,6 +615,7 @@ export function createFleet<S extends Record<string, InProcessService>>(
             const next = await reader.read()
             if (next.done) {
               controller.close()
+              store?.touch(name)
               release()
             } else controller.enqueue(next.value)
           } catch (error) {
@@ -551,6 +717,39 @@ export function createFleet<S extends Record<string, InProcessService>>(
       }
     }
     return { format: "mockingbird.in-process/v1", services }
+  }
+  /** Serve one client of a wire protocol (Postgres, Redis). Resolves when it disconnects. */
+  async function connect(
+    name: string,
+    connection: FleetConnection,
+    { namespace = "default" }: { namespace?: string } = {},
+  ): Promise<void> {
+    if (!/^[A-Za-z0-9_.-]{1,64}$/.test(namespace)) throw new Error("invalid namespace")
+    const instance = await shared(() => runtime(name))
+    if (!instance.accept) throw new Error(`${name} does not take connections`)
+    if (store?.full(name)) throw new Error(`${name} holds too much state; reset it to go on`)
+    const key = `${name}\0${namespace}`
+    connections.set(key, (connections.get(key) ?? 0) + 1)
+    remember(namespace).activityAt = Date.now()
+    // A connection outlives many saves, so its traffic is what says something may have changed.
+    const watch = () =>
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          store?.touch(name)
+          controller.enqueue(chunk)
+        },
+      })
+    const outgoing = watch()
+    void outgoing.readable.pipeTo(connection.writable).catch(() => {})
+    try {
+      await instance.accept(
+        { readable: connection.readable.pipeThrough(watch()), writable: outgoing.writable },
+        namespace,
+      )
+    } finally {
+      connections.set(key, (connections.get(key) ?? 1) - 1)
+      store?.touch(name)
+    }
   }
   async function handleControl(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname
@@ -710,7 +909,7 @@ export function createFleet<S extends Record<string, InProcessService>>(
         busy ||= activeRequests > 0 || pendingWebhooks > 0
         services[name] = {
           activeRequests,
-          activeConnections: 0,
+          activeConnections: connections.get(`${name}\0${namespace}`) ?? 0,
           blockedCommands: 0,
           pendingJobs: 0,
           pendingWebhooks,
@@ -836,6 +1035,8 @@ export function createFleet<S extends Record<string, InProcessService>>(
               return json(200, { status: "deleted", id: pointId })
             }
             names = [...saved.values.keys()]
+            if (skipIdle && saved.complete)
+              names = [...new Set([...names, ...[...definitions.keys()].filter(inUse)])]
           }
           const baseline =
             typeof input.baseline === "string" ? checkpoints.get(input.baseline) : undefined
@@ -906,6 +1107,9 @@ export function createFleet<S extends Record<string, InProcessService>>(
                   offsetMs: number
                 }
                 result = { now: state.now, frozen: state.frozen, offsetMs: state.offsetMs }
+              } else if (restoring && saved && !saved.values.has(name)) {
+                await instance.reset(namespace)
+                store?.forgetSettings(name, namespace)
               } else if (restoring && saved) {
                 instance.fleetRestore(
                   instance.fleetImport(namespace, saved.values.get(name)),
@@ -917,14 +1121,19 @@ export function createFleet<S extends Record<string, InProcessService>>(
                   structuredClone(instance.fleetExport(instance.fleetSnapshot(namespace))),
                 )
                 result = { checkpoint: `${snapshotId}:${name}` }
-              } else if (droppingNamespace) await instance.dropNamespace(namespace)
-              else if (creatingNamespace) {
+              } else if (droppingNamespace) {
+                await instance.dropNamespace(namespace)
+                store?.forgetSettings(name, namespace)
+              } else if (creatingNamespace) {
                 if (baseline?.values.has(name))
                   instance.fleetRestore(
                     instance.fleetImport(namespace, baseline.values.get(name)),
                     namespace,
                   )
-              } else await instance.reset(namespace)
+              } else {
+                await instance.reset(namespace)
+                store?.forgetSettings(name, namespace)
+              }
               results[name] = clockRead
                 ? result
                 : { status: "ok", ...(result === undefined ? {} : { result }) }
@@ -944,6 +1153,7 @@ export function createFleet<S extends Record<string, InProcessService>>(
                 createdAt: new Date().toISOString(),
                 values,
                 clock: currentClock.state(),
+                complete: input.services === undefined,
               })
             if (droppingNamespace) {
               namespaces.delete(namespace)
@@ -952,7 +1162,12 @@ export function createFleet<S extends Record<string, InProcessService>>(
                 if (point.namespace === namespace) checkpoints.delete(id)
               return json(200, { status: "deleted", namespace })
             }
-            if (!isClock && !snapshot && !creatingNamespace && names.length === entries.length)
+            if (
+              !isClock &&
+              !snapshot &&
+              !creatingNamespace &&
+              (names.length === entries.length || (skipIdle && input.services === undefined))
+            )
               clocks.delete(namespace)
             remember(namespace)
             if (creatingNamespace) {
@@ -1030,7 +1245,10 @@ export function createFleet<S extends Record<string, InProcessService>>(
   }
   async function control(request: Request) {
     try {
-      return await handleControl(request)
+      await store?.hydrate()
+      const response = await handleControl(request)
+      if (response.ok && request.method !== "GET") touchAll()
+      return response
     } catch (error) {
       if (error instanceof FleetAdmissionTimeout) return json(409, { error: error.message })
       throw error
@@ -1047,12 +1265,16 @@ export function createFleet<S extends Record<string, InProcessService>>(
           work((await runtime(name)) as Awaited<ReturnType<S[K]["create"]>>),
         )
       } finally {
+        store?.touch(name)
         active.set(name, (active.get(name) ?? 1) - 1)
       }
     },
     async dashboard(options: { title?: string } = {}) {
       if (!dashboard) {
-        const { adminGateway } = await import("@crvouga/mockingbird-notifications/admin-gateway")
+        const [{ adminGateway }, { createNotificationHarness }] = await Promise.all([
+          import("@crvouga/mockingbird-notifications/admin-gateway"),
+          import("@crvouga/mockingbird-notifications"),
+        ])
         dashboard = createNotificationHarness({
           title: options.title ?? "Mockingbird",
           admin: adminGateway(),
@@ -1075,7 +1297,13 @@ export function createFleet<S extends Record<string, InProcessService>>(
       }
       return dashboard
     },
-    async dispose() {
+    /** Stop every service, saving what changed first unless `save` is `false`. */
+    async dispose({ save = true }: { save?: boolean } = {}) {
+      try {
+        if (save) await store?.flush()
+      } finally {
+        await store?.close()
+      }
       return exclusive(async () => {
         dashboard?.close()
         dashboard = undefined
@@ -1089,6 +1317,9 @@ export function createFleet<S extends Record<string, InProcessService>>(
     },
     exportArchive: () => exclusive(archive),
     fetch: fetchService,
+    connect,
+    /** Save everything that changed now, instead of shortly after. */
+    flush: async () => store?.flush(),
     control,
     status,
     export: () => exclusive(capture),

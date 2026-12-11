@@ -8,7 +8,7 @@ import {
 } from "@crvouga/mockingbird-core"
 import { listOperations, type OpenAPIDocument } from "@crvouga/mockingbird-openapi"
 import { clearNamespace, type SqliteClient } from "@crvouga/mockingbird-sqlite"
-import { type AdminBrand, adminUiRoutes } from "./admin-ui.js"
+import { type AdminBrandSource, adminUiRoutes } from "./admin-ui.js"
 import {
   type Clock,
   type ClockSource,
@@ -207,7 +207,7 @@ export type RuntimeOptions<T extends ServiceInstance> = {
    * this build; a service built on the shared `@crvouga/mockingbird-runtime` passes its own
    * (scripts/bundle-service-runtime.ts).
    */
-  adminBrand?: AdminBrand
+  adminBrand?: AdminBrandSource
   /**
    * The vendor credential a request carries (API key, token, account SID, AWS access key
    * id), for SDKs that cannot send `x-mockingbird-namespace`: a suite maps credentials to
@@ -309,8 +309,11 @@ export type ServiceRuntime<T extends ServiceInstance> = FetchAPI & {
    */
   namespaceClock(namespace?: string): Clock
   namespaceOf(request: Request): string
-  /** Opaque in-process checkpoint including records, controls and webhook history. */
-  fleetSnapshot(namespace: string): object
+  /**
+   * Opaque in-process checkpoint including records, controls and webhook history. Refuses while a
+   * webhook delivery is waiting, unless `live`: then it is captured too, and a restore resumes it.
+   */
+  fleetSnapshot(namespace: string, options?: { live?: boolean }): object
   fleetRestore(snapshot: unknown, namespace: string): void
   fleetExport(snapshot: unknown): SnapshotDocument
   fleetImport(namespace: string, document: unknown): object
@@ -999,7 +1002,7 @@ export const createRuntime = <T extends ServiceInstance>(
   })
 
   /** Everything a namespace is: records, clock, random streams, faults, latency, webhooks. */
-  const captureAll = (namespace: string): Kept => {
+  const captureAll = (namespace: string, live = false): Kept => {
     instance(namespace)
     const state = capture(namespace)
     return {
@@ -1007,7 +1010,7 @@ export const createRuntime = <T extends ServiceInstance>(
       clock: state.clock,
       rngState: state.rngState,
       controls: controls.snapshot(namespace),
-      webhooks: options.webhooks?.snapshot(namespace),
+      webhooks: options.webhooks?.snapshot(namespace, { live }),
       upstream: getUpstream(namespace),
     }
   }
@@ -1364,9 +1367,9 @@ export const createRuntime = <T extends ServiceInstance>(
         (credential !== undefined ? credentials.get(credential) : undefined) ?? DEFAULT_NAMESPACE
       )
     },
-    fleetSnapshot(namespace) {
+    fleetSnapshot(namespace, { live = false } = {}) {
       const handle = {}
-      fleetPoints.set(handle, { namespace, ...captureAll(namespace) })
+      fleetPoints.set(handle, { namespace, ...captureAll(namespace, live) })
       return handle
     },
     fleetRestore(handle, namespace) {

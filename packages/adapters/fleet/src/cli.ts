@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import type { EventEmitter } from "node:events"
-import { readFile } from "node:fs/promises"
+import { readFile, writeFile } from "node:fs/promises"
 import {
   createInstalledServiceLoader,
   fleetCommands,
@@ -11,6 +11,7 @@ import {
   runCli,
 } from "@crvouga/mockingbird-adapter-node"
 import { parse as parseYaml } from "yaml"
+import { fleetCatalog } from "./catalog.js"
 import { DASHBOARD_PORT } from "./dashboard.js"
 import { runFleetParity } from "./parity.js"
 import { startFleet } from "./start.js"
@@ -42,6 +43,26 @@ const main = () =>
       description: "Run and manage installed Mockingbird emulators",
       commands: {
         ...fleetCommands(load),
+        catalog: {
+          summary: "Write a module of the installed emulators, each loaded on first use",
+          options: {
+            out: { type: "string", description: "Module to write (default: standard output)" },
+            services: { type: "string", description: "Comma-separated names (default: all)" },
+            "project-root": { type: "string", description: "Consumer package root (default: cwd)" },
+          },
+          async run(values) {
+            const module = fleetCatalog({
+              projectRoot:
+                typeof values["project-root"] === "string" ? values["project-root"] : projectRoot,
+              ...(typeof values.services === "string"
+                ? { services: values.services.split(",").map((name) => name.trim()) }
+                : {}),
+            })
+            if (typeof values.out === "string") await writeFile(values.out, module)
+            else process.stdout.write(module)
+            return 0
+          },
+        },
         parity: {
           summary: "Compare an installed emulator against its live sandbox",
           options: {

@@ -3,7 +3,8 @@ import type { InProcessRuntime } from "./in-process.js"
 
 type Codec<T, Point> = {
   create(namespace: string): T
-  snapshot(value: T): Point
+  /** `live`: capture what is committed, whatever is still running or blocked. */
+  snapshot(value: T, options?: { live?: boolean }): Point
   restore(value: T, point: Point): T
   encode(value: T, point: Point): unknown
   decode(value: T, document: unknown): Point
@@ -69,8 +70,8 @@ export function snapshotParticipant<T, Point>(codec: Codec<T, Point>) {
         runtime.fleetRestore(handle, namespace)
       },
     },
-    fleetSnapshot: (namespace) =>
-      point(namespace, codec.encode(value(namespace), codec.snapshot(value(namespace)))),
+    fleetSnapshot: (namespace, options) =>
+      point(namespace, codec.encode(value(namespace), codec.snapshot(value(namespace), options))),
     fleetExport(handle) {
       const stored = read(handle)
       return structuredClone(stored.document)
@@ -229,7 +230,7 @@ export function postgresParticipant<T extends PostgresValue<T>>(options: {
 type RedisValue = {
   clock: Clock
   close(): void
-  snapshot(): object
+  snapshot(options?: { live?: boolean }): object
   exportSnapshot(point: unknown): unknown
   importSnapshot(document: unknown): object
   restore(point: unknown): void
@@ -237,7 +238,7 @@ type RedisValue = {
 export function redisParticipant<T extends RedisValue>(create: (namespace: string) => T) {
   return snapshotParticipant({
     create,
-    snapshot: (value) => value.snapshot(),
+    snapshot: (value, options) => value.snapshot(options),
     restore: (value, point) => {
       value.restore(point)
       return value
@@ -249,13 +250,13 @@ export function redisParticipant<T extends RedisValue>(create: (namespace: strin
   })
 }
 
-function bytesToBase64(bytes: Uint8Array) {
+export function bytesToBase64(bytes: Uint8Array) {
   let binary = ""
   for (let start = 0; start < bytes.length; start += 16384)
     binary += String.fromCharCode(...bytes.subarray(start, start + 16384))
   return btoa(binary)
 }
-function base64ToBytes(value: string) {
+export function base64ToBytes(value: string) {
   if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value))
     throw new Error("invalid Postgres archive bytes")
   return Uint8Array.from(atob(value), (character) => character.charCodeAt(0))

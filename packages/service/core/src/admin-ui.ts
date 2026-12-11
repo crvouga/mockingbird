@@ -30,6 +30,13 @@ const EMBEDDED_BRAND: AdminBrand | undefined =
   typeof __MOCKINGBIRD_ADMIN_BRAND__ === "object" ? __MOCKINGBIRD_ADMIN_BRAND__ : undefined
 
 /**
+ * A brand record, or a function that produces one on the first request for it. A packaged
+ * emulator with a large logo passes the function, so the logo is a chunk of its own that loads
+ * only when the admin page asks for it, and not code every start-up parses.
+ */
+export type AdminBrandSource = AdminBrand | (() => AdminBrand | Promise<AdminBrand>)
+
+/**
  * The catalog the shared client reads: `{ [service]: brand }`, or `{}` without one. It ships
  * inside the package and is served by the emulator, so opening the admin makes no request to
  * any other host (no CORS failure, works offline).
@@ -107,7 +114,7 @@ export const adminUiRoutes = (
   service: string,
   ui: AdminUi | undefined,
   adminPrefix = ADMIN_PREFIX,
-  brand: AdminBrand | undefined = EMBEDDED_BRAND,
+  brand: AdminBrandSource | undefined = EMBEDDED_BRAND,
 ): AdminRoutes => {
   // The client bundle is loaded here, on the first page request, not when the runtime is built;
   // `render` and `defaultHtml()` stay synchronous for bespoke documents.
@@ -129,7 +136,8 @@ export const adminUiRoutes = (
   return {
     "GET /ui": page,
     "GET /ui/": page,
-    [`GET ${ADMIN_BRANDS_PATH}`]: () => json(adminBrandCatalog(service, brand)),
+    [`GET ${ADMIN_BRANDS_PATH}`]: async () =>
+      json(adminBrandCatalog(service, typeof brand === "function" ? await brand() : brand)),
     "GET /ui/manifest": () =>
       json({
         service,
