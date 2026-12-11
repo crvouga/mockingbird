@@ -12,6 +12,7 @@ import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { $ } from "bun"
 import { EPIGRAPH, serviceEpigraph } from "../sites/docs/src/lib/content.ts"
+import { checkPackage } from "./check-bundle-size.ts"
 
 const pkgDir = process.cwd()
 const errors: string[] = []
@@ -288,6 +289,9 @@ const attw = await $`bunx --bun attw --pack . --profile esm-only`.cwd(pkgDir).no
 if (attw.exitCode !== 0) {
   fail(`${name}: arethetypeswrong reported type-packaging problems — see output above`)
 }
+
+// --- bundle size: the code an entry loads eagerly must stay small (scripts/check-bundle-size.ts) ---
+for (const problem of checkPackage(pkgDir)) fail(problem)
 
 if (errors.length > 0) {
   console.error("")

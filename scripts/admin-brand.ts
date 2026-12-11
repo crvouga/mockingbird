@@ -55,8 +55,37 @@ export function adminBrandFor(
   return { ...record, logo: logoDataUri(brand.logo, options.publicDir) }
 }
 
-/** esbuild `define` entries for a service build; empty when the package has no brand. */
-export function adminBrandDefine(packageDir: string): Record<string, string> {
+/**
+ * A logo (a `data:` URI) longer than this is not inlined into a service's code. It becomes a chunk
+ * of its own that the admin's `brands.json` route loads on first request (see
+ * {@link adminLogoModule}), so a logo never weighs on start-up: a service whose logo is a 150 KB
+ * PNG would otherwise ship 200 KB of base64 in every entry.
+ */
+export const INLINE_LOGO_CHARS = 4 * 1024
+
+/**
+ * esbuild `define` entries for a service build; empty when the package has no brand.
+ *
+ * With `lazyLogo`, a large logo is left out of the record and `__MOCKINGBIRD_ADMIN_LOGO_LAZY__`
+ * is `true`: the build supplies it through the `mockingbird-admin-logo` module instead
+ * ({@link adminLogoModule}), imported only when the brand is first requested.
+ */
+export function adminBrandDefine(
+  packageDir: string,
+  options: { lazyLogo?: boolean } = {},
+): Record<string, string> {
   const brand = adminBrandFor(packageDir)
-  return brand ? { __MOCKINGBIRD_ADMIN_BRAND__: JSON.stringify(brand) } : {}
+  if (!brand) return {}
+  if (options.lazyLogo && brand.logo.length > INLINE_LOGO_CHARS)
+    return {
+      __MOCKINGBIRD_ADMIN_BRAND__: JSON.stringify({ ...brand, logo: "" }),
+      __MOCKINGBIRD_ADMIN_LOGO_LAZY__: "true",
+    }
+  return { __MOCKINGBIRD_ADMIN_BRAND__: JSON.stringify(brand) }
+}
+
+/** The source of the `mockingbird-admin-logo` module: the logo that {@link adminBrandDefine} left out, or `""`. */
+export function adminLogoModule(packageDir: string): string {
+  const logo = adminBrandFor(packageDir)?.logo ?? ""
+  return `export default ${JSON.stringify(logo.length > INLINE_LOGO_CHARS ? logo : "")}\n`
 }

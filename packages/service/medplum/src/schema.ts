@@ -6,7 +6,6 @@ import {
 } from "@medplum/core"
 import type { SearchParameter, StructureDefinition } from "@medplum/fhirtypes"
 import {
-  DEFINITIONS_GZIP_BASE64,
   RESOURCE_TYPES,
   STRUCTURE_DEFINITIONS,
   DEFINITIONS_VERSION as VERSION,
@@ -64,6 +63,8 @@ const gunzipBase64 = async (base64: string): Promise<string> => {
  */
 export const ensureSchema = (): Promise<void> => {
   loading ??= (async () => {
+    // The compressed definitions are a chunk of their own: loaded here, on first use.
+    const { DEFINITIONS_GZIP_BASE64 } = await import("./generated/definitions-blob.js")
     let source: string | undefined = await gunzipBase64(DEFINITIONS_GZIP_BASE64)
     const firstLineEnd = source.indexOf("\n") + 1
     const searchParameters = JSON.parse(source.slice(0, firstLineEnd)) as SearchParameter[]

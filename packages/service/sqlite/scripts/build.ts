@@ -6,6 +6,9 @@ import { inlineCoreTypes } from "../../../../scripts/inline-core-types.ts";
 await rm("dist", { recursive: true, force: true });
 await mkdir("dist", { recursive: true });
 
+// One build for every entry, so the engine lands in a single shared chunk instead of one copy per
+// entry (the Node-only socket server shares it with the browser-safe entries). Node's own modules
+// stay imports; nothing here needs a polyfill.
 const build = Bun.spawn(
   [
     "bunx",
@@ -13,36 +16,27 @@ const build = Bun.spawn(
     "src/index.ts",
     "src/unstable.ts",
     "src/admin.ts",
+    // These need node:net.
+    "src/socket/index.ts",
+    "src/socket/cli.ts",
     "--bundle",
     "--format=esm",
     "--outdir=dist",
-    "--platform=browser",
+    "--outbase=src",
+    "--platform=neutral",
+    "--main-fields=module,main",
     "--target=es2022",
+    "--external:node:*",
+    // Small, and shared between entries.
+    "--splitting",
+    "--minify",
+    "--keep-names",
     "--sourcemap",
   ],
   { stdout: "inherit", stderr: "inherit" },
 );
 const code = await build.exited;
 if (code !== 0) process.exit(code);
-
-const socketBuild = Bun.spawn(
-  [
-    "bunx",
-    "esbuild",
-    "src/socket/index.ts",
-    "src/socket/cli.ts",
-    "--bundle",
-    "--format=esm",
-    "--outdir=dist/socket",
-    "--platform=node",
-    "--target=node20",
-    "--external:node:*",
-    "--sourcemap",
-  ],
-  { stdout: "inherit", stderr: "inherit" },
-);
-const socketCode = await socketBuild.exited;
-if (socketCode !== 0) process.exit(socketCode);
 
 await $`tsc -p tsconfig.build.json`;
 await $`tsc -p tsconfig.build.socket.json`;

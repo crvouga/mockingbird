@@ -23,7 +23,7 @@ import { join, relative } from "node:path"
 import { $ } from "bun"
 import { rollup } from "rollup"
 import { dts } from "rollup-plugin-dts"
-import { adminBrandDefine } from "./admin-brand.ts"
+import { adminBrandDefine, adminLogoModule } from "./admin-brand.ts"
 import { bundleServiceJs } from "./bundle-service-js.ts"
 import {
   RUNTIME_PACKAGE,
@@ -90,10 +90,10 @@ const metafile = await bundleServiceJs({
   // emulator serves it from `/__admin/ui/brands.json` instead of the page calling the docs site.
   define: {
     __MOCKINGBIRD_PACKAGE_VERSION__: JSON.stringify(VERSION_PLACEHOLDER),
-    ...adminBrandDefine(pkgDir),
+    ...adminBrandDefine(pkgDir, { lazyLogo: sharesRuntime }),
   },
   external: [...external, "node:*", "bun", "bun:*"],
-  ...(sharesRuntime ? { plugins: [sharedRuntimePlugin()] } : {}),
+  ...(sharesRuntime ? { plugins: [sharedRuntimePlugin(undefined, adminLogoModule(pkgDir))] } : {}),
   importsAdminUi:
     "@crvouga/mockingbird-admin-ui" in { ...pkg.dependencies, ...pkg.devDependencies },
 }).catch((error: unknown) => {

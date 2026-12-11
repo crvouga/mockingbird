@@ -3,7 +3,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { brandFor } from "../packages/admin-ui/src/brand.ts"
-import { adminBrandDefine, adminBrandFor, logoDataUri, MAX_LOGO_BYTES } from "./admin-brand.ts"
+import {
+  adminBrandDefine,
+  adminBrandFor,
+  adminLogoModule,
+  INLINE_LOGO_CHARS,
+  logoDataUri,
+  MAX_LOGO_BYTES,
+} from "./admin-brand.ts"
 
 const root = join(import.meta.dir, "..")
 
@@ -51,4 +58,24 @@ test("a package without a brand gets no define; oversized or unknown logos are l
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test("a large logo is a lazy chunk of its own, a small one stays inline", () => {
+  const big = join(root, "packages/service/vanta")
+  const small = join(root, "packages/service/stripe")
+  expect(adminBrandFor(big)?.logo.length).toBeGreaterThan(INLINE_LOGO_CHARS)
+  expect(adminBrandFor(small)?.logo.length).toBeLessThanOrEqual(INLINE_LOGO_CHARS)
+
+  // Without `lazyLogo` (a build that bundles the runtime itself) the logo stays in the record.
+  expect(JSON.parse(adminBrandDefine(big).__MOCKINGBIRD_ADMIN_BRAND__ as string).logo).not.toBe("")
+
+  const lazy = adminBrandDefine(big, { lazyLogo: true })
+  expect(JSON.parse(lazy.__MOCKINGBIRD_ADMIN_BRAND__ as string).logo).toBe("")
+  expect(lazy.__MOCKINGBIRD_ADMIN_LOGO_LAZY__).toBe("true")
+  expect(adminLogoModule(big)).toBe(`export default ${JSON.stringify(adminBrandFor(big)?.logo)}\n`)
+
+  const inline = adminBrandDefine(small, { lazyLogo: true })
+  expect(inline.__MOCKINGBIRD_ADMIN_LOGO_LAZY__).toBeUndefined()
+  expect(JSON.parse(inline.__MOCKINGBIRD_ADMIN_BRAND__ as string).logo).not.toBe("")
+  expect(adminLogoModule(small)).toBe('export default ""\n')
 })

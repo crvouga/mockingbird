@@ -26,7 +26,8 @@ import {
   sharedRuntimePlugin,
 } from "./bundle-service-runtime.ts"
 
-const ADMIN_STRING = "ADMIN_BROWSER_BUNDLE"
+// A string inside the client bundle (a minifier renames the `ADMIN_BROWSER_BUNDLE` identifier).
+const ADMIN_STRING = "Bundled third-party notices"
 /** What one service's own code and glue may weigh once the runtime is shared. */
 const FIXTURE_BUDGET_BYTES = 8 * 1024
 

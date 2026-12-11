@@ -72,7 +72,13 @@
     },
     "pack:check": {
       "dependsOn": ["build"],
-      "inputs": ["$TURBO_DEFAULT$", "!**/*.test.ts", "$TURBO_ROOT$/scripts/pack-check.ts"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.test.ts",
+        "$TURBO_ROOT$/scripts/pack-check.ts",
+        "$TURBO_ROOT$/scripts/check-bundle-size.ts",
+        "$TURBO_ROOT$/scripts/bundle-size-budgets.json"
+      ]
     },
     "parity": {
       "dependsOn": ["build"],

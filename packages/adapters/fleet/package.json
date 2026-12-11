@@ -22,6 +22,10 @@
     "./in-process": {
       "types": "./dist/in-process.d.ts",
       "default": "./dist/in-process.js"
+    },
+    "./cloudflare": {
+      "types": "./dist/cloudflare.d.ts",
+      "default": "./dist/cloudflare.js"
     }
   },
   "bin": {
@@ -47,7 +51,8 @@
     "runtime": "node",
     "layer": "adapter",
     "entries": {
-      "in-process": "portable"
+      "in-process": "portable",
+      "cloudflare": "portable"
     }
   },
   "scripts": {
@@ -67,6 +72,8 @@
     "@crvouga/mockingbird-adapter-node": "workspace:*",
     "@crvouga/mockingbird-service-twilio": "workspace:*",
     "@types/node": "22.20.1",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261006.1-alpha",
     "@crvouga/mockingbird-service-postgres": "workspace:*",
     "@crvouga/mockingbird-service-redis": "workspace:*",
     "@crvouga/mockingbird-service-cognito": "workspace:*",
