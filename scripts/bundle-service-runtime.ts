@@ -50,8 +50,13 @@ export const serviceRuntimeShim = (
 import { PACKAGE_VERSION as SHARED_VERSION, createRuntime as sharedRuntime } from ${JSON.stringify(target)}
 export const PACKAGE_VERSION =
   typeof __MOCKINGBIRD_PACKAGE_VERSION__ === "string" ? __MOCKINGBIRD_PACKAGE_VERSION__ : SHARED_VERSION
-const ADMIN_BRAND =
+const EMBEDDED_BRAND =
   typeof __MOCKINGBIRD_ADMIN_BRAND__ === "object" ? __MOCKINGBIRD_ADMIN_BRAND__ : undefined
+// A large logo is a chunk of its own, loaded when the admin asks for brands.json.
+const ADMIN_BRAND =
+  EMBEDDED_BRAND !== undefined && typeof __MOCKINGBIRD_ADMIN_LOGO_LAZY__ === "boolean"
+    ? async () => ({ ...EMBEDDED_BRAND, logo: (await import("mockingbird-admin-logo")).default })
+    : EMBEDDED_BRAND
 export const createRuntime = (options) =>
   sharedRuntime({
     ...options,
@@ -61,12 +66,28 @@ export const createRuntime = (options) =>
 `
 
 const SHIM_NAMESPACE = "mockingbird-service-runtime"
+const LOGO_MODULE = "mockingbird-admin-logo"
+const LOGO_NAMESPACE = "mockingbird-admin-logo"
 
-/** Resolve helper imports to the runtime package, as external imports. */
-export function sharedRuntimePlugin(subpaths: Set<string> = runtimeSubpaths()): Plugin {
+/**
+ * Resolve helper imports to the runtime package, as external imports. `logoModule` is the source
+ * of the `mockingbird-admin-logo` module the shim imports (scripts/admin-brand.ts).
+ */
+export function sharedRuntimePlugin(
+  subpaths: Set<string> = runtimeSubpaths(),
+  logoModule = 'export default ""\n',
+): Plugin {
   return {
     name: "mockingbird-shared-runtime",
     setup(build) {
+      build.onResolve({ filter: /^mockingbird-admin-logo$/ }, () => ({
+        path: LOGO_MODULE,
+        namespace: LOGO_NAMESPACE,
+      }))
+      build.onLoad({ filter: /.*/, namespace: LOGO_NAMESPACE }, () => ({
+        contents: logoModule,
+        loader: "js",
+      }))
       build.onResolve({ filter: /^@crvouga\/mockingbird-/ }, (args) => {
         const target = runtimeSpecifier(args.path, subpaths)
         if (target === undefined) return undefined

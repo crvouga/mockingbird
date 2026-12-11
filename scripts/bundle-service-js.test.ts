@@ -21,7 +21,8 @@ import { ADMIN_CLIENT_ENTRY, ADMIN_CLIENT_MODULE, bundleServiceJs } from "./bund
 
 const runtimeEntry = join(import.meta.dir, "..", "packages", "service", "core", "dist", "index.js")
 const NOTICE = "Bundled third-party notices"
-const ADMIN_STRING = "ADMIN_BROWSER_BUNDLE"
+// A string inside the client bundle (a minifier renames the `ADMIN_BROWSER_BUNDLE` identifier).
+const ADMIN_STRING = "Bundled third-party notices"
 
 const work = mkdtempSync(join(tmpdir(), "bundle-service-js-"))
 afterAll(() => rmSync(work, { recursive: true, force: true }))
@@ -47,7 +48,9 @@ const jsFiles = (dir: string) => readdirSync(dir).filter((file) => file.endsWith
 /** Relative static imports of a built file. */
 const staticImports = (code: string) =>
   [
-    ...code.matchAll(/^(?:import|export)\b[^;]*?from\s*"(\.\/[^"]+)"|^import\s*"(\.\/[^"]+)"/gm),
+    ...code.matchAll(
+      /(?:^|[;}\n])\s*(?:import|export)\b[^;"']*?from\s*"(\.\/[^"]+)"|(?:^|[;}\n])\s*import\s*"(\.\/[^"]+)"/g,
+    ),
   ].map((m) => (m[1] ?? m[2]) as string)
 const staticGraph = (dist: string, entry: string): Set<string> => {
   const seen = new Set<string>()

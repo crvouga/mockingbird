@@ -328,6 +328,26 @@ this host does not claim complete route/response parity for that broader surface
 basic controller routes share the Node response contracts. Exported data contains fixture state,
 not a safe place for real vendor credentials.
 
+### Lazy, persistent fleets on Durable Objects
+
+`@crvouga/mockingbird-fleet/cloudflare` exports `createDurableFleet`, `routeToFleet` and
+`durableObjectStorage` for a Cloudflare Worker, also without Node imports. The
+[hosting guide](https://mockingbird.codes/docs/fleets#host-a-fleet-on-cloudflare-durable-objects) has the Worker, the
+build and the limits.
+
+From `/in-process`, for any host:
+
+- `httpEmulator`, `postgresEmulator`, `redisEmulator` and `sqliteEmulator` make `services` entries
+  whose code loads on first use. `mockingbird-fleet catalog --out src/services.ts` writes one for
+  every emulator the project depends on.
+- `createFleet({ persistence: { storage } })` saves state after each change and restores it when a
+  service next starts. `flush()` saves at once; `dispose({ save: false })` discards what is unsaved.
+- `connect(service, { readable, writable }, { namespace })` serves one Postgres or Redis client over
+  byte streams; `webSocketConnection(socket)` makes such a pair.
+- `restrictFetch(fetch, { allow, timeoutMs, perMinute })` limits webhooks to public https hosts.
+
+Unlike `postgresParticipant`, `postgresEmulator`'s clock runs unless it is frozen.
+
 ### Explicit upstream transports
 
 For Node fleets, a service entry may specify `upstream: {baseUrl, mode?}`. Supply

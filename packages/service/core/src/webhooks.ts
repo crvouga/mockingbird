@@ -183,7 +183,12 @@ export type WebhookHub = {
   setTransportPolicy(policy: OwnedTransport): void
   /** Deliveries waiting in one namespace, or in every namespace. */
   pending(namespace?: string): number
-  snapshot(namespace: string): unknown
+  /**
+   * Capture a namespace's endpoints, messages and deliveries. Refuses while a delivery is waiting
+   * or running, unless `live`: then those are captured as pending, and {@link WebhookHub.restore}
+   * schedules them again (a delivery caught mid-attempt is sent again).
+   */
+  snapshot(namespace: string, options?: { live?: boolean }): unknown
   exportSnapshot(handle: unknown): unknown
   importSnapshot(namespace: string, document: unknown): unknown
   restore(namespace: string, snapshot: unknown): void
@@ -275,6 +280,8 @@ export const createWebhookHub = (options: WebhookHubOptions): WebhookHub => {
       deliveries: [string, WebhookDelivery][]
       payloads: [string, { message: WebhookMessage; endpoint: WebhookEndpoint }][]
       faults: { mode: WebhookFault["mode"]; remaining: number }[]
+      /** Messages a `reorder` fault is holding back; only a live snapshot can have any. */
+      held?: { message: WebhookMessage; endpoint?: WebhookEndpoint }[]
     }
   >()
 
@@ -475,9 +482,10 @@ export const createWebhookHub = (options: WebhookHubOptions): WebhookHub => {
       for (const [name, messages] of held) if (inScope(name)) waiting += messages.length
       return ids.size + waiting
     },
-    snapshot(namespace) {
-      if (hub.pending(namespace) > 0) throw new Error("webhooks are not quiescent")
+    snapshot(namespace, { live = false } = {}) {
+      if (!live && hub.pending(namespace) > 0) throw new Error("webhooks are not quiescent")
       const handle = {}
+      const waiting = held.get(namespace) ?? []
       snapshots.set(
         handle,
         structuredClone({
@@ -487,6 +495,14 @@ export const createWebhookHub = (options: WebhookHubOptions): WebhookHub => {
           deliveries: [...deliveries].filter(([, d]) => d.namespace === namespace),
           payloads: [...payloads].filter(([, p]) => p.message.namespace === namespace),
           faults: faults.get(namespace) ?? [],
+          ...(waiting.length > 0
+            ? {
+                held: waiting.map(({ message, endpoint }) => ({
+                  message,
+                  ...(endpoint ? { endpoint } : {}),
+                })),
+              }
+            : {}),
         }),
       )
       return handle
@@ -505,9 +521,19 @@ export const createWebhookHub = (options: WebhookHubOptions): WebhookHub => {
         !Array.isArray(document.messages) ||
         !Array.isArray(document.deliveries) ||
         !Array.isArray(document.payloads) ||
-        !Array.isArray(document.faults)
+        !Array.isArray(document.faults) ||
+        (document.held !== undefined && !Array.isArray(document.held))
       )
         throw new Error("invalid portable webhook snapshot")
+      for (const entry of document.held ?? [])
+        if (
+          !isRecord(entry) ||
+          !isRecord(entry.message) ||
+          typeof entry.message.id !== "string" ||
+          typeof entry.message.body !== "string" ||
+          (entry.endpoint !== undefined && typeof parseEndpoint(entry.endpoint) === "string")
+        )
+          throw new Error("invalid portable webhook message")
       for (const endpoint of document.endpoints)
         if (typeof parseEndpoint(endpoint) === "string")
           throw new Error("invalid portable webhook endpoint")
@@ -534,6 +560,7 @@ export const createWebhookHub = (options: WebhookHubOptions): WebhookHub => {
       for (const message of point.messages) message.namespace = namespace
       for (const [, delivery] of point.deliveries) delivery.namespace = namespace
       for (const [, payload] of point.payloads) payload.message.namespace = namespace
+      for (const { message } of point.held ?? []) message.namespace = namespace
       snapshots.set(handle, { ...point, namespace })
       return handle
     },
@@ -549,6 +576,13 @@ export const createWebhookHub = (options: WebhookHubOptions): WebhookHub => {
       for (const [id, delivery] of copied.deliveries) deliveries.set(id, delivery)
       for (const [id, payload] of copied.payloads) payloads.set(id, payload)
       faults.set(namespace, copied.faults)
+      if (copied.held?.length)
+        held.set(
+          namespace,
+          copied.held.map(({ message, endpoint }) => ({ message, endpoint })),
+        )
+      for (const [, delivery] of copied.deliveries)
+        if (delivery.state === "pending") schedule(delivery)
     },
     publish(input) {
       const contentType =

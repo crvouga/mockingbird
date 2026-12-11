@@ -193,7 +193,7 @@ describe("lazy FHIR schema indexing (#711)", () => {
     // The pre-#711 load: every definition parsed and indexed at once.
     const eager = await run(`
       import { indexSearchParameter, indexStructureDefinitionBundle } from "@medplum/core"
-      import { DEFINITIONS_GZIP_BASE64 } from "./src/generated/definitions-data.js"
+      import { DEFINITIONS_GZIP_BASE64 } from "./src/generated/definitions-blob.js"
       const text = new TextDecoder().decode(
         Bun.gunzipSync(Uint8Array.from(atob(DEFINITIONS_GZIP_BASE64), (c) => c.charCodeAt(0))),
       )

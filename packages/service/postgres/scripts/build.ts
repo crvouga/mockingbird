@@ -12,6 +12,9 @@ const { version } = await Bun.file("package.json").json();
 // The admin shell's vendor chip, served by the emulator itself (scripts/admin-brand.ts).
 const brand = Object.entries(adminBrandDefine(process.cwd())).map(([name, value]) => `--define:${name}=${value}`);
 
+// One build for every entry, so the engine lands in a single shared chunk instead of one copy per
+// entry (the listener-free `transport` and the browser entries share it with the Node-only wire
+// server, its CLI and `server`). Node's own modules stay imports; nothing here needs a polyfill.
 const build = Bun.spawn(
   [
     "bunx",
@@ -21,25 +24,7 @@ const build = Bun.spawn(
     "src/admin.ts",
     // The listener-free wire server: browser-safe, unlike the rest of src/wire.
     "src/wire/transport.ts",
-    "--bundle",
-    `--define:MOCKINGBIRD_POSTGRES_VERSION=${JSON.stringify(version)}`,
-    ...brand,
-    "--format=esm",
-    "--outdir=dist",
-    "--platform=browser",
-    "--target=es2022",
-    "--sourcemap",
-  ],
-  { stdout: "inherit", stderr: "inherit" },
-);
-const code = await build.exited;
-if (code !== 0) process.exit(code);
-
-// The wire-protocol server and its CLI need node:net; build them for Node, not the browser.
-const serverBuild = Bun.spawn(
-  [
-    "bunx",
-    "esbuild",
+    // These need node:net; they import it, and nothing else, from the platform.
     "src/wire/index.ts",
     "src/wire/cli.ts",
     "src/server.ts",
@@ -49,15 +34,20 @@ const serverBuild = Bun.spawn(
     "--format=esm",
     "--outdir=dist",
     "--outbase=src",
-    "--platform=node",
-    "--target=node20",
+    "--platform=neutral",
+    "--main-fields=module,main",
+    "--target=es2022",
     "--external:node:*",
+    // Small, and shared between entries.
+    "--splitting",
+    "--minify",
+    "--keep-names",
     "--sourcemap",
   ],
   { stdout: "inherit", stderr: "inherit" },
 );
-const serverCode = await serverBuild.exited;
-if (serverCode !== 0) process.exit(serverCode);
+const code = await build.exited;
+if (code !== 0) process.exit(code);
 
 await $`tsc -p tsconfig.build.json`;
 await $`tsc -p tsconfig.build.wire.json`;

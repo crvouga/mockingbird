@@ -1,0 +1,28 @@
+{
+  "description": "Ceilings (KiB, gzipped) on the code an entry loads eagerly (its static import graph in dist). Lazy chunks (admin client, SSR UI, large logos, FHIR definitions) do not count. Lower a limit when an entry shrinks; raise one only with a reason. See scripts/check-bundle-size.ts.",
+  "defaultGzipKiB": 100,
+  "entries": {
+    "service/postgres#server": 440,
+    "service/postgres#wire": 420,
+    "service/postgres#transport": 415,
+    "service/postgres#admin": 400,
+    "service/postgres": 385,
+    "service/postgres#unstable": 370,
+    "runtime#http-provider": 325,
+    "service/stripe#server": 260,
+    "service/stripe": 255,
+    "service/core#ui/client-bundle": 220,
+    "service/core#ui": 215,
+    "runtime#adapter-node": 155,
+    "service/sqlite#admin": 150,
+    "service/sqlite#socket": 130,
+    "service/sqlite": 130,
+    "service/s3#server": 115,
+    "service/s3": 115,
+    "runtime#mqtt-broker": 110,
+    "runtime#mqtt-broker/node": 105,
+    "runtime#service": 100,
+    "adapters/fleet#cloudflare": 20,
+    "adapters/fleet#in-process": 18
+  }
+}

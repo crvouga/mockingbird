@@ -82,6 +82,11 @@ export async function bundleServiceJs(options: ServiceJsOptions): Promise<Metafi
       format: "esm",
       mainFields: ["module", "main"],
       target: "es2022",
+      // Every emulator may run in a size-limited isolate (a Durable Object, a browser worker), so
+      // ship minified code. `keepNames` leaves `Function#name` / `Error#name` readable for the
+      // few places that read them; sourcemaps keep stack traces mappable.
+      minify: true,
+      keepNames: true,
       sourcemap: true,
       ...(options.platform !== undefined ? { platform: options.platform } : {}),
       ...(options.define !== undefined ? { define: options.define } : {}),

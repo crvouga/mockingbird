@@ -510,6 +510,154 @@ and response-body errors stay inside the adapter boundary. Disconnect cancels re
 releases backpressure waits. Configure the exported Node `serve` directly when custom transport
 limits are needed; ordinary fleet CLI listeners use these defaults.
 
+## Host a fleet on Cloudflare Durable Objects
+
+<!-- search: host hosted deploy cloudflare worker durable object sqlite persistence serverless wrangler lazy websocket createDurableFleet routeToFleet restrictFetch catalog -->
+
+`@crvouga/mockingbird-fleet/cloudflare` runs emulators inside Durable Objects. Each one's code loads
+when it is first used, its state is saved in the object's own SQLite database and survives eviction
+and deploys, and an object nobody uses deletes itself.
+
+```sh
+npm install @crvouga/mockingbird-fleet @crvouga/mockingbird-service-stripe @crvouga/mockingbird-service-postgres
+npx mockingbird-fleet catalog --out src/services.ts   # every emulator package.json depends on
+```
+
+`src/worker.ts`:
+
+```ts
+import { DurableObject } from "cloudflare:workers"
+import { createDurableFleet, routeToFleet } from "@crvouga/mockingbird-fleet/cloudflare"
+import { services } from "./services"
+
+export class Emulators extends DurableObject<Env> {
+  fleet = createDurableFleet(this.ctx, { services })
+  fetch(request: Request) { return this.fleet.fetch(request) }
+  alarm() { return this.fleet.alarm() }
+}
+
+export default {
+  async fetch(request: Request, env: Env) {
+    const route = await routeToFleet(request, { services: Object.keys(services) })
+    return route instanceof Response
+      ? route
+      : env.EMULATORS.getByName(route.id).fetch(route.request)
+  },
+}
+```
+
+Wrangler would join the emulators into one module, so split them yourself and tell it not to:
+
+```sh
+npx esbuild src/worker.ts --bundle --splitting --format=esm --minify --outdir=dist \
+  --conditions=workerd,worker,browser --external:cloudflare:workers
+```
+
+```jsonc
+// wrangler.jsonc
+{
+  "name": "emulators",
+  "main": "dist/worker.js",
+  "base_dir": "dist",
+  "compatibility_date": "2026-03-01",
+  "no_bundle": true,
+  "find_additional_modules": true,
+  "rules": [{ "type": "ESModule", "globs": ["**/*.js"] }],
+  "durable_objects": { "bindings": [{ "name": "EMULATORS", "class_name": "Emulators" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Emulators"] }]
+}
+```
+
+A request names its emulator and whose state it wants:
+
+```sh
+curl https://emulators.example.com/v1/customers -u sk_test_x: \
+  -H 'x-mockingbird-service: stripe' -H 'x-mockingbird-key: 9f2c41d7a0b84e6f'
+```
+
+| Header | |
+| --- | --- |
+| `x-mockingbird-service` | Which emulator |
+| `x-mockingbird-key` | Whose state: 16 to 128 letters, digits, `_`, `.` or `-`. Nothing to sign up for; the caller makes one up and treats it like a password. Only its hash is used, and the emulator never sees it |
+| `x-mockingbird-origin` | Optional: where a local proxy is reached, so links an emulator prints point there |
+
+`routeToFleet`'s `headers` renames them, and `keyPattern` changes what a key looks like.
+
+| `objectPer` | Each key gets | Choose it for |
+| --- | --- | --- |
+| `"service"` (default) | An object, and a 128 MB isolate, per emulator | Many emulators or large state |
+| `"key"` | One object for all of them | The [fleet controls](#fleet-controls): one reset, snapshot or clock for every emulator, sent without `x-mockingbird-service` |
+
+| `createDurableFleet` option | Default | |
+| --- | --- | --- |
+| `idleMs` | 7 days | Delete everything after this long without use; `0` keeps it |
+| `answerMs` | 60 s | Longest wait for an answer, simulated latency included; then `504` |
+| `maxConnections` | 64 | WebSockets at once |
+| `connectionIdleMs` | 30 min | Close a WebSocket nothing passes over |
+| `persistence` | | `delayMs`, `maxBytes`, `onRestoreError`, `onError`; see below |
+| `fetch` | `globalThis.fetch` | How webhooks go out |
+
+**Postgres and Redis clients** connect over a WebSocket to the same Worker, with the same headers;
+each binary message is wire-protocol bytes. Run a small TCP-to-WebSocket bridge beside the client.
+Without one, SQL also goes over `POST /__admin/sql/query`, and Redis takes one command as a JSON
+array: `POST /` with `["SET", "key", "value"]`.
+
+**Open to strangers?** An emulator delivers webhooks wherever it is told to. `restrictFetch`
+refuses everything but public https hosts, never follows a redirect, and takes `allow(url)`,
+`timeoutMs` and `perMinute`:
+
+```ts
+import { restrictFetch } from "@crvouga/mockingbird-fleet/in-process"
+
+globalThis.fetch = restrictFetch(globalThis.fetch, { perMinute: 60 })
+```
+
+Set `persistence: { maxBytes }` as well, so nobody fills an object, and put a rate limit in front of
+the Worker.
+
+Limits worth knowing: a change is saved a second after it is made, so an object that crashes can
+lose the last second; saved state rewrites an emulator's whole state, so this suits fixtures rather
+than gigabytes; and a webhook retry waits while the object is asleep, until its next request.
+
+## Keep a fleet's state anywhere
+
+<!-- search: persistence persist save restore state survive restart storage createFleet in-process flush -->
+
+The same persistence works in any host of `createFleet`, over any storage with four methods:
+
+```ts
+import { createFleet } from "@crvouga/mockingbird-fleet/in-process"
+import { services } from "./services"
+
+const blobs = new Map<string, Uint8Array>() // or a directory, or a bucket
+const fleet = createFleet({
+  services,
+  persistence: {
+    storage: {
+      list: () => [...blobs.keys()],
+      read: (name) => blobs.get(name),
+      write: (name, bytes) => void blobs.set(name, bytes),
+      delete: (name) => void blobs.delete(name),
+    },
+  },
+})
+await fleet.flush() // save now, instead of shortly after
+```
+
+| `persistence` option | Default | |
+| --- | --- | --- |
+| `delayMs` | 1000 | Save this long after a change; large state is saved less often |
+| `maxBytes` | none | Largest saved state of one emulator. Past it, everything but its admin API answers `507` |
+| `onRestoreError` | `"fail"` | When saved state cannot be read, usually after an upgrade: answer `503` and keep it, or `"empty"` to start afresh. A reset always discards it |
+| `onError` | `console.error` | Told about a failed save or restore |
+| `waitUntil` | | Keeps the host alive until a save is done |
+
+Saved: records, databases, clocks, pending webhooks, named snapshots, admin settings, and the
+fleet's checkpoints. Not saved: request logs, open connections, and a transaction nobody committed.
+A running clock keeps going while the host is off; a frozen one stays put. With persistence on, a
+fleet control skips emulators never used, rather than starting them all; `idleServices: "start"`
+changes that.
+
 ## Isolated runs, namespace forks and warm leases
 
 All helpers below ship from `@crvouga/mockingbird-service-stripe/fleet`; the standalone internal
