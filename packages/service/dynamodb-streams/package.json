@@ -56,7 +56,7 @@
       "cli": "node"
     },
     "layer": "service",
-    "category": "storage",
+    "category": "databases",
     "displayName": "Amazon DynamoDB Streams",
     "vendor": {
       "website": "https://aws.amazon.com/",

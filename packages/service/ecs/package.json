@@ -56,7 +56,7 @@
       "cli": "node"
     },
     "layer": "service",
-    "category": "communication",
+    "category": "infrastructure",
     "displayName": "AWS ECS",
     "status": "wip",
     "vendor": {

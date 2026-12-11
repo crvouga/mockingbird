@@ -56,7 +56,7 @@
       "cli": "node"
     },
     "layer": "service",
-    "category": "storage",
+    "category": "infrastructure",
     "displayName": "Amazon Resource Groups Tagging API",
     "vendor": {
       "website": "https://aws.amazon.com/",

@@ -56,7 +56,7 @@
       "cli": "node"
     },
     "layer": "service",
-    "category": "storage",
+    "category": "infrastructure",
     "displayName": "Amazon Resource Groups",
     "vendor": {
       "website": "https://aws.amazon.com/",

@@ -3,7 +3,10 @@
  * The build fails if a service names a slug that is not listed here.
  */
 export const CATEGORIES = {
-  infrastructure: { label: "Infrastructure", blurb: "Container engines and orchestration APIs." },
+  infrastructure: {
+    label: "Infrastructure",
+    blurb: "Containers, compute, DNS, cloud resources, deployment and source hosting.",
+  },
   payments: { label: "Payments", blurb: "Charges, subscriptions, checkout and HSA/FSA billing." },
   commerce: {
     label: "Commerce",
@@ -14,7 +17,10 @@ export const CATEGORIES = {
     blurb: "EHRs, lab ordering, diagnostics, telehealth, nutrition.",
   },
   pharmacy: { label: "Pharmacy", blurb: "eRx, compounding pharmacies and fulfilment." },
-  communication: { label: "Communication", blurb: "Email, SMS, chat, video and inbox testing." },
+  communication: {
+    label: "Communication",
+    blurb: "Email, SMS, push, chat, video, inbox testing, queues and event buses.",
+  },
   marketing: { label: "Marketing", blurb: "Customer data, campaigns and referral tracking." },
   ai: {
     label: "AI & speech",
@@ -26,8 +32,14 @@ export const CATEGORIES = {
   },
   productivity: { label: "Productivity", blurb: "Calendars, issue trackers, CMS and surveys." },
   logistics: { label: "Maps & logistics", blurb: "Places, geocoding and shipment tracking." },
-  identity: { label: "Identity", blurb: "Identity verification and KYC." },
-  databases: { label: "Databases", blurb: "In-memory SQL engines with real dialect semantics." },
+  identity: {
+    label: "Identity",
+    blurb: "Sign-in, OAuth, IAM, secrets, keys, bot checks and identity verification.",
+  },
+  databases: {
+    label: "Databases",
+    blurb: "In-memory SQL engines, key-value stores, connection poolers and search.",
+  },
   storage: { label: "Storage", blurb: "Object and file storage APIs for binary test fixtures." },
 } as const satisfies Record<string, { label: string; blurb: string }>
 
