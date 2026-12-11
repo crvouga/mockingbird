@@ -1,5 +1,5 @@
 import type { SqliteClient } from "@crvouga/mockingbird-sqlite"
-import type { Clock, ClockState } from "./clock.js"
+import type { Clock, ClockSource, ClockState } from "./clock.js"
 import type { ControlHeaderInput, MockControls, NamespaceControls } from "./controls.js"
 import type { CredentialRegistry } from "./credentials.js"
 import type { FaultRegistry, FaultRule } from "./faults.js"
@@ -17,7 +17,7 @@ import type { StateView } from "./state-view.js"
  */
 export type MockCreateOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | ClockSource
   seed?: number | string
   /** All internal HTTP paths live below this prefix. Default /__admin. */
   adminPrefix?: string

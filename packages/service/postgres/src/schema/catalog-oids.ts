@@ -45,6 +45,8 @@ const PG_CATALOG_OIDS: ReadonlyArray<readonly [name: string, oid: number]> = [
   ["pg_stat_all_tables", 12146],
   ["pg_stat_sys_tables", 12156],
   ["pg_stat_user_tables", 12165],
+  ["pg_stats", 12053],
+  ["pg_stat_progress_create_index", 12300],
   ["pg_stat_user_indexes", 12196],
   ["pg_stat_activity", 12226],
   ["pg_stat_database", 12270],

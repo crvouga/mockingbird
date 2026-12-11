@@ -116,7 +116,7 @@ describe("PaddleAPI", () => {
       /**
        * Random walks reach some updates too rarely to rely on, so compare one successful update
        * of an explicitly discovered fixture as well, keeping the unrestricted walks and the
-       * all-42 coverage assertion below.
+       * all-45 coverage assertion below.
        */
       const updateFixture = (
         operationId: string,
@@ -192,7 +192,7 @@ describe("PaddleAPI", () => {
       expect(report.walks).toBeGreaterThan(0)
       expect(subscriptions.exercised.UpdateSubscription).toBe(1)
       expect(transactions.exercised.UpdateTransaction).toBe(1)
-      expect(parityOperations).toHaveLength(42)
+      expect(parityOperations).toHaveLength(45)
       expect(
         Object.keys({
           ...report.exercised,

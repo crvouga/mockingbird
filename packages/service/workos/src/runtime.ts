@@ -33,7 +33,7 @@ export const WORKOS_PRESETS: Record<string, FaultPreset> = {
   connection_drop: { description: "Drop the transport connection", rules: [{ drop: true }] },
 }
 export type WorkOSRuntimeOptions = Omit<WorkOSAPIOptions, "namespace" | "now"> & {
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: string | number
   adminPrefix?: string
   adminKey?: string

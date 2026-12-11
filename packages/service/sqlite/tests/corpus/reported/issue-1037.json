@@ -1,0 +1,10 @@
+{
+  "issue": 1037,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 5) SELECT * FROM c",
+      "ok": true
+    }
+  ]
+}

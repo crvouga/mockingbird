@@ -68,9 +68,9 @@ export const CAT_SECTION: CatalogSection = section("CAT", "pg_catalog and inform
   ["table-stat-03", "n_live_tup reflects the rows after ANALYZE; DROP removes the row", undefined, undefined, INDEXES],
   [
     "table-stat-04",
-    "statistics are current immediately; activity counters are not tracked",
+    "statistics and actual scan/write activity counters are current immediately",
     D,
-    "memory: n_live_tup is the exact row count at once and seq_scan / n_tup_* read zero; PostgreSQL reports its counters asynchronously",
+    "memory: n_live_tup is the exact row count and scan/write counters update synchronously; PostgreSQL reports counters asynchronously",
     INDEXES,
     "pg-stat-counters-immediate",
   ],

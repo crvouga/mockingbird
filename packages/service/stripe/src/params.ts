@@ -2,6 +2,7 @@ import type { FormValue } from "@crvouga/mockingbird-http-codec"
 import { resolveSchema, type SchemaObject } from "@crvouga/mockingbird-openapi"
 import { type FormIssue, type OperationContext, parseForm } from "@crvouga/mockingbird-service"
 import { requestInfo } from "./context.js"
+import { SUPPORTED_CURRENCIES } from "./currencies.js"
 import {
   humanList,
   invalidRequest,
@@ -131,11 +132,7 @@ export const issueToError = (issue: FormIssue): StripeError => {
   }
 }
 
-/** The list Stripe prints when a currency is unknown, in its (non-alphabetical) order. */
-export const SUPPORTED_CURRENCIES =
-  "usd, aed, afn, all, amd, ang, aoa, ars, aud, awg, azn, bam, bbd, bdt, bgn, bhd, bif, bmd, bnd, bob, brl, bsd, bwp, byn, bzd, cad, cdf, chf, clp, cny, cop, crc, cve, czk, djf, dkk, dop, dzd, egp, etb, eur, fjd, fkp, gbp, gel, gip, gmd, gnf, gtq, gyd, hkd, hnl, hrk, htg, huf, idr, ils, inr, isk, jmd, jod, jpy, kes, kgs, khr, kmf, krw, kwd, kyd, kzt, lak, lbp, lkr, lrd, lsl, mad, mdl, mga, mkd, mmk, mnt, mop, mur, mvr, mwk, mxn, myr, mzn, nad, ngn, nio, nok, npr, nzd, omr, pab, pen, pgk, php, pkr, pln, pyg, qar, ron, rsd, rub, rwf, sar, sbd, scr, sek, sgd, shp, sle, sos, srd, std, szl, thb, tjs, tnd, top, try, ttd, twd, tzs, uah, ugx, uyu, uzs, vnd, vuv, wst, xaf, xcd, xcg, xof, xpf, yer, zar, zmw, usdc, btn, ghs, eek, lvl, svc, vef, ltl, sll, mro".split(
-    ", ",
-  )
+export { SUPPORTED_CURRENCIES } from "./currencies.js"
 
 export type Params = Record<string, unknown>
 

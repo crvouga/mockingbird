@@ -56,7 +56,7 @@ export const KILL_BILL_PRESETS: Record<string, FaultPreset> = {
 }
 export type KillBillRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

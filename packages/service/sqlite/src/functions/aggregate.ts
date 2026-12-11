@@ -1,9 +1,15 @@
 import { SqliteError } from "../errors/index.ts";
 import {
   applyAffinity,
+  arithmeticValue,
   asSqlReal,
   coerceToNumber,
+  coerceToNumberPrefix,
   compareSql,
+  formatRealAsText,
+  I64_MAX,
+  I64_MIN,
+  integerResult,
   type SqlValue,
   storageClassOf,
   utf8Decode,
@@ -29,17 +35,57 @@ class CountAccumulator implements AggregateAccumulator {
 class NumericAccumulator implements AggregateAccumulator {
   private count = 0;
   private sum = 0;
+  private correction = 0;
+  private integerSum = 0n;
+  private approximate = false;
+  private overflow = false;
   constructor(private readonly mode: "sum" | "avg" | "total") {}
+
+  /** Compensated summation, including the low bits of integers larger than 2^53. */
+  private addReal(value: number): void {
+    const next = this.sum + value;
+    this.correction += Math.abs(this.sum) > Math.abs(value) ? this.sum - next + value : value - next + this.sum;
+    this.sum = next;
+  }
+  private addInteger(value: bigint): void {
+    const low = value % 16384n;
+    this.addReal(Number(value - low));
+    this.addReal(Number(low));
+  }
   step(args: SqlValue[]): void {
     const value = args[0];
     if (value === null || value === undefined) return;
-    this.sum += coerceToNumber(value) ?? 0;
+    const numeric = storageClassOf(value) === "text" && coerceToNumber(value) !== null ? arithmeticValue(value) : value;
+    const integer = storageClassOf(numeric) === "integer";
     this.count++;
+    if (!integer) this.overflow = false;
+    if (!this.approximate) {
+      if (integer) {
+        const addition = typeof numeric === "bigint" ? numeric : BigInt(coerceToNumberPrefix(numeric));
+        const total = this.integerSum + addition;
+        if (total >= I64_MIN && total <= I64_MAX) {
+          this.integerSum = total;
+          return;
+        }
+        this.overflow = true;
+      }
+      this.approximate = true;
+      this.addInteger(this.integerSum);
+    }
+    if (integer) this.addInteger(typeof numeric === "bigint" ? numeric : BigInt(coerceToNumberPrefix(numeric)));
+    else this.addReal(coerceToNumberPrefix(value));
   }
   finalize(): SqlValue {
-    if (this.mode === "total") return this.sum;
-    if (this.count === 0) return null;
-    return this.mode === "avg" ? this.sum / this.count : this.sum;
+    if (this.mode !== "total" && this.count === 0) return null;
+    if (this.mode === "sum") {
+      if (this.overflow) throw new SqliteError("integer overflow", "other");
+      if (!this.approximate) return integerResult(this.integerSum);
+    }
+    const sum = this.approximate
+      ? this.sum + (Number.isFinite(this.correction) ? this.correction : 0)
+      : Number(this.integerSum);
+    const result = this.mode === "avg" ? sum / this.count : sum;
+    return Number.isNaN(result) ? null : asSqlReal(result);
   }
 }
 
@@ -63,13 +109,19 @@ class MinMaxAccumulator implements AggregateAccumulator {
   }
 }
 
+function aggregateText(value: SqlValue): string {
+  if (value instanceof Uint8Array) return utf8Decode(value);
+  if (storageClassOf(value) === "real") return formatRealAsText(coerceToNumberPrefix(value));
+  return String(value);
+}
+
 class GroupConcatAccumulator implements AggregateAccumulator {
   private readonly values: string[] = [];
   private separator = ",";
   step(args: SqlValue[]): void {
     if (args[0] === null || args[0] === undefined) return;
-    if (args[1] !== undefined && args[1] !== null) this.separator = String(args[1]);
-    this.values.push(args[0] instanceof Uint8Array ? utf8Decode(args[0]) : String(args[0]));
+    if (args[1] !== undefined && args[1] !== null) this.separator = aggregateText(args[1]);
+    this.values.push(aggregateText(args[0]));
   }
   finalize(): SqlValue {
     return this.values.length === 0 ? null : this.values.join(this.separator);

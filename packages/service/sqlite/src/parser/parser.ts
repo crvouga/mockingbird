@@ -206,6 +206,7 @@ const IDENT_KEYWORDS: ReadonlySet<TokenKind> = new Set<TokenKind>([
 ]);
 
 const AGGREGATE_FUNCTIONS = new Set([
+  "GEOPOLY_GROUP_BBOX",
   "MEDIAN",
   "PERCENTILE",
   "PERCENTILE_CONT",
@@ -291,9 +292,10 @@ export class Parser {
     return this.advance();
   }
 
-  syntaxError(message: string): never {
+  syntaxError(_message: string): never {
     const t = this.current();
-    throw new SqliteError(`${message} at ${t.line}:${t.column}`, "syntax");
+    const token = this.source?.slice(t.start, t.end) || t.value;
+    throw new SqliteError(t.kind === "EOF" ? "incomplete input" : `near "${token}": syntax error`, "syntax");
   }
 
   /** Accept IDENT or keyword tokens as identifier names. */
@@ -608,7 +610,7 @@ export class Parser {
           ) {
             alias = this.parseIdent();
           }
-          cols.push({ type: "expr", expr, alias });
+          cols.push({ type: "expr", expr, alias, sourceSql: expr.sourceSql });
         }
       } else {
         const expr = this.parseExpr();
@@ -620,7 +622,7 @@ export class Parser {
         ) {
           alias = this.parseIdent();
         }
-        cols.push({ type: "expr", expr, alias });
+        cols.push({ type: "expr", expr, alias, sourceSql: expr.sourceSql });
       }
     } while (this.match("COMMA"));
     return cols;
@@ -638,6 +640,8 @@ export class Parser {
       "UNION",
       "INTERSECT",
       "EXCEPT",
+      "ON",
+      "RETURNING",
       "COMMA",
       "SEMI",
       "EOF",
@@ -917,20 +921,30 @@ export class Parser {
 
     this.expect("DO");
     if (this.match("NOTHING")) {
-      return { targetColumns, targetExprs, targetWhere, action: "nothing" };
+      const next = this.parseUpsertClause();
+      if (next && !targetColumns) this.syntaxError("conflict target required before final clause");
+      return { targetColumns, targetExprs, targetWhere, action: "nothing", next };
     }
     this.expect("UPDATE");
     this.expect("SET");
     const set = this.parseSetItems();
     let where: Expr | null = null;
     if (this.match("WHERE")) where = this.parseExpr();
-    return { targetColumns, targetExprs, targetWhere, action: { set, where } };
+    const next = this.parseUpsertClause();
+    if (next && !targetColumns) this.syntaxError("conflict target required before final clause");
+    return { targetColumns, targetExprs, targetWhere, action: { set, where }, next };
   }
 
   private parseSetItems(): SetItem[] {
     const items: SetItem[] = [];
     do {
-      const columns = [this.parseIdent()];
+      const columns: string[] = [];
+      if (this.match("LPAREN")) {
+        do {
+          columns.push(this.parseIdent());
+        } while (this.match("COMMA"));
+        this.expect("RPAREN");
+      } else columns.push(this.parseIdent());
       this.expect("EQ");
       const expr = this.parseExpr();
       items.push({ columns, expr });
@@ -1192,6 +1206,7 @@ export class Parser {
         !this.at("REFERENCES") &&
         !this.at("COLLATE") &&
         !this.at("GENERATED") &&
+        !this.at("AS") &&
         !this.at("COMMA") &&
         !this.at("RPAREN")
       ) {
@@ -1236,6 +1251,7 @@ export class Parser {
       "COLLATE",
       "REFERENCES",
       "GENERATED",
+      "AS",
     );
   }
 
@@ -1706,7 +1722,7 @@ export class Parser {
 
   private parsePragmaStmt(): PragmaStmt {
     this.expect("PRAGMA");
-    const name = this.parseIdent();
+    const name = this.parseTableName();
     if (this.match("EQ")) {
       return { type: "pragma", name, value: this.parseExpr() };
     }
@@ -1722,7 +1738,10 @@ export class Parser {
   // ── Expressions (Pratt / precedence climbing) ───────────────────────────
 
   parseExpr(): Expr {
-    return this.parseExprPrec(PREC.OR);
+    const start = this.current().start;
+    const expr = this.parseExprPrec(PREC.OR);
+    if (this.source) expr.sourceSql = this.source.slice(start, this.tokens[this.pos - 1]!.end);
+    return expr;
   }
 
   private parseExprPrec(minPrec: number): Expr {
@@ -1972,7 +1991,17 @@ export class Parser {
 
   private parseUnaryExpr(): Expr {
     if (this.match("PLUS")) return { type: "unary", op: "+", expr: this.parseUnaryExpr() };
-    if (this.match("MINUS")) return { type: "unary", op: "-", expr: this.parseUnaryExpr() };
+    if (this.match("MINUS")) {
+      if (this.at("NUMBER") && /^0x/i.test(this.current().value) && this.current().literal === -(1n << 63n)) {
+        throw new SqliteError(`hex literal too big: -${this.current().value}`, "syntax");
+      }
+      // The one decimal magnitude just above INT64_MAX is an INTEGER under unary minus.
+      if (this.at("NUMBER") && /^0*9223372036854775808$/.test(this.current().value)) {
+        this.advance();
+        return { type: "literal", value: -(1n << 63n) };
+      }
+      return { type: "unary", op: "-", expr: this.parseUnaryExpr() };
+    }
     if (this.match("TILDE")) return { type: "unary", op: "~", expr: this.parseUnaryExpr() };
     if (this.match("EXISTS")) {
       this.expect("LPAREN");
@@ -2118,10 +2147,29 @@ export class Parser {
 
     const upper = name.toUpperCase();
     const argCount = args === "*" ? 1 : args.length;
+    if (upper.startsWith("GEOPOLY_") && upper !== "GEOPOLY_SVG") {
+      const arity: Record<string, number> = {
+        GEOPOLY_AREA: 1,
+        GEOPOLY_BBOX: 1,
+        GEOPOLY_BLOB: 1,
+        GEOPOLY_CCW: 1,
+        GEOPOLY_CONTAINS_POINT: 3,
+        GEOPOLY_DEBUG: 1,
+        GEOPOLY_GROUP_BBOX: 1,
+        GEOPOLY_JSON: 1,
+        GEOPOLY_OVERLAP: 2,
+        GEOPOLY_REGULAR: 4,
+        GEOPOLY_WITHIN: 2,
+        GEOPOLY_XFORM: 7,
+      };
+      if (arity[upper] !== undefined && argCount !== arity[upper])
+        throw new SqliteError(`wrong number of arguments to function ${name}()`);
+    }
     // min()/max() with 2+ args are scalar; single-arg (or *) forms are aggregates.
     const isAgg = AGGREGATE_FUNCTIONS.has(upper) && !(argCount >= 2 && (upper === "MIN" || upper === "MAX"));
 
     if (this.match("OVER")) {
+      if (upper === "GEOPOLY_GROUP_BBOX") throw new SqliteError(`${name}() may not be used as a window function`);
       let window: WindowSpec;
       if (this.at("IDENT") || IDENT_KEYWORDS.has(this.current().kind)) {
         const winName = this.parseIdent();

@@ -14,6 +14,11 @@ import { runStatement } from "./select.ts";
 
 function installMembers(state: DatabaseState, spec: ExtensionSpec, schemaName: string): void {
   switch (spec.name) {
+    case "hypopg":
+    case "btree_gist":
+      if (schemaName !== "public") throw unsupported(`CREATE EXTENSION ${spec.name} outside public`);
+      state.catalogExtensions.add(spec.name);
+      return;
     case "pgcrypto":
       installPgcrypto(state, schemaName);
       return;
@@ -38,6 +43,8 @@ function installMembers(state: DatabaseState, spec: ExtensionSpec, schemaName: s
 }
 
 function uninstallMembers(state: DatabaseState, spec: ExtensionSpec): void {
+  if (spec.name === "btree_gist" || spec.name === "hypopg") state.catalogExtensions.delete(spec.name);
+  if (spec.name === "hypopg") state.hypotheticalIndexes.clear();
   if (spec.name === "pgcrypto") uninstallPgcrypto(state);
   else if (spec.name === "pg_trgm") uninstallPgTrgm(state);
   else if (spec.name === "uuid-ossp") uninstallUuidOssp(state);
@@ -153,6 +160,22 @@ function extensionDependents(env: ExecEnv, spec: ExtensionSpec): Array<() => voi
         }
       }
       for (const constraint of table.constraints) {
+        if (
+          spec.name === "btree_gist" &&
+          constraint.kind === "exclude" &&
+          constraint.elements.some((element) => {
+            const expr = element.expr;
+            return (
+              expr.type === "colref" &&
+              !String(table.columns.find((column) => column.name === expr.parts.at(-1))?.type.id).includes("range")
+            );
+          })
+        ) {
+          drops.push(() => {
+            const target = writable();
+            target.constraints = target.constraints.filter((c) => c.name !== constraint.name);
+          });
+        }
         if (constraint.kind !== "check" || !uses(constraint.expr)) continue;
         drops.push(() => {
           const target = writable();

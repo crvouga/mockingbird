@@ -97,7 +97,7 @@ export function pathGet(root: JsonNode, steps: PathStep[]): JsonNode | undefined
       if (cur.kind !== "object") return undefined;
       const entries = cur.entries;
       let next: JsonNode | undefined;
-      for (let j = entries.length - 1; j >= 0; j--) {
+      for (let j = 0; j < entries.length; j++) {
         if (entries[j]!.key === step.key) {
           next = entries[j]!.value;
           break;

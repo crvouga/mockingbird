@@ -1,3 +1,5 @@
+import { compareText, resolveCollation } from "../types/collation.ts";
+import { evalBinary } from "../expressions/operators.ts";
 import type { Expr } from "../ast/nodes.ts";
 import { replicaRole } from "../storage/guc.ts";
 import { pgError } from "../errors/error.ts";
@@ -74,6 +76,7 @@ interface UniqueSpec {
   nullsNotDistinct: boolean;
   where: import("../ast/nodes.ts").Expr | null;
   isPrimary: boolean;
+  deferrable?: boolean;
 }
 
 export function uniqueSpecsFor(env: ExecEnv, table: TableData): UniqueSpec[] {
@@ -87,6 +90,7 @@ export function uniqueSpecsFor(env: ExecEnv, table: TableData): UniqueSpec[] {
       nullsNotDistinct: con.kind === "unique" ? con.nullsNotDistinct : false,
       where: null,
       isPrimary: con.kind === "primary_key",
+      deferrable: con.deferrable,
     });
   }
   const schema = env.ctx.state.schemas.get(table.schema);
@@ -162,20 +166,130 @@ function _describeKey(env: ExecEnv, table: TableData, spec: UniqueSpec, row: Dat
  * Unique / primary key enforcement (23505). `selfIdx` is the row's own index
  * in table.rows (already inserted / updated in place).
  */
-export function checkUnique(env: ExecEnv, table: TableData, row: Datum[], selfIdx: number): void {
+export function checkUnique(env: ExecEnv, table: TableData, row: Datum[], selfIdx: number, force = false): void {
   for (const spec of uniqueSpecsFor(env, table)) {
-    const key = uniqueKeyOf(env, table, spec, row);
-    if (key === null) continue;
-    indexStoreFor(env, table, spec).checkUnique(key, selfIdx);
+    if (spec.deferrable) env.ctx.state.mayHaveDeferredKeys = true;
+    if (spec.deferrable && !force) continue;
+    checkUniqueSpec(env, table, spec, row, selfIdx);
   }
+  for (const constraint of table.constraints) {
+    if (constraint.kind !== "exclude") continue;
+    if (constraint.deferrable) env.ctx.state.mayHaveDeferredKeys = true;
+    if (constraint.deferrable && !force) continue;
+    if (findExclusionConflict(env, table, constraint, row, selfIdx) !== null) throw exclusionViolation(constraint.name);
+  }
+}
+
+function usesNondeterministicCollation(env: ExecEnv, table: TableData, spec: UniqueSpec): boolean {
+  return spec.keys.some((key) => {
+    const column = table.columns[key.colIdx];
+    return (
+      column &&
+      ["text", "varchar", "bpchar", "name"].includes(column.type.id) &&
+      !resolveCollation(env.ctx.state, column.collate ?? env.ctx.state.defaultCollation).deterministic
+    );
+  });
+}
+
+function collationConflict(
+  env: ExecEnv,
+  table: TableData,
+  spec: UniqueSpec,
+  row: Datum[],
+  selfIdx: number,
+): number | null {
+  if (uniqueKeyOf(env, table, spec, row) === null) return null;
+  for (let i = 0; i < table.rowCount(); i++) {
+    if (i === selfIdx) continue;
+    const other = table.rowAt(i);
+    if (uniqueKeyOf(env, table, spec, other) === null) continue;
+    const matches = spec.keys.every((key) => {
+      const a = key.expr
+        ? evalExpr(env.ctx, makeEvalScope(env, tableScope(table, row)), key.expr)
+        : tv(table.columns[key.colIdx]!.type.id, row[key.colIdx] ?? null);
+      const b = key.expr
+        ? evalExpr(env.ctx, makeEvalScope(env, tableScope(table, other)), key.expr)
+        : tv(table.columns[key.colIdx]!.type.id, other[key.colIdx] ?? null);
+      if (a.v === null || b.v === null) return spec.nullsNotDistinct && a.v === b.v;
+      if (["text", "varchar", "bpchar", "name"].includes(a.t))
+        return (
+          compareText(env.ctx.state, String(a.v), String(b.v), table.columns[key.colIdx]?.collate ?? undefined) === 0
+        );
+      return datumKey(a.t, a.v) === datumKey(b.t, b.v);
+    });
+    if (matches) return i;
+  }
+  return null;
+}
+
+function checkUniqueSpec(env: ExecEnv, table: TableData, spec: UniqueSpec, row: Datum[], selfIdx: number): void {
+  if (usesNondeterministicCollation(env, table, spec)) {
+    if (collationConflict(env, table, spec, row, selfIdx) !== null)
+      throw pgError("constraint_unique", `duplicate key value violates unique constraint "${spec.name}"`, "23505");
+    return;
+  }
+  const key = uniqueKeyOf(env, table, spec, row);
+  if (key !== null) indexStoreFor(env, table, spec).checkUnique(key, selfIdx);
 }
 
 /** does `row` conflict with an existing row under `spec`? returns the row index */
 export function findConflict(env: ExecEnv, table: TableData, spec: UniqueSpec, row: Datum[]): number | null {
+  if (usesNondeterministicCollation(env, table, spec)) return collationConflict(env, table, spec, row, -1);
   const key = uniqueKeyOf(env, table, spec, row);
   if (key === null) return null;
   const hits = indexStoreFor(env, table, spec).lookup(key);
   return hits.length > 0 ? hits[0]! : null;
+}
+
+export type ExclusionConstraint = Extract<ConstraintMeta, { kind: "exclude" }>;
+const exclusionViolation = (name: string) =>
+  pgError("constraint_exclusion", `conflicting key value violates exclusion constraint "${name}"`, "23P01");
+
+export function findExclusionConflict(
+  env: ExecEnv,
+  table: TableData,
+  con: ExclusionConstraint,
+  row: Datum[],
+  selfIdx = -1,
+): number | null {
+  const scope = makeEvalScope(env, tableScope(table, row));
+  if (con.where && evalExpr(env.ctx, scope, con.where).v !== true) return null;
+  const values = con.elements.map((element) => evalExpr(env.ctx, scope, element.expr));
+  for (let i = 0; i < table.rowCount(); i++) {
+    if (i === selfIdx) continue;
+    const other = makeEvalScope(env, tableScope(table, table.rowAt(i)));
+    if (con.where && evalExpr(env.ctx, other, con.where).v !== true) continue;
+    if (
+      con.elements.every(
+        (element, j) =>
+          evalBinary(env.ctx, element.operator, values[j]!, evalExpr(env.ctx, other, element.expr)).v === true,
+      )
+    )
+      return i;
+  }
+  return null;
+}
+
+/** DEFERRABLE keys are checked after the statement, or at COMMIT when currently deferred. */
+export function flushDeferredKeys(state: DatabaseState, all = false): void {
+  if (!state.mayHaveDeferredKeys) return;
+  const env: ExecEnv = { ctx: new EngineCtx(state), params: null, ctes: new Map(), outer: null };
+  for (const schema of state.schemas.values())
+    for (const table of schema.tables.values()) {
+      for (const constraint of table.constraints) {
+        if (constraint.kind !== "primary_key" && constraint.kind !== "unique" && constraint.kind !== "exclude")
+          continue;
+        if (!constraint.deferrable || (!all && foreignKeyDeferred(state, table.schema, constraint))) continue;
+        if (constraint.kind === "exclude") {
+          for (let i = 0; i < table.rowCount(); i++)
+            if (findExclusionConflict(env, table, constraint, table.rowAt(i), i) !== null)
+              throw exclusionViolation(constraint.name);
+        } else {
+          const spec = uniqueSpecsFor(env, table).find((spec) => spec.name === constraint.name)!;
+          for (let i = 0; i < table.rowCount(); i++) checkUniqueSpec(env, table, spec, table.rowAt(i), i);
+        }
+      }
+    }
 }
 
 export type { IndexMeta, UniqueSpec };
@@ -193,7 +307,11 @@ export const constraintModeKey = (schema: string, name: string): string => JSON.
  * Is this foreign key's check deferred right now? Only a DEFERRABLE constraint inside a transaction
  * block is: `SET CONSTRAINTS` overrides the declared `INITIALLY DEFERRED | IMMEDIATE` until commit.
  */
-export function foreignKeyDeferred(state: DatabaseState, schema: string, con: ForeignKeyMeta): boolean {
+export function foreignKeyDeferred(
+  state: DatabaseState,
+  schema: string,
+  con: { name: string; deferrable?: boolean; initiallyDeferred?: boolean },
+): boolean {
   if (!state.inTransaction || con.deferrable !== true) return false;
   return state.constraintModes.get(constraintModeKey(schema, con.name)) ?? con.initiallyDeferred === true;
 }
@@ -303,6 +421,7 @@ export function checkForeignKeys(env: ExecEnv, table: TableData, row: Datum[], d
  * A failed check stays queued; the caller rolls back.
  */
 export function flushDeferredForeignKeys(state: DatabaseState, all = false): void {
+  flushDeferredKeys(state, all);
   if (state.pendingForeignKeys.length === 0) return;
   const env: ExecEnv = { ctx: new EngineCtx(state), params: null, ctes: new Map(), outer: null };
   for (let i = 0; i < state.pendingForeignKeys.length; ) {

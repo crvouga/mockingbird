@@ -8,7 +8,7 @@ import type { ConstraintMeta, DatabaseState, TableData, TriggerMeta } from "../s
  */
 
 export type ConstraintEntry =
-  | { oid: number; table: TableData; contype: "p" | "u" | "c" | "f"; name: string; constraint: ConstraintMeta }
+  | { oid: number; table: TableData; contype: "p" | "u" | "c" | "f" | "x"; name: string; constraint: ConstraintMeta }
   /** PostgreSQL 18 lists each NOT NULL column as a constraint of its own */
   | { oid: number; table: TableData; contype: "n"; name: string; column: string };
 
@@ -22,8 +22,16 @@ function* allTables(state: DatabaseState): Generator<TableData> {
   for (const schema of state.schemas.values()) yield* schema.tables.values();
 }
 
-export function contypeOf(c: ConstraintMeta): "p" | "u" | "c" | "f" {
-  return c.kind === "primary_key" ? "p" : c.kind === "unique" ? "u" : c.kind === "check" ? "c" : "f";
+export function contypeOf(c: ConstraintMeta): "p" | "u" | "c" | "f" | "x" {
+  return c.kind === "primary_key"
+    ? "p"
+    : c.kind === "unique"
+      ? "u"
+      : c.kind === "check"
+        ? "c"
+        : c.kind === "exclude"
+          ? "x"
+          : "f";
 }
 
 export function constraintEntries(state: DatabaseState): ConstraintEntry[] {

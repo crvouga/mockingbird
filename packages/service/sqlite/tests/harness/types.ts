@@ -28,6 +28,8 @@ export interface QueryError {
 }
 
 export interface QueryResult {
+  /** SQL storage class and quote(), captured before decoding values into JS. */
+  cellSignatures?: import("./cell-signatures.ts").CellSignature[][];
   ok: boolean;
   columns: string[];
   rows: Record<string, SqlValue>[];

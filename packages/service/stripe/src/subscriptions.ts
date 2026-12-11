@@ -23,6 +23,7 @@ import {
   sameBillingPeriod,
   saveSubscription,
   subscriptionItems,
+  subscriptionProrationLines,
 } from "./billing.js"
 import {
   invalidRequest,
@@ -434,6 +435,10 @@ export const updateSubscription = (
           ? "Remaining time on the new price (prorated)"
           : "Proration for subscription change",
       failOnDecline: stringOf(params, "payment_behavior") === "error_if_incomplete",
+      lines:
+        current.status === "trialing" || proration === "none"
+          ? []
+          : subscriptionProrationLines(scope, next, previousBilling.items, prorateAt ?? now),
     })
   if (endTrialNow) {
     const trialing = scope.account.subscriptions.get(current.id) ?? next

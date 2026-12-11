@@ -1,16 +1,6 @@
-# Pull-request gate. Deliberately small, so a pull request merges in about a minute: the commit
-# messages (they decide the release bump) and Biome's format and lint. Nothing else runs on a pull
-# request.
-#
-# Everything slower (build, typecheck, tests, pack, portability, the root checks, the consumer
-# smoke, the fleet container, npm names, live parity) runs after the merge, as the release checks in
-# ci.yml. Those hold the publish, not the merge, and a failing one opens a GitHub issue. Add a slow
-# check there, not here.
-#
-# Required status checks on main (scripts/pr-ready.ts REQUIRED_CHECKS): Commitlint, and Check
-# (Biome). These two are the whole gate; rename either and update that list in the same change.
-#
-# Local replica of everything, release checks included: bun run check:full
+# Commit-message and Biome gates. SQL verification runs separately in
+# sql-verification.yml; all three job names are required by scripts/pr-ready.ts.
+# The remaining build, test, packaging and portability checks run in ci.yml after merge.
 name: CI
 
 on:

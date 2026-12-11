@@ -114,7 +114,7 @@ export type { SignatureFault } from "./state.js"
 
 export type PersonaRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

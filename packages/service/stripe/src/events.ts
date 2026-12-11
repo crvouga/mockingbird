@@ -1,7 +1,7 @@
 import { jsonResponse, type OperationHandler } from "@crvouga/mockingbird-service"
 import { invalidRequest, resourceMissing } from "./errors.js"
 import { requestScope, type Services } from "./internal.js"
-import { clampLimit, matchesCreated } from "./list.js"
+import { listLimit, matchesCreated } from "./list.js"
 import { queryParams } from "./params.js"
 import { renderEvent } from "./render.js"
 import type { WebhookEventRecord } from "./state.js"
@@ -35,7 +35,7 @@ const pageEvents = (records: WebhookEventRecord[], params: Record<string, unknow
     if (index === -1) throw resourceMissing("notification", id, param, 400)
     return index
   }
-  const limit = clampLimit(params.limit)
+  const limit = listLimit(params.limit)
   let data: WebhookEventRecord[]
   let hasMore: boolean
   if (typeof startingAfter === "string" && startingAfter !== "") {

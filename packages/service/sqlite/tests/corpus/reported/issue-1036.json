@@ -1,0 +1,10 @@
+{
+  "issue": 1036,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "SELECT 1+1.0 AS a, (x*1.0)/2 AS b, avg(x)/2 AS c FROM (SELECT 5 AS x)",
+      "ok": true
+    }
+  ]
+}

@@ -31,20 +31,12 @@ parity(
 
 parity(
   "a number against a TEXT column still finds the text row equal to it",
-  [
-    "CREATE TABLE t (k TEXT, v TEXT)",
-    "CREATE INDEX t_k ON t(k)",
-    "INSERT INTO t VALUES ('1','one'),('2','two')",
-  ],
+  ["CREATE TABLE t (k TEXT, v TEXT)", "CREATE INDEX t_k ON t(k)", "INSERT INTO t VALUES ('1','one'),('2','two')"],
   "SELECT v FROM t WHERE k = 1",
 );
 
 parity(
   "a text value against a numeric column still finds the number equal to it",
-  [
-    "CREATE TABLE t (k INTEGER, v TEXT)",
-    "CREATE INDEX t_k ON t(k)",
-    "INSERT INTO t VALUES (1,'one'),(2,'two')",
-  ],
+  ["CREATE TABLE t (k INTEGER, v TEXT)", "CREATE INDEX t_k ON t(k)", "INSERT INTO t VALUES (1,'one'),(2,'two')"],
   "SELECT v FROM t WHERE k = '1'",
 );

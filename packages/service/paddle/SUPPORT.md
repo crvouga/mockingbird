@@ -2,9 +2,9 @@
 
 Generated from `openapi.yaml`; do not edit by hand.
 
-- operations in spec: **50**
-- supported by the emulator: **42**
-- parity enabled: **42**
+- operations in spec: **51**
+- supported by the emulator: **45**
+- parity enabled: **45**
 
 | operationId | route | emulator | parity | notes |
 | --- | --- | --- | --- | --- |
@@ -39,7 +39,7 @@ Generated from `openapi.yaml`; do not edit by hand.
 | `ReviseTransaction` | `POST /transactions/{transaction_id}/revise` | ❌ unsupported | — | Invoice revision (customer, business and address corrections on billed transactions) is not modelled. |
 | `ListSubscriptions` | `GET /subscriptions` | ✅ supported | ✅ |  |
 | `GetSubscription` | `GET /subscriptions/{subscription_id}` | ✅ supported | ✅ |  |
-| `UpdateSubscription` | `PATCH /subscriptions/{subscription_id}` | ✅ supported | ⚠️ unsafe (opt-in) |  |
+| `UpdateSubscription` | `PATCH /subscriptions/{subscription_id}` | ✅ supported | ⚠️ unsafe (opt-in) | Best guess, not oracle-verified: interval changes reset the billing period; immediate modes charge additions in full without proration. |
 | `PreviewSubscriptionUpdate` | `PATCH /subscriptions/{subscription_id}/preview` | ❌ unsupported | — | Update previews (proration credit/charge summaries) are not modelled; apply the update instead. |
 | `ActivateSubscription` | `POST /subscriptions/{subscription_id}/activate` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `PauseSubscription` | `POST /subscriptions/{subscription_id}/pause` | ✅ supported | ⚠️ unsafe (opt-in) |  |
@@ -52,9 +52,10 @@ Generated from `openapi.yaml`; do not edit by hand.
 | `ListNotificationSettings` | `GET /notification-settings` | ✅ supported | ✅ |  |
 | `CreateNotificationSetting` | `POST /notification-settings` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `GetNotificationSetting` | `GET /notification-settings/{notification_setting_id}` | ✅ supported | ✅ |  |
+| `DeleteNotificationSetting` | `DELETE /notification-settings/{notification_setting_id}` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `UpdateNotificationSetting` | `PATCH /notification-settings/{notification_setting_id}` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `ListDiscounts` | `GET /discounts` | ❌ unsupported | — | Discounts are not modelled; totals carry a zero discount. |
 | `CreateDiscount` | `POST /discounts` | ❌ unsupported | — | Discounts are not modelled; totals carry a zero discount. |
-| `ListAdjustments` | `GET /adjustments` | ❌ unsupported | — | Refunds and credits (adjustments) are not modelled. |
-| `CreateAdjustment` | `POST /adjustments` | ❌ unsupported | — | Refunds and credits (adjustments) are not modelled. |
+| `ListAdjustments` | `GET /adjustments` | ✅ supported | ✅ |  |
+| `CreateAdjustment` | `POST /adjustments` | ✅ supported | ⚠️ unsafe (opt-in) | Best guess, not oracle-verified: refunds await explicit admin approval; credits apply immediately. No taxes, fees, chargebacks or credit balances. |
 | `CreateCustomerPortalSession` | `POST /customers/{customer_id}/portal-sessions` | ✅ supported | ⚠️ unsafe (opt-in) |  |

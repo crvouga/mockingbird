@@ -8,11 +8,11 @@ bun run test:sqlite-compat
 
 See [COMPATIBILITY-AUDIT.md](COMPATIBILITY-AUDIT.md) for the latest evidence-based audit report.
 
-Reference oracle: **SQLite 3.51.0** (`bun:sqlite`; platform Bun builds may report **3.53.0**, **3.53.2**, **3.53.4**, or **3.54.0** — see 𝔇 `oracle-platform-sqlite-version`). Inventory: `bun run inventory`. Construct catalog: `bun run scenarios` → [`compat/scenarios.ts`](compat/scenarios.ts). Divergences: [`compat/divergences.json`](compat/divergences.json). Requirements matrix: `bun run requirements` → `compat/requirements.json` + `compat/coverage.json`.
+Reference oracle: **SQLite 3.51.0** (`bun:sqlite`; platform Bun builds may report **3.53.0**, **3.53.2**, **3.53.4**, **3.54.0**, or **3.54.1** — see 𝔇 `oracle-platform-sqlite-version`). Inventory: `bun run inventory`. Construct catalog: `bun run scenarios` → [`compat/scenarios.ts`](compat/scenarios.ts). Divergences: [`compat/divergences.json`](compat/divergences.json). Requirements matrix: `bun run requirements` → `compat/requirements.json` + `compat/coverage.json`.
 
 ## Proof surface (Phase 1)
 
-Differential tests compare a **B-tuple**: rows (plus `typeof` where requested), column names, error category / sqliteCode / message (Tier A exact or Tier B prefix-normalized), `changes`, `total_changes`, `lastInsertRowid`, and autocommit, plus a **logical Dump** (`sqlite_master` names, `table_info`, row payloads with per-column `typeof`, `sqlite_sequence`, selected pragmas).
+Differential tests compare a **B-tuple**: each result cell as its SQL storage class and `quote()` text, positional values, column names, error category / sqliteCode / exact message (only driver class prefixes and whitespace are normalized), `changes`, `total_changes`, `lastInsertRowid`, and autocommit, plus a **logical Dump** (`sqlite_master` names, `table_info`, row payloads with per-column `typeof`, `sqlite_sequence`, selected pragmas).
 
 A catalog ID appearing in a test file is **not** proof by itself. Cases whose SQL is `SELECT 1 AS v` are **smoke**; [`compat/smoke-baseline.json`](compat/smoke-baseline.json) ratchets that list downward. Generated matrices live under [`tests/contract/matrices/`](tests/contract/matrices/). Observed mem≠oracle diffs must be `known-divergence(id)` from 𝔇 or **FAILURE** — unexplained diffs are not allowed.
 
@@ -35,7 +35,7 @@ Anything a SQLite application can invoke through SQL against this Bun/SQLite **3
 2. **Deterministic `random()` / `'now'`** — seeded PRNG and fixed clock by default (injectable).
 3. **NOT APPLICABLE** rows in `compat/coverage.json` (C API, VFS, pager, file locking, etc.).
 
-Oracle builtins (math, string extras, uuid, ieee754, …) and modules (FTS3/4/5, RTREE, dbstat, bytecode, tables_used) are **in scope**.
+Oracle builtins (math, string extras, uuid, ieee754, …) and modules (FTS3/4/5, RTREE, Geopoly, dbstat, bytecode, tables_used) are **in scope**.
 
 ## Feature matrix (summary)
 
@@ -49,6 +49,7 @@ Oracle builtins (math, string extras, uuid, ieee754, …) and modules (FTS3/4/5,
 | Windows (incl. ntile/cume_dist/percent_rank) | VERIFIED | EXCLUDE; GROUPS/RANGE frames; window FILTER |
 | JSON1 / JSONB / TVFs | VERIFIED | |
 | Math / string / date extras / uuid / ieee754 | VERIFIED | Scope-3 inventory |
+| Geopoly functions / virtual tables | PARTIALLY VERIFIED | Geometry, float32 binary/JSON conversion, predicates, aggregate bounds, logical CRUD, conflicts, rollback and INSERT RETURNING tested on pinned SQLite 3.53.2; physical storage limits below. |
 | FTS3 / FTS4 / FTS5 + MATCH | PARTIALLY VERIFIED | Differential FTS suite + fuzz vs 3.51.0; see FTS matrix below. Shadow-table change counters intentionally diverge. |
 
 ## FTS compatibility matrix
@@ -111,3 +112,55 @@ and `percentile_disc`. These aggregates now include oracle-checked interpolation
 discrete selection, NULL handling, grouped/window use, numeric storage-class
 validation, fraction bounds/consistency and error messages. Older platform builds
 without these optional extensions still run captured-result regression assertions.
+
+## Reported parity regressions (#1035–#1079, #1085)
+
+The reported parser, numeric/JSON/date functions, SELECT/window/recursive CTE, UPSERT,
+constraint, DDL/catalog and pragma behaviors are covered by the `reported-*` contracts
+and one seeded fixture for each of the 45 reports in `tests/corpus/reported/`.
+Both SELECT and INSERT optimization paths are exercised. Snapshot clock reattachment
+(`#1076`) and safe-integer numeric seeds (`#1077`) are portable API contracts, not native
+SQLite features. SQLM v7 stores temporary-object membership and the new pragma settings;
+images without these settings retain the byte-stable v6 layout. v5 and v6 remain readable.
+
+This batch was verified with Bun 1.4.5 / SQLite **3.54.1**. REAL-to-text formatting follows
+SQLite 3.53.2+ (17 significant digits with round-trip shortening); SQLite 3.51.0 used 15
+significant digits, so this particular behavior is explicitly version-specific. No claim
+is made that the current run replayed an older SQLite binary.
+
+Every differential adapter preserves INTEGER/REAL identity before JavaScript decoding.
+The native adapter uses `safeIntegers(true)` to distinguish INTEGER bigint from REAL number
+and asks SQLite for `typeof()`/`quote()` of each typed cell; the memory adapter observes the
+engine value before public wrapper removal. This includes prepared statements, duplicate
+headers, PRAGMA rows and DML RETURNING, and does not reexecute writes. Only the existing FTS
+rank epsilon permits a REAL quote difference. Error text retains constraint column names
+and missing identifiers; the legacy A/B option names now both compare exact normalized text.
+
+`ddl-introspection.test.ts` checks `sqlite_schema`, all table/index/foreign-key pragmas and
+queries through every view after each seeded CREATE/ALTER/DROP operation. Expression grammar
+includes hex/int64 boundaries, row values, variadic iif, printf, date formats/modifiers and
+collation; the reported corpus also covers NULL window neighbours and recursive LIMIT.
+
+The nightly and PR SQLLogicTest job downloads a pinned, checksum-verified upstream mirror
+outside the repository. See `vendor/sqllogictest/README.md` for the exact revision and commands.
+Unexpected failures fail the job. Expected failures require an exact file, line, diagnostic
+and issue link in `compat/sqllogictest-skip.json`; changed diagnostics and unexpected successes
+also fail. The register currently has no exclusions.
+
+
+## Geopoly
+
+The portable implementation follows SQLite's [Geopoly documentation](https://sqlite.org/geopoly.html)
+and [version-3.53.2 source](https://github.com/sqlite/sqlite/blob/version-3.53.2/ext/rtree/geopoly.c).
+The repository-pinned Bun 1.4.0 bundles SQLite 3.53.2 and exposes this extension without system
+`libsqlite` linkage. Contracts cover all 13 functions, binary float32 encoding, point/polygon
+predicates, transforms, aggregate bounds, virtual-table writes, rollback, and result storage classes.
+The native polynomial sine approximation and malformed-input parse-status distinctions are preserved.
+`geopoly_group_bbox` is an aggregate but cannot be used as a window function.
+
+**Limits:** spatial queries use full scans; no physical R-Tree shadow layout is modeled.
+`changes()` and `total_changes()` count logical rows without native shadow maintenance writes;
+`last_insert_rowid()` retains the last logical INSERT. Direct shadow-table access, random rowid
+allocation after INT64_MAX, and SQLM encoding of Geopoly tables throw explicit unsupported errors.
+In-memory snapshot/fork and transaction rollback preserve polygons. These limits are pinned in
+`geopoly-physical-storage`; they are emulator limitations, not native SQLite errors.

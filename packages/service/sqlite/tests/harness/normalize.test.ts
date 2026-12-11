@@ -65,7 +65,11 @@ describe("deepCompareResults", () => {
       lastInsertRowid: 0,
       error: normalizeError("UNIQUE constraint failed: t.v", "constraint_unique"),
     };
-    expect(deepCompareResults(a, b).equal).toBe(true);
+    expect(deepCompareResults(a, b).equal).toBe(false);
+    expect(
+      deepCompareResults(a, { ...b, error: normalizeError("UNIQUE constraint failed: t.x", "constraint_unique") })
+        .equal,
+    ).toBe(true);
 
     const c = {
       ...b,

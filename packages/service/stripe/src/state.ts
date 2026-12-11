@@ -227,6 +227,8 @@ export type RefundRecord = {
   status: RefundStatus
   failure_reason?: string | null
   balance_transaction?: string | null
+  /** Asynchronous failure of the documented refundFail test card. */
+  fail_at?: number | null
 }
 
 export type DisputeEvidenceDetails = {
@@ -348,6 +350,8 @@ export type InvoiceRecord = {
   default_payment_method?: string | null
   days_until_due?: number | null
   paid_out_of_band?: boolean
+  /** Deferred automatic finalization of a renewal, on the customer clock. */
+  finalize_at?: number | null
   /** Customer credit (negative balance) applied when the invoice was finalized. */
   starting_balance?: number
   /** Discount ids spent on this invoice, in line order, with the cents each took off. */

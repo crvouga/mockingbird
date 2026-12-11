@@ -47,7 +47,7 @@ export const LIVEKIT_PRESETS: Record<string, FaultPreset> = {
 }
 export type LiveKitRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

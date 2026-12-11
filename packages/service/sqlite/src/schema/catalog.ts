@@ -12,7 +12,7 @@ export interface SchemaCatalogRow {
   sql: string | null;
 }
 
-export function schemaCatalogRows(state: DatabaseState): SchemaCatalogRow[] {
+export function schemaCatalogRows(state: DatabaseState, schema: "main" | "temp" = "main"): SchemaCatalogRow[] {
   const tables = [...state.tables.values()].sort((a, b) => compareNames(a.name, b.name));
   const indexes = [...state.indexes.values()].sort((a, b) => compareNames(a.name, b.name));
   const views = [...state.views.values()].sort((a, b) => compareNames(a.name, b.name));
@@ -29,6 +29,9 @@ export function schemaCatalogRows(state: DatabaseState): SchemaCatalogRow[] {
       rootpage: rootpage++,
       sql: table.originalSql,
     });
+  }
+  for (const table of state.virtualTables.values()) {
+    rows.push({ type: "table", name: table.name, tbl_name: table.name, rootpage: 0, sql: table.originalSql });
   }
   for (const index of indexes) {
     rows.push({
@@ -57,7 +60,13 @@ export function schemaCatalogRows(state: DatabaseState): SchemaCatalogRow[] {
       sql: trigger.originalSql,
     });
   }
-  return rows;
+  return rows.filter(
+    (row) =>
+      state.tempObjects.has(
+        row.type === "index" || row.type === "trigger" ? row.tbl_name.toLowerCase() : row.name.toLowerCase(),
+      ) ===
+      (schema === "temp"),
+  );
 }
 
 /** Locale-independent UTF-16 code-unit order for stable catalog/snapshot encoding. */
@@ -65,7 +74,11 @@ function compareNames(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-export function buildSchemaCatalog(state: DatabaseState, name = "sqlite_schema"): Table {
+export function buildSchemaCatalog(
+  state: DatabaseState,
+  name = "sqlite_schema",
+  schema: "main" | "temp" = "main",
+): Table {
   const catalog = new Table(name, [
     makeColumnInfo("type", "TEXT"),
     makeColumnInfo("name", "TEXT"),
@@ -74,7 +87,7 @@ export function buildSchemaCatalog(state: DatabaseState, name = "sqlite_schema")
     makeColumnInfo("sql", "TEXT"),
   ]);
 
-  for (const row of schemaCatalogRows(state)) {
+  for (const row of schemaCatalogRows(state, schema)) {
     catalog.insert({
       values: {
         type: row.type,

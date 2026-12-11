@@ -148,7 +148,7 @@ export class GitHubPulls {
           })
           .map((row) => row.value.number + 1),
       )
-      const now = new Date(this.now()).toISOString()
+      const now = new Date(Math.floor(this.now() / 1000) * 1000).toISOString().replace(".000Z", "Z")
       const pr: PullRequest = {
         id: this.rows.nextSequence(),
         node_id: this.ids.next("PR_"),
@@ -187,7 +187,7 @@ export class GitHubPulls {
       const base = this.branch(repo, typeof input.base === "string" ? input.base : before.base.ref)
       if (state === "open" && (before.state === "closed" || input.base !== undefined))
         this.checkPair(repo, head, base, number)
-      const now = new Date(this.now()).toISOString()
+      const now = new Date(Math.floor(this.now() / 1000) * 1000).toISOString().replace(".000Z", "Z")
       const pr: PullRequest = {
         ...before,
         state,

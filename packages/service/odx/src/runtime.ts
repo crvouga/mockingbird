@@ -84,7 +84,7 @@ export const ODX_PRESETS: Record<string, FaultPreset> = {
 
 export type OdxRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

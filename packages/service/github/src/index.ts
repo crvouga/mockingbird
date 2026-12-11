@@ -1,7 +1,7 @@
 import type { FetchAPI } from "@crvouga/mockingbird-core"
 import {
+  createGitHubPlugin,
   type GitHubSeedConfig,
-  githubPlugin,
   materializeGitHubSeedConfig,
   ProviderExpansion,
   type ProviderOptions,
@@ -13,6 +13,7 @@ import {
   bootSqlite,
   createService,
   defineOperations,
+  forwardRequestContext,
   jsonRes,
   type Service,
 } from "@crvouga/mockingbird-service"
@@ -69,6 +70,7 @@ export class GitHubAPI implements FetchAPI {
   readonly state: GitHubState
   readonly pulls: GitHubPulls
   private tail: Promise<unknown> = Promise.resolve()
+  private readonly protocol: ReturnType<typeof createGitHubPlugin>
   private readonly expansion: ProviderExpansion
   private readonly service: Service
   constructor(options: GitHubAPIOptions = {}) {
@@ -99,8 +101,13 @@ export class GitHubAPI implements FetchAPI {
           code: "mockingbird_unsupported",
         }),
     })
+    this.protocol = createGitHubPlugin({
+      strictTokens: options.tokens !== undefined || options.fixtures?.tokens !== undefined,
+      native: (request) =>
+        this.expansion.handles(request) ? undefined : this.service.fetch(request),
+    })
     this.expansion = new ProviderExpansion(
-      githubPlugin,
+      this.protocol.plugin,
       selectOperations(document, nativeOperationIds),
       {
         ...(options.baseUrl ? { baseUrl: options.baseUrl } : {}),
@@ -130,9 +137,14 @@ export class GitHubAPI implements FetchAPI {
       () => undefined,
       () => undefined,
     )
-    return result
+    return request.method === "HEAD"
+      ? result.then((response) => new Response(null, response))
+      : result
   }
   private async handleFetch(request: Request): Promise<Response> {
+    // Route and hash the GET representation, then strip its body at the public boundary.
+    if (request.method === "HEAD")
+      request = forwardRequestContext(request, new Request(request, { method: "GET" }))
     const version = request.headers.get("X-GitHub-Api-Version")
     if (version && version !== GITHUB_API_VERSION)
       return jsonRes(501, {
@@ -140,11 +152,10 @@ export class GitHubAPI implements FetchAPI {
         code: "mockingbird_unsupported",
       })
     const expanded = this.expansion.handles(request)
-    if (expanded) syncToExpanded(this.state, this.expansion)
-    const response = expanded
-      ? await this.expansion.fetch(request)
-      : await this.service.fetch(request)
+    syncToExpanded(this.state, this.expansion, expanded)
+    const raw = await this.expansion.fetch(request)
     if (expanded) syncFromExpanded(this.state, this.expansion)
+    const response = await this.protocol.finalize(request, raw, this.expansion.store)
     response.headers.set("x-github-api-version-selected", GITHUB_API_VERSION)
     return response
   }

@@ -17,7 +17,9 @@ test("snapshot openWithClock overrides time explicitly while open preserves capt
     instant = new Date("2033-05-19T03:33:20.000Z");
     expect(now(ticking)).toContain("2033-05-19");
     expect(now(dated)).toContain("2033-05-18");
-    original.close(); dated.close(); ticking.close();
+    original.close();
+    dated.close();
+    ticking.close();
     instant = new Date("2033-05-18T03:33:20.000Z");
   }
   base.close();

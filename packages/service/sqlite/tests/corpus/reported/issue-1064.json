@@ -1,0 +1,22 @@
+{
+  "issue": 1064,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "CREATE TABLE t(id INTEGER PRIMARY KEY AUTOINCREMENT)",
+      "ok": true
+    },
+    {
+      "sql": "SELECT * FROM sqlite_sequence",
+      "ok": true
+    },
+    {
+      "sql": "INSERT INTO t DEFAULT VALUES",
+      "ok": true
+    },
+    {
+      "sql": "SELECT * FROM sqlite_sequence",
+      "ok": true
+    }
+  ]
+}

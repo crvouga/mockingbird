@@ -281,7 +281,7 @@ export type EventRecord = {
 
 export type NotificationTrafficSource = "platform" | "simulation" | "all"
 
-/** A vendor notification destination. `endpoint_secret_key` is stored always and disclosed on create only. */
+/** A vendor notification destination. `endpoint_secret_key` is stored always and disclosed on create, list, get and update. */
 export type NotificationSettingRecord = {
   id: string
   description: string
@@ -314,4 +314,40 @@ export type PortalSessionRecord = {
     general: { overview: string }
     subscriptions: PortalSubscriptionLinks[]
   }
+}
+
+export type AdjustmentTotals = {
+  subtotal: string
+  tax: string
+  total: string
+  fee: string
+  retained_fee: string
+  earnings: string
+  currency_code: string
+}
+
+export type AdjustmentRecord = {
+  id: string
+  action: "refund" | "credit"
+  type: "full" | "partial"
+  transaction_id: string
+  subscription_id: string | null
+  customer_id: string
+  reason: string
+  credit_applied_to_balance?: boolean
+  currency_code: string
+  status: "pending_approval" | "approved" | "rejected"
+  items: {
+    id: string
+    item_id: string
+    type: "full" | "partial"
+    amount: string | null
+    proration: null
+    totals: { subtotal: string; tax: string; total: string }
+  }[]
+  totals: AdjustmentTotals
+  payout_totals: null
+  tax_rates_used: { tax_rate: string; totals: { subtotal: string; tax: string; total: string } }[]
+  created_at: string
+  updated_at: string
 }

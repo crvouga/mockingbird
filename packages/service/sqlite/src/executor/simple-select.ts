@@ -11,6 +11,7 @@ import {
 import { isExpectedFastPathMiss } from "../runtime/catch.ts";
 import type { Row } from "../storage/row.ts";
 import type { Table } from "../storage/table.ts";
+import { compareWithCollation } from "../types/collation.ts";
 import { applyAffinity, canonicalizeNumber, compareSql, type SqlValue, toInteger } from "../types/value.ts";
 import type { ExecutionEnv } from "./env.ts";
 import { type ResultSet, valuesToResult } from "./result.ts";
@@ -24,6 +25,15 @@ export function tryExecuteSimpleSelect(stmt: SelectStmt, env: ExecutionEnv): Res
     return null;
   if (stmt.orderBy.length > 1) return null;
   if (stmt.orderBy.length === 1 && stmt.where) return null;
+  const orderExpr = stmt.orderBy[0]?.expr;
+  if (
+    orderExpr?.type === "column" &&
+    orderExpr.table === null &&
+    stmt.columns.some(
+      (column) => column.type === "expr" && column.alias?.toLowerCase() === orderExpr.name.toLowerCase(),
+    )
+  )
+    return null;
   if (stmt.from?.type !== "table") return null;
   for (const column of stmt.columns) {
     if (column.type === "star") continue;
@@ -32,7 +42,7 @@ export function tryExecuteSimpleSelect(stmt: SelectStmt, env: ExecutionEnv): Res
 
   const from = stmt.from;
   const nameKey = from.name.toLowerCase();
-  if (nameKey === "sqlite_schema" || nameKey === "sqlite_master") return null;
+  if (["sqlite_schema", "sqlite_master", "sqlite_temp_schema", "sqlite_temp_master"].includes(nameKey)) return null;
   if (env.ctes.has(nameKey)) return null;
   const qualified = from.schema ? `${from.schema}.${from.name}` : from.name;
   const db = env.state.databaseForSchema(from.schema, qualified);
@@ -50,12 +60,14 @@ export function tryExecuteSimpleSelect(stmt: SelectStmt, env: ExecutionEnv): Res
 
   const alias = from.alias ?? from.name;
   const aliasLower = alias.toLowerCase();
-  const tableLower = table.name.toLowerCase();
   for (const column of stmt.columns) {
-    if (column.type === "star") continue;
+    if (column.type === "star") {
+      if (column.table && column.table.toLowerCase() !== aliasLower) return null;
+      continue;
+    }
     if (column.expr.type !== "column") return null;
     const tableRef = column.expr.table?.toLowerCase();
-    if (tableRef && tableRef !== aliasLower && tableRef !== tableLower && tableRef !== nameKey) return null;
+    if (tableRef && tableRef !== aliasLower) return null;
     const key = column.expr.name.toLowerCase();
     if (isRowidName(key)) continue;
     if (!table.columns.some((item) => (item.nameLower ?? item.name.toLowerCase()) === key)) return null;
@@ -65,7 +77,7 @@ export function tryExecuteSimpleSelect(stmt: SelectStmt, env: ExecutionEnv): Res
   if (stmt.where) {
     for (const part of conjunctions(stmt.where)) {
       const eq = equalityAgainstConst(part);
-      if (!eq) return null;
+      if (!eq || (eq.table && eq.table.toLowerCase() !== aliasLower)) return null;
       let value: SqlValue;
       try {
         value = evalIndependent(eq.valueExpr, env);
@@ -112,7 +124,7 @@ export function tryExecuteSimpleSelect(stmt: SelectStmt, env: ExecutionEnv): Res
     const indexed = lookupTableRows(from, stmt.where, env);
     if (indexed) {
       source = indexed.rows;
-      alreadyFiltered = whereFullyCovered(stmt.where, indexed.coveredColumns, alias, table.name);
+      alreadyFiltered = whereFullyCovered(stmt.where, indexed.coveredColumns, alias, table);
     }
   }
 
@@ -169,6 +181,12 @@ export function tryExecuteSimpleJoin(stmt: SelectStmt, env: ExecutionEnv): Resul
     return null;
   }
   if (leftTable.withoutRowid || rightTable.withoutRowid) return null;
+  if (
+    [...leftTable.columns, ...rightTable.columns].some(
+      (column) => column.collate && column.collate.toUpperCase() !== "BINARY",
+    )
+  )
+    return null;
 
   const leftAlias = (leftRef.alias ?? leftRef.name).toLowerCase();
   const rightAlias = (rightRef.alias ?? rightRef.name).toLowerCase();
@@ -185,11 +203,11 @@ export function tryExecuteSimpleJoin(stmt: SelectStmt, env: ExecutionEnv): Resul
     const onLeft =
       tableRef === null
         ? leftTable.columns.some((item) => (item.nameLower ?? item.name.toLowerCase()) === key)
-        : tableRef === leftAlias || tableRef === leftTable.name.toLowerCase();
+        : tableRef === leftAlias;
     const onRight =
       tableRef === null
         ? rightTable.columns.some((item) => (item.nameLower ?? item.name.toLowerCase()) === key)
-        : tableRef === rightAlias || tableRef === rightTable.name.toLowerCase();
+        : tableRef === rightAlias;
     if (onLeft === onRight) return null;
     names.push(column.alias ?? column.expr.name);
     if (onLeft) {
@@ -216,7 +234,8 @@ function rowMatches(table: Table, row: Row, filters: { column: string; value: Sq
       if (compareSql(row.rowid, filter.value) !== 0) return false;
       continue;
     }
-    if (compareSql(table.cell(row, filter.column), filter.value) !== 0) return false;
+    const collation = table.columns.find((column) => column.name.toLowerCase() === filter.column)?.collate ?? "BINARY";
+    if (compareWithCollation(table.cell(row, filter.column), filter.value, collation) !== 0) return false;
   }
   return true;
 }
@@ -265,7 +284,7 @@ function evalIndependent(expr: Expr, env: ExecutionEnv): SqlValue {
   if (expr.type === "unary" && expr.op === "-" && expr.expr.type === "literal" && typeof expr.expr.value === "number") {
     return canonicalizeNumber(-expr.expr.value);
   }
-  throw new Error("not independent");
+  throw new SqliteError("expression requires full evaluation", "other");
 }
 
 function isRowidName(name: string): boolean {

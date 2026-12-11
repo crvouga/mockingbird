@@ -131,7 +131,7 @@ export const GOOGLE_MAPS_PRESETS: Record<string, FaultPreset> = {
 
 export type GoogleMapsRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

@@ -94,7 +94,7 @@ type WebhookHubOptionsSubset = {
 
 export type FirstPromoterRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

@@ -113,7 +113,7 @@ test("RETURN OLD trigger preserves the checkpoint's tuple and xmin", () => {
   db.close();
 });
 
-test("optimized SELECT records exactly one index scan and UPDATE keeps its existing counters", () => {
+test("optimized SELECT and UPDATE each record their real index scan", () => {
   const db = new Database();
   for (const sql of setup) db.exec(sql);
   const scans = () =>
@@ -122,6 +122,6 @@ test("optimized SELECT records exactly one index scan and UPDATE keeps its exist
   db.prepare("SELECT value FROM t WHERE id = $1").get(2);
   expect(scans()).toBe(before + 1);
   db.prepare("UPDATE t SET value = value + 1 WHERE id = $1").run(2);
-  expect(scans()).toBe(before + 1);
+  expect(scans()).toBe(before + 2);
   db.close();
 });

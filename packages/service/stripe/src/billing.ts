@@ -19,10 +19,12 @@ import {
   recordOf,
   requireCoupon,
   requirePrice,
+  systemScope,
 } from "./internal.js"
 import { assertMinimumCharge } from "./minimum-charge.js"
 import { confirmIntent, defaultPaymentMethodOf, resolvePaymentMethod } from "./payments.js"
 import { normalizeCurrency } from "./prices.js"
+import { runRefundLifecycle } from "./refunds.js"
 import {
   renderCheckoutSession,
   renderDiscount,
@@ -853,6 +855,57 @@ export const lineFromPrice = (
   }
 }
 
+/** Separate unused-time credits and remaining-time debits for a subscription edit. */
+export const subscriptionProrationLines = (
+  scope: RequestScope,
+  subscription: SubscriptionRecord,
+  previous: SubscriptionItemRecord[],
+  at: number,
+): InvoiceLineRecord[] => {
+  const next = subscriptionItems(scope, subscription)
+  const span = Math.max(1, subscription.current_period_end - subscription.current_period_start)
+  const left = Math.max(0, subscription.current_period_end - at) / span
+  const period = { start: at, end: subscription.current_period_end }
+  const lines: InvoiceLineRecord[] = []
+  const date = new Date(at * 1000)
+  const day = `${String(date.getUTCDate()).padStart(2, "0")} ${date.toLocaleString("en-US", { month: "short", timeZone: "UTC" })} ${date.getUTCFullYear()}`
+  const add = (item: SubscriptionItemRecord, amount: number, word: string) => {
+    if (amount === 0) return
+    const price = requirePrice(scope, item.price)
+    const quantity = item.quantity ?? 1
+    const name = scope.account.products.get(price.product)?.name ?? price.product
+    lines.push({
+      ...lineFromPrice(scope, price, quantity, period, {
+        amount,
+        subscription: subscription.id,
+        subscriptionItem: item.id,
+        description: `${word} time on ${quantity === 1 ? "" : `${quantity} × `}${name} after ${day}`,
+      }),
+      proration: true,
+    })
+  }
+  for (const before of previous) {
+    const after = next.find((item) => item.id === before.id)
+    if (after && after.price === before.price && after.quantity === before.quantity) continue
+    const oldAmount = priceAmount(requirePrice(scope, before.price), before.quantity ?? 1)
+    const credit = -Math.round(oldAmount * left)
+    add(before, credit, "Unused")
+    if (after) {
+      const newAmount = priceAmount(requirePrice(scope, after.price), after.quantity ?? 1)
+      add(after, Math.round((newAmount - oldAmount) * left) - credit, "Remaining")
+    }
+  }
+  for (const item of next) {
+    if (previous.some((before) => before.id === item.id)) continue
+    add(
+      item,
+      Math.round(priceAmount(requirePrice(scope, item.price), item.quantity ?? 1) * left),
+      "Remaining",
+    )
+  }
+  return lines
+}
+
 // --- add_invoice_items --------------------------------------------------------------------------
 
 /** One validated `add_invoice_items[n]` entry; an inline price is stored once it is used. */
@@ -1043,7 +1096,9 @@ const pendingItems = (
       where: (item) =>
         item.customer === subscription.customer &&
         item.invoice === null &&
-        (item.subscription === subscription.id || (which === "all" && item.proration)),
+        (which === "all" || !item.proration) &&
+        (item.subscription === subscription.id ||
+          (which === "all" && item.proration && item.subscription == null)),
     })
     .map((entry) => entry.value)
 
@@ -1462,7 +1517,8 @@ const endTrialWithoutPaymentMethod = (
  * `customer.subscription.updated` with the previous period bounds. While collection is paused
  * the invoice is kept as a draft, voided or marked uncollectible instead, and the status holds.
  */
-export const cycleSubscription = (scope: RequestScope, current: SubscriptionRecord) => {
+export const cycleSubscription = (outer: RequestScope, current: SubscriptionRecord) => {
+  const scope = lifecycleScope(outer, current.current_period_end)
   const recurring = recurringOf(scope, current)
   const start = current.current_period_end
   const end = addInterval(start, recurring.interval, recurring.interval_count)
@@ -1500,29 +1556,15 @@ export const cycleSubscription = (scope: RequestScope, current: SubscriptionReco
     collectionMethod: current.collection_method,
     daysUntilDue: current.days_until_due,
     subscriptionMetadata: current.metadata,
+    autoAdvance: !keepDraft,
   })
+  invoice = { ...invoice, finalize_at: keepDraft ? null : start + 3600 }
+  scope.account.invoices.update(invoice.id, invoice)
   claimInvoiceItems(scope, invoice)
-  let status: SubscriptionRecord["status"] = moved.status
-  let exhausted = false
-  if (!keepDraft) {
-    const finalized = finalizeInvoice(scope, invoice)
-    const collected = collectCycleInvoice(scope, current, finalized)
-    invoice = collected.invoice
-    if (
-      finalized.status === "open" &&
-      current.pause_collection === null &&
-      finalized.collection_method === "charge_automatically"
-    ) {
-      status = collected.failed ? "past_due" : "active"
-      // Declined at least once (no payment method at all schedules and exhausts nothing).
-      exhausted =
-        collected.failed && invoice.attempt_count > 0 && invoice.next_payment_attempt === null
-    }
-  }
   const latest = scope.account.subscriptions.get(current.id) ?? moved
   const next: SubscriptionRecord = {
     ...latest,
-    status,
+    status: moved.status,
     discount_ids: discountIds,
     latest_invoice: invoice.id,
   }
@@ -1531,7 +1573,6 @@ export const cycleSubscription = (scope: RequestScope, current: SubscriptionReco
   const after = renderSubscription(next, scope.account)
   const changed = changedFields(before, after)
   scope.emit("customer.subscription.updated", after, changed)
-  if (exhausted) applyFailedPaymentOutcome(scope, next)
 }
 
 /** Once every retry of a renewal has failed: cancel the subscription, mark it unpaid, or leave it. */
@@ -1622,18 +1663,21 @@ export const billProration = (
     period: { start: number; end: number }
     description: string
     failOnDecline?: boolean
+    lines?: InvoiceLineRecord[]
   },
 ): InvoiceRecord | undefined => {
   // `always_invoice` also bills the subscription's pending `add_invoice_items` at once, even
   // with nothing to prorate (best guess, not oracle-verified).
   const added = behavior === "always_invoice" ? pendingItems(scope, subscription, "added") : []
-  if ((amount === 0 || behavior === "none") && added.length === 0) return undefined
+  if (behavior === "none" || (amount === 0 && !options.lines?.length && added.length === 0))
+    return undefined
   const now = customerNow(scope, subscription.customer)
   if (behavior === "always_invoice") {
     const firstItem = scope.account.subscriptionItems.get(subscription.item_ids[0] ?? "")
     const price = requirePrice(scope, firstItem?.price ?? "")
     const prorations =
-      amount === 0
+      options.lines ??
+      (amount === 0
         ? []
         : [
             {
@@ -1645,7 +1689,7 @@ export const billProration = (
               }),
               proration: true,
             },
-          ]
+          ])
     const draft = createDraftInvoice(scope, {
       customer: subscription.customer,
       subscription: subscription.id,
@@ -1670,24 +1714,30 @@ export const billProration = (
     saveSubscription(scope, latest, { ...latest, latest_invoice: settled.id })
     return settled
   }
-  const itemId = scope.ids.next("ii_", 24)
-  scope.account.invoiceItems.insert(itemId, {
-    id: itemId,
-    amount,
-    created: seconds(scope.now),
-    currency: subscription.currency,
-    customer: subscription.customer,
-    date: now,
-    description: options.description,
-    discountable: false,
-    invoice: null,
-    metadata: {},
-    period: options.period,
-    price: null,
-    proration: true,
-    quantity: 1,
-    unit_amount: amount,
-  })
+  const lines = options.lines ?? [
+    { amount, description: options.description, period: options.period, price: null, quantity: 1 },
+  ]
+  for (const line of lines) {
+    const itemId = scope.ids.next("ii_", 24)
+    scope.account.invoiceItems.insert(itemId, {
+      id: itemId,
+      amount: line.amount,
+      created: now,
+      currency: subscription.currency,
+      customer: subscription.customer,
+      date: now,
+      description: line.description,
+      discountable: false,
+      invoice: null,
+      metadata: {},
+      period: line.period,
+      price: line.price,
+      proration: true,
+      quantity: line.quantity ?? 1,
+      unit_amount: line.amount / (line.quantity || 1),
+      subscription: subscription.id,
+    })
+  }
   return undefined
 }
 
@@ -1905,6 +1955,18 @@ export const cancelSubscription = (
     status: "canceled",
   }
   scope.account.subscriptions.update(next.id, next)
+  for (const { value: invoice } of scope.account.invoices.list()) {
+    if (
+      invoice.subscription === next.id &&
+      (invoice.status === "draft" || invoice.status === "open")
+    )
+      scope.account.invoices.update(invoice.id, {
+        ...invoice,
+        auto_advance: false,
+        finalize_at: null,
+        next_payment_attempt: null,
+      })
+  }
   if (options.invoiceNow) invoicePendingItems(scope, next, now)
   const final = scope.account.subscriptions.get(next.id) ?? next
   const rendered = renderSubscription(final, scope.account)
@@ -2201,6 +2263,49 @@ export const releaseSchedule = (
   return next
 }
 
+/** Run catch-up work at its due time, including event/charge timestamps and test clocks. */
+const lifecycleScope = (scope: RequestScope, at: number): RequestScope => ({
+  ...systemScope(scope.services, scope.account, () => at * 1000, scope.base),
+  effectiveTime: at,
+})
+
+const finalizeRenewals = (scope: RequestScope, subscription: SubscriptionRecord, until: number) => {
+  if (!["active", "trialing", "past_due"].includes(subscription.status)) return
+  for (const { value: draft } of scope.account.invoices.list({ order: "oldest" })) {
+    if (
+      draft.subscription !== subscription.id ||
+      draft.status !== "draft" ||
+      !draft.auto_advance ||
+      draft.finalize_at == null ||
+      (subscription.cancel_at !== null && draft.finalize_at >= subscription.cancel_at) ||
+      draft.finalize_at > until
+    )
+      continue
+    const at = lifecycleScope(scope, draft.finalize_at)
+    const current = scope.account.subscriptions.get(subscription.id) ?? subscription
+    const finalized = finalizeInvoice(at, draft)
+    const collected = collectCycleInvoice(at, current, finalized)
+    if (
+      finalized.status === "open" &&
+      current.pause_collection === null &&
+      finalized.collection_method === "charge_automatically"
+    ) {
+      const latest = scope.account.subscriptions.get(current.id) ?? current
+      const next = {
+        ...latest,
+        status: collected.failed ? ("past_due" as const) : ("active" as const),
+      }
+      saveSubscription(at, latest, next)
+      if (
+        collected.failed &&
+        collected.invoice.attempt_count > 0 &&
+        collected.invoice.next_payment_attempt === null
+      )
+        applyFailedPaymentOutcome(at, next)
+    }
+  }
+}
+
 // --- clock-driven lifecycle ---------------------------------------------------------------------
 
 export type LifecycleSettings = {
@@ -2274,6 +2379,8 @@ export const runLifecycle = (
       )
     }
     for (let guard = 0; guard < 120; guard += 1) {
+      finalizeRenewals(scope, subscription, Math.min(now, subscription.current_period_end))
+      subscription = scope.account.subscriptions.get(subscription.id) ?? subscription
       if (subscription.status === "past_due") {
         retryDueInvoices(scope, subscription, now)
         subscription = scope.account.subscriptions.get(subscription.id) ?? subscription
@@ -2308,6 +2415,7 @@ export const runLifecycle = (
       scope.emit("invoice.upcoming", upcomingInvoice(scope, subscription))
     }
   }
+  runRefundLifecycle(scope, inScope)
   if (onlyCustomers !== undefined) return
   const now = seconds(scope.now)
   for (const entry of scope.account.checkoutSessions.list({ order: "oldest" })) {

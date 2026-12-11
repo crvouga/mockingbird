@@ -1,0 +1,10 @@
+{
+  "issue": 1057,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "SELECT printf('%.2s:%w:%c:%,d','abcd','a\"b','XYZ',1234567) AS v",
+      "ok": true
+    }
+  ]
+}

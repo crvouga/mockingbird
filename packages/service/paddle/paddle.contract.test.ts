@@ -577,7 +577,7 @@ describe("portal sessions and notification settings", () => {
     expect(missing.status).toBe(404)
   })
 
-  test("notification settings are created, moved and listed without repeating the secret", async () => {
+  test("notification settings retain their signing secret across create, update and list", async () => {
     const { json } = harness()
     const empty = await json<Envelope<{ id: string }[]>>("/notification-settings")
     expect(empty.data).toEqual([])
@@ -598,7 +598,7 @@ describe("portal sessions and notification settings", () => {
       { method: "PATCH", body: { destination: "https://example.com/new-callback" } },
     )
     expect(moved.data.destination).toBe("https://example.com/new-callback")
-    expect(moved.data.endpoint_secret_key).toBeUndefined()
+    expect(moved.data.endpoint_secret_key).toBe(created.data.endpoint_secret_key)
     const listed =
       await json<
         Envelope<
@@ -611,7 +611,7 @@ describe("portal sessions and notification settings", () => {
       >("/notification-settings")
     expect(listed.data).toHaveLength(1)
     expect(listed.data[0]?.destination).toBe("https://example.com/new-callback")
-    expect(listed.data[0]?.endpoint_secret_key).toBeUndefined()
+    expect(listed.data[0]?.endpoint_secret_key).toBe(created.data.endpoint_secret_key)
     expect(listed.data[0]?.subscribed_events).toEqual([{ name: "subscription.updated" }])
   })
 

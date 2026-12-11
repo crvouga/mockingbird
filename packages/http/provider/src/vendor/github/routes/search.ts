@@ -26,6 +26,7 @@ import {
 /** Parsed GitHub-style search query (q parameter). */
 export interface ParsedSearchQuery {
   text: string;
+  terms: string[];
   qualifiers: Map<string, string[]>;
   negations: Map<string, string[]>;
   ranges: Map<string, Array<{ op: string; value: number | string }>>;
@@ -145,6 +146,7 @@ export function parseSearchQuery(q: string): ParsedSearchQuery {
 
   return {
     text: textParts.join(" ").trim(),
+    terms: textParts,
     qualifiers,
     negations,
     ranges,
@@ -154,6 +156,19 @@ export function parseSearchQuery(q: string): ParsedSearchQuery {
 function textMatches(haystack: string, needle: string): boolean {
   if (!needle.trim()) return true;
   return haystack.toLowerCase().includes(needle.toLowerCase());
+}
+
+// A deterministic non-code search profile. Quoted tokens remain a single phrase;
+// independent terms may occur in different fields. Full GitHub linguistic indexing
+// (stemming, ranking, language-specific analysis) is not claimed.
+function issueTextMatches(fields: string[], terms: string[]): boolean {
+  const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{M}\p{N}_]+/gu) ?? [];
+  const indexed = fields.map(words);
+  return terms.every((term) => {
+    const phrase = words(term);
+    if (phrase.length === 0) return false;
+    return indexed.some((field) => field.some((_word, start) => phrase.every((word, offset) => field[start + offset] === word)));
+  });
 }
 
 function repoVisibleForSearch(repo: GitHubRepo, gh: GitHubStore, authUser: AuthUser | undefined): boolean {
@@ -502,7 +517,12 @@ function issuePrMatchesFilters(
   if (text.length) {
     const title = isPr && pr ? pr.title : (issue?.title ?? "");
     const body = isPr && pr ? (pr.body ?? "") : (issue?.body ?? "");
-    if (!textMatches(title, text) && !textMatches(body, text)) return false;
+    const scope = (parsed.qualifiers.get("in") ?? []).flatMap((value) => value.toLowerCase().split(","));
+    const fields = scope.length ? [
+      ...(scope.includes("title") ? [title] : []),
+      ...(scope.includes("body") ? [body] : []),
+    ] : [title, body];
+    if (!issueTextMatches(fields, parsed.terms)) return false;
   }
 
   return true;
@@ -692,7 +712,7 @@ export function searchRoutes({ app, store, baseUrl }: RouteContext): void {
   app.get("/search/issues", (c) => {
     const q = c.req.query("q");
     if (q === undefined || q.trim() === "") {
-      throw new ApiError(422, "Validation Failed");
+      throw new ApiError(422, "Validation Failed", [{ resource: "Search", field: "q", code: "missing" }]);
     }
     const parsed = parseSearchQuery(q);
     const { page, per_page } = parsePagination(c);

@@ -21,6 +21,21 @@ export interface ExtensionSpec {
 
 export const AVAILABLE_EXTENSIONS: readonly ExtensionSpec[] = [
   {
+    name: "btree_gist",
+    defaultVersion: "1.8",
+    versions: ["1.8"],
+    comment: "support for indexing common datatypes in GiST",
+    relocatable: true,
+  },
+  {
+    name: "hypopg",
+    defaultVersion: "1.4.2",
+    versions: ["1.4.2"],
+    comment: "Hypothetical indexes for PostgreSQL",
+    relocatable: true,
+    trusted: false,
+  },
+  {
     name: "fuzzystrmatch",
     defaultVersion: "1.2",
     versions: ["1.1", "1.2"],
@@ -109,6 +124,8 @@ export function installedExtension(state: DatabaseState, spec: ExtensionSpec): I
   if (spec.builtinSchema !== undefined) {
     return { spec, version: spec.defaultVersion, schema: spec.builtinSchema, oid: PLPGSQL_EXTENSION_OID };
   }
+  if (state.catalogExtensions.has(spec.name))
+    return { spec, version: spec.defaultVersion, schema: "public", oid: spec.name === "hypopg" ? 13565 : 13564 };
   const first = extensionMembers(state, spec.name)[0];
   if (!first) return null;
   return { spec, version: first.extensionVersion ?? spec.defaultVersion, schema: first.schema, oid: first.oid };

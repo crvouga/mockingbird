@@ -77,9 +77,15 @@ function clampDateMs(ms: number): number {
  * (two-pass refinement over {@link zoneOffsetAtUtc}).
  */
 export function zoneOffsetForNaive(zone: string, naiveMicros: bigint): number {
-  const first = zoneOffsetAtUtc(zone, naiveMicros);
-  const second = zoneOffsetAtUtc(zone, naiveMicros - BigInt(first) * 1_000_000n);
-  return second;
+  // PostgreSQL prefers the pre-transition offset in a gap and the post-transition
+  // offset in an overlap (normally standard time in both cases).
+  const day = 86_400_000_000n;
+  const before = zoneOffsetAtUtc(zone, naiveMicros - day);
+  const after = zoneOffsetAtUtc(zone, naiveMicros + day);
+  const valid = (offset: number) => zoneOffsetAtUtc(zone, naiveMicros - BigInt(offset) * 1_000_000n) === offset;
+  if (valid(after)) return after;
+  if (valid(before)) return before;
+  return before;
 }
 
 /** Validate a zone string (throws when unrecognized). */

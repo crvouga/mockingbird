@@ -102,7 +102,7 @@ export const SLACK_PRESETS: Record<string, FaultPreset> = {
 export type SlackRuntimeOptions = Pick<SlackAPIOptions, "fixtures" | "baseUrl" | "tokens"> & {
   upstream?: UpstreamOptions
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

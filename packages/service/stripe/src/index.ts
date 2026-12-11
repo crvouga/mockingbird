@@ -17,6 +17,7 @@ import type { SqliteClient } from "@crvouga/mockingbird-sqlite"
 import type { Hono } from "hono"
 import { accountOfKey } from "./account.js"
 import { type AccountConfig, AccountDirectory, DEFAULT_WEBHOOK_API_VERSION } from "./accounts.js"
+import { stripeCredential } from "./auth.js"
 import { DEFAULT_LIFECYCLE, type LifecycleSettings, runLifecycle } from "./billing.js"
 import { billingPortalHandlers } from "./billing-portal.js"
 import { browserHandlers } from "./browser.js"
@@ -151,13 +152,6 @@ const CORS_HEADERS: Record<string, string> = {
     "authorization, content-type, stripe-version, idempotency-key, stripe-account, x-stripe-client-user-agent",
   "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
   "access-control-expose-headers": "request-id, stripe-version",
-}
-
-const bearer = (request: Request): string | undefined => {
-  const authorization = request.headers.get("authorization")
-  if (!authorization) return undefined
-  const match = /^Bearer\s+(\S+)$/.exec(authorization)
-  return match?.[1] ?? ""
 }
 
 const isSecretTestKey = (key: string) => /^(?:sk|rk)_test_[A-Za-z0-9_]+$/.test(key)
@@ -380,7 +374,7 @@ export class StripeAPI implements FetchAPI {
       this.tick()
       return this.decorate(await this.service.fetch(request), STRIPE_API_VERSION, cors)
     }
-    const key = bearer(request)
+    const key = stripeCredential(request)
     const fail = (init: StripeErrorInit) =>
       this.decorate(this.errorResponse(init), headerVersion ?? STRIPE_API_VERSION, cors)
     if (key === undefined) return fail({ status: 401, message: MISSING_API_KEY })

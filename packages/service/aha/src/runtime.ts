@@ -79,7 +79,7 @@ type WebhookDelivery = {
 
 export type AhaRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

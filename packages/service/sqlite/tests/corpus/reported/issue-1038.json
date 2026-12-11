@@ -1,0 +1,10 @@
+{
+  "issue": 1038,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "SELECT 0x10 AS a,0xFF AS b,0xFFFFFFFFFFFFFFFF AS c",
+      "ok": true
+    }
+  ]
+}

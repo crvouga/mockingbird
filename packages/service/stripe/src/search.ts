@@ -1,6 +1,6 @@
 import { invalidRequest, parameterInvalidEmpty, StripeError } from "./errors.js"
 import { expandPathsOf } from "./expand.js"
-import { clampLimit } from "./list.js"
+import { listLimit } from "./list.js"
 import type { Params } from "./params.js"
 
 type RecordValue = Record<string, unknown>
@@ -128,7 +128,7 @@ export const searchRecords = <T extends RecordValue>(
   const matched = visible.filter((record) =>
     groups.some((filters) => filters.every((filter) => matches(record, filter))),
   )
-  const limit = clampLimit(params.limit !== undefined ? Number(params.limit) : 10)
+  const limit = listLimit(params.limit !== undefined ? Number(params.limit) : 10)
   const page = typeof params.page === "string" ? PAGE.exec(params.page) : null
   if (typeof params.page === "string" && params.page !== "" && page === null)
     // Stripe names the bad token itself as the param (verified in test mode).

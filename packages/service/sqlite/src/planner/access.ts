@@ -2,7 +2,7 @@ import type { Expr, FromItem, IndexedColumn, TableRef } from "../ast/nodes.ts";
 import { SqliteError } from "../errors/index.ts";
 import type { ExecutionEnv } from "../executor/env.ts";
 import { exprEquals } from "../expressions/equals.ts";
-import { evalExpr } from "../expressions/eval.ts";
+import { evalExpr, explicitCollation } from "../expressions/eval.ts";
 import { isExpectedFastPathMiss } from "../runtime/catch.ts";
 import type { IndexInfo } from "../storage/database-state.ts";
 import type { Row, Rowid } from "../storage/row.ts";
@@ -24,11 +24,26 @@ export function conjunctions(expr: Expr): Expr[] {
 }
 
 function isRowIndependentExpr(expr: Expr): boolean {
-  return expr.type !== "column";
+  switch (expr.type) {
+    case "literal":
+    case "null":
+    case "parameter":
+      return true;
+    case "unary":
+    case "cast":
+    case "collate":
+      return isRowIndependentExpr(expr.expr);
+    case "binary":
+      return isRowIndependentExpr(expr.left) && isRowIndependentExpr(expr.right);
+    default:
+      return false;
+  }
 }
 
 export function equalityAgainstConst(expr: Expr): ConstEquality | null {
   if (expr.type !== "binary" || (expr.op !== "=" && expr.op !== "==")) return null;
+  // An explicit comparison collation may differ from the table's access path.
+  if (explicitCollation(expr.left) || explicitCollation(expr.right)) return null;
   if (expr.left.type === "column" && isRowIndependentExpr(expr.right)) {
     return { table: expr.left.table, column: expr.left.name, valueExpr: expr.right };
   }
@@ -49,21 +64,28 @@ export function equalityAgainstExpr(expr: Expr): { expr: Expr; valueExpr: Expr }
   return null;
 }
 
-export function whereFullyCovered(where: Expr, coveredColumns: Set<string>, alias: string, tableName: string): boolean {
+export function whereFullyCovered(where: Expr, coveredColumns: Set<string>, alias: string, table: Table): boolean {
+  const seen = new Set<string>();
+  const pk = table.integerPkColumn()?.name.toLowerCase();
   for (const part of conjunctions(where)) {
     const eq = equalityAgainstConst(part);
     if (!eq) return false;
-    if (!matchesTable(eq.table, alias, tableName)) return false;
+    if (!matchesTable(eq.table, alias, table.name)) return false;
     const col = eq.column.toLowerCase();
-    if (!coveredColumns.has(col) && !isRowidName(eq.column)) return false;
+    if (!coveredColumns.has(col)) return false;
+    // An access path applies one equality per key. Repeated predicates (including
+    // aliases of the integer primary key) still need the residual WHERE check.
+    const key = isRowidName(col) || col === pk ? "rowid" : col;
+    if (seen.has(key)) return false;
+    seen.add(key);
   }
   return true;
 }
 
-function matchesTable(table: string | null, alias: string, tableName: string): boolean {
+function matchesTable(table: string | null, alias: string, _tableName: string): boolean {
   if (table === null) return true;
   const key = table.toLowerCase();
-  return key === alias.toLowerCase() || key === tableName.toLowerCase();
+  return key === alias.toLowerCase();
 }
 
 function isRowidName(name: string): boolean {
@@ -89,7 +111,8 @@ export function lookupTableRows(from: TableRef, where: Expr, env: ExecutionEnv):
   const alias = from.alias ?? from.name;
   const qualified = from.schema ? `${from.schema}.${from.name}` : from.name;
   const db = env.state.databaseForSchema(from.schema, qualified);
-  if (from.name.toLowerCase() === "sqlite_schema" || from.name.toLowerCase() === "sqlite_master") return null;
+  if (["sqlite_schema", "sqlite_master", "sqlite_temp_schema", "sqlite_temp_master"].includes(from.name.toLowerCase()))
+    return null;
   if (db.virtualTables.has(from.name.toLowerCase()) || db.views.has(from.name.toLowerCase())) return null;
   if (env.ctes.has(from.name.toLowerCase())) return null;
 
@@ -154,6 +177,18 @@ export function lookupTableRows(from: TableRef, where: Expr, env: ExecutionEnv):
   for (const indexName of table.indexes) {
     const index = db.indexes.get(indexName.toLowerCase());
     if (!index) continue;
+    if (
+      index.columns.some(
+        (indexed) =>
+          !indexed.expr &&
+          (indexed.collate ?? "BINARY").toUpperCase() !==
+            (
+              table.columns.find((column) => column.name.toLowerCase() === indexed.name.toLowerCase())?.collate ??
+              "BINARY"
+            ).toUpperCase(),
+      )
+    )
+      continue;
     if (index.where && !parts.some((part) => exprEquals(part, index.where!))) continue;
 
     if (index.columns.some((column) => column.expr)) {
@@ -314,6 +349,7 @@ function rangeFromBetween(
   expr: Expr,
 ): { table: string | null; column: string; op: "between"; valueExpr: Expr; valueExpr2: Expr } | null {
   if (expr.type !== "between" || expr.not || expr.expr.type !== "column") return null;
+  if (!isRowIndependentExpr(expr.lower) || !isRowIndependentExpr(expr.upper)) return null;
   return {
     table: expr.expr.table,
     column: expr.expr.name,
@@ -331,6 +367,7 @@ export function tryIndexedOrder(
 ): TableRowLookup | null {
   if (from.type !== "table" || order.expr.type !== "column") return null;
   const alias = from.alias ?? from.name;
+  if (!matchesTable(order.expr.table, alias, from.name)) return null;
   const db = env.state.databaseForSchema(from.schema, from.schema ? `${from.schema}.${from.name}` : from.name);
   let table: Table;
   try {
@@ -344,6 +381,8 @@ export function tryIndexedOrder(
     const index = db.indexes.get(indexName.toLowerCase());
     if (!index || index.where || index.columns.length !== 1 || index.columns[0]!.expr) continue;
     if (index.columns[0]!.name.toLowerCase() !== col) continue;
+    const declaredCollation = table.columns.find((column) => column.name.toLowerCase() === col)?.collate ?? "BINARY";
+    if ((index.columns[0]!.collate ?? "BINARY").toUpperCase() !== declaredCollation.toUpperCase()) continue;
     const desc = order.dir === "DESC";
     const rows: Row[] = [];
     for (const rowid of index.store.orderedRowids(desc)) {
@@ -381,9 +420,7 @@ function exactTextPrefix(
     const name = indexed.name.toLowerCase();
     if (!plainColumns.has(name)) return false;
     const column = table.columns.find((item) => (item.nameLower ?? item.name.toLowerCase()) === name);
-    return (
-      column?.affinity === "TEXT" && (indexed.collate ?? "BINARY") === (column.collate ?? "BINARY")
-    );
+    return column?.affinity === "TEXT" && (indexed.collate ?? "BINARY") === (column.collate ?? "BINARY");
   });
 }
 

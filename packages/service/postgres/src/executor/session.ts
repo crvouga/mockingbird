@@ -1,3 +1,4 @@
+import { EngineCtx } from "../expressions/context.ts";
 import type {
   CopyStmt,
   DeallocateStmt,
@@ -11,7 +12,7 @@ import type {
   ShowStmt,
   TransactionStmt,
 } from "../ast/nodes.ts";
-import { pgError, unsupported } from "../errors/error.ts";
+import { pgError, PostgresError, unsupported } from "../errors/error.ts";
 import { Prng } from "../runtime/prng.ts";
 import { DatabaseState } from "../storage/database-state.ts";
 import { validateStorageSetting } from "../storage/guc.ts";
@@ -302,14 +303,92 @@ export function executeReset(env: ExecEnv, stmt: ResetStmt): ExecResult {
 // PREPARE / EXECUTE / DEALLOCATE
 // ---------------------------------------------------------------------------
 
+/** Bind output in an isolated catalog: inference must never advance live sequences or invoke user code. */
+function preparedSelectColumns(env: ExecEnv, query: import("../ast/nodes.ts").SelectStmt, params: ExecEnv["params"]) {
+  const state = env.ctx.state;
+  const hold = state.holdForRollback();
+  const probe = hold.state;
+  probe.prng = state.prng.clone();
+  probe.usageStats = structuredClone(state.usageStats);
+  probe.hypotheticalIndexes = new Map(state.hypotheticalIndexes);
+  const inert = (fn: import("../storage/database-state.ts").FunctionData) => ({
+    ...fn,
+    language: "js",
+    jsImpl: () => null,
+  });
+  for (const schema of probe.schemas.values()) {
+    for (const [name, functions] of schema.functions) schema.functions.set(name, functions.map(inert));
+  }
+  for (const [name, functions] of probe.systemFunctions) probe.systemFunctions.set(name, functions.map(inert));
+  for (const [name, argument] of [
+    ["pg_sleep", "float8"],
+    ["pg_sleep_for", "interval"],
+    ["pg_sleep_until", "timestamptz"],
+  ] as const) {
+    probe.systemFunctions.set(name, [
+      {
+        name,
+        schema: "pg_catalog",
+        argNames: [null],
+        argTypes: [argument],
+        argDefaults: [null],
+        returns: "void",
+        returnsSet: false,
+        returnsTable: null,
+        language: "js",
+        body: null,
+        rawBody: null,
+        strict: true,
+        oid: 0,
+        jsImpl: () => null,
+      },
+    ]);
+  }
+  const body =
+    query.body.type === "select_core"
+      ? { ...query.body, where: { type: "bool_lit" as const, value: false } }
+      : query.body;
+  try {
+    return executeSelectStmt(
+      { ...env, ctx: new EngineCtx(probe, env.ctx.txNow), shapeOnly: true, params },
+      { ...query, body },
+    ).columns.map((c) => ({ name: c.name, type: c.type, mod: c.mod ?? null }));
+  } catch (error) {
+    // Runtime-only constant failures (e.g. 1/0 or currval before nextval) belong to EXECUTE.
+    if (error instanceof PostgresError && (error.code.startsWith("22") || error.code === "55000")) return undefined;
+    throw error;
+  } finally {
+    state.releaseHold(hold.epoch);
+  }
+}
+
 export function executePrepare(env: ExecEnv, stmt: PrepareStmt): ExecResult {
   const state = env.ctx.state;
   if (state.prepared.has(stmt.name)) {
     throw pgError("duplicate_prepared_statement", `prepared statement "${stmt.name}" already exists`, "42P05");
   }
+  const argTypes = stmt.argTypes ? stmt.argTypes.map((t) => resolveTypeName(state, t).column.id) : null;
+  let parameterCount = 0;
+  const countParams = (node: unknown): void => {
+    if (!node || typeof node !== "object") return;
+    const value = node as Record<string, unknown>;
+    if (value.type === "param") parameterCount = Math.max(parameterCount, Number(value.index));
+    for (const child of Object.values(value)) countParams(child);
+  };
+  countParams(stmt.query);
+  const parameterTypes = argTypes ?? Array.from({ length: parameterCount }, () => UNKNOWN);
+  const resultColumns =
+    stmt.query.type === "select"
+      ? preparedSelectColumns(
+          env,
+          stmt.query,
+          parameterTypes.map((t) => tv(t, null)),
+        )
+      : undefined;
   state.prepared.set(stmt.name, {
     name: stmt.name,
-    argTypes: stmt.argTypes ? stmt.argTypes.map((t) => resolveTypeName(state, t).column.id) : null,
+    argTypes,
+    resultColumns,
     stmt: stmt.query,
   });
   return commandResult("PREPARE", 0);
@@ -331,6 +410,21 @@ export function executeExecute(env: ExecEnv, stmt: ExecuteStmt): ExecResult {
     throw pgError("syntax", `wrong number of parameters for prepared statement "${stmt.name}"`, "42601");
   }
   const execEnv: ExecEnv = { ctx: env.ctx, params, ctes: new Map(), outer: null };
+  if (prep.resultColumns && prep.stmt.type === "select") {
+    const columns = preparedSelectColumns(execEnv, prep.stmt, params);
+    if (
+      columns &&
+      (columns.length !== prep.resultColumns.length ||
+        columns.some(
+          (column, i) =>
+            column.type !== prep.resultColumns![i]!.type ||
+            column.name !== prep.resultColumns![i]!.name ||
+            JSON.stringify(column.mod) !== JSON.stringify(prep.resultColumns![i]!.mod ?? null),
+        ))
+    ) {
+      throw pgError("feature_not_supported", "cached plan must not change result type", "0A000");
+    }
+  }
   return runStatement(execEnv, prep.stmt);
 }
 

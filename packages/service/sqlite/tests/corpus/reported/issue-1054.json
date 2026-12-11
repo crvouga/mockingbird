@@ -1,0 +1,22 @@
+{
+  "issue": 1054,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "CREATE TABLE t(n)",
+      "ok": true
+    },
+    {
+      "sql": "CREATE TRIGGER tr AFTER INSERT ON t WHEN NEW.n<3 BEGIN INSERT INTO t VALUES (NEW.n+1); END",
+      "ok": true
+    },
+    {
+      "sql": "INSERT INTO t VALUES (1)",
+      "ok": true
+    },
+    {
+      "sql": "SELECT * FROM t ORDER BY n",
+      "ok": true
+    }
+  ]
+}

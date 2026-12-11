@@ -1,9 +1,10 @@
 import { flushDeferredForeignKeys } from "../constraints/enforce.ts";
 import { pgError } from "../errors/error.ts";
 import { endTransactionCursors } from "../executor/cursors.ts";
-import { releaseAdvisoryLocks } from "../functions/advisory-fns.ts";
 import { runOnCommitActions } from "../executor/on-commit.ts";
+import { captureSequenceValues } from "../executor/sequence-rollback.ts";
 import { flushConstraintTriggers } from "../executor/triggers.ts";
+import { releaseAdvisoryLocks } from "../functions/advisory-fns.ts";
 import { assert } from "../runtime/assert.ts";
 import type { DatabaseState } from "../storage/database-state.ts";
 import { TRANSACTION_GUCS } from "../storage/guc-catalog.ts";
@@ -31,6 +32,11 @@ export class TransactionManager {
    * FirstSnapshotSet): after that, the transaction's isolation level and read-write mode are fixed.
    */
   snapshotTaken = false;
+  failed = false;
+
+  markFailed(): void {
+    if (this.inTransaction) this.failed = true;
+  }
 
   constructor(private readonly state: DatabaseState) {}
 
@@ -57,8 +63,23 @@ export class TransactionManager {
     // A savepoint may be restored repeatedly. Keep its catalog maps independent
     // when the live branch replaces a table after the first ROLLBACK TO.
     // The snapshot's hold is still alive here, so its objects stay copy-on-write.
+    const prepared = this.state.prepared;
+    const currval = this.state.sequenceCurrval;
+    const lastSequence = this.state.lastSequence;
+    const sequences = captureSequenceValues(this.state, snap.state);
     const custom = [...this.state.settings.keys()].filter((name) => name.includes("."));
     this.state.restoreFrom(snap.state.cloneShallow(), true);
+    this.state.prepared = prepared;
+    this.state.sequenceCurrval = currval;
+    this.state.lastSequence = lastSequence;
+    for (const seq of sequences) {
+      const found = this.state.schemas.get(seq.schema)?.sequences.get(seq.name);
+      if (found?.oid !== seq.oid) continue;
+      const writable = this.state.ensureWritableSequence(found);
+      writable.lastValue = seq.lastValue;
+      writable.isCalled = seq.isCalled;
+      writable.logCount = seq.logCount;
+    }
     this.state.prng.setState(snap.prngState);
     // a custom parameter defined in the rolled-back work stays defined, as an empty placeholder
     for (const name of custom) if (!this.state.settings.has(name)) this.state.settings.set(name, "");
@@ -73,6 +94,7 @@ export class TransactionManager {
     if (this.base !== null) {
       return;
     }
+    this.failed = false;
     this.base = this.takeSnapshot();
     this.state.inTransaction = true;
     this.snapshotTaken = false;
@@ -86,6 +108,10 @@ export class TransactionManager {
   }
 
   commit(): void {
+    if (this.failed) {
+      this.rollback();
+      return;
+    }
     try {
       flushConstraintTriggers(this.state, true);
       flushDeferredForeignKeys(this.state, true);
@@ -110,6 +136,7 @@ export class TransactionManager {
   }
 
   rollback(): void {
+    this.failed = false;
     if (this.base !== null) {
       this.restore(this.base);
     }
@@ -145,6 +172,7 @@ export class TransactionManager {
     const idx = this.findSavepoint(name);
     const sp = this.savepoints[idx]!;
     this.restore(sp.snap);
+    this.failed = false;
     this.savepoints.splice(idx + 1);
   }
 
@@ -159,6 +187,7 @@ export class TransactionManager {
   }
 
   reset(): void {
+    this.failed = false;
     this.base = null;
     this.savepoints = [];
     this.state.inTransaction = false;

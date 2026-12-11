@@ -32,7 +32,7 @@ export const OAUTH_PRESETS: Record<string, FaultPreset> = {
   },
 }
 export type OAuthRuntimeOptions = Omit<OAuthAPIOptions, "namespace" | "now" | "publicNamespace"> & {
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   adminPrefix?: string
   adminKey?: string
   /** Admin controls to boot with: clock, latency, faults, seed, a starting snapshot. */

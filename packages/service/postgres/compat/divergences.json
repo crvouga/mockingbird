@@ -6,7 +6,11 @@
       "scope": "oracle",
       "predicate": "The default differential oracle is PGlite (embedded PostgreSQL 18.x WASM); a secondary native-server oracle is available via POSTGRES_MEM_ORACLE=server. server_version must be 18.3 or 18.1 for either path.",
       "specifiedBehavior": "Harness bootstrap asserts current_setting('server_version') is in {18.3, 18.1}. Default CI uses PGlite; `bun run test:postgres-native` (and CI job test-native-oracle) runs the same suite against a real PostgreSQL 18.3 process.",
-      "pinnedBy": ["scripts/postgres-compat-gate.ts", "tests/harness/oracle-versions.ts", "scripts/run-postgres-native-tests.ts"]
+      "pinnedBy": [
+        "scripts/postgres-compat-gate.ts",
+        "tests/harness/oracle-versions.ts",
+        "scripts/run-postgres-native-tests.ts"
+      ]
     },
     {
       "id": "deterministic-runtime",
@@ -101,123 +105,136 @@
       ]
     },
     {
-      "id": "dump-compat-noop",
-      "scope": "sql",
-      "predicate": "ALTER TABLE SET (storage/reloptions) executes as a no-op so schema dumps can load without intercepts; storage parameters are NOT APPLICABLE",
-      "specifiedBehavior": "exec() loads schema dumps. ALTER TABLE … SET (fillfactor=…) succeeds and changes nothing. DO blocks run (see API-do-01); RAISE NOTICE / WARNING inside them is discarded.",
-      "pinnedBy": ["API-dump-01", "API-set-01"]
-    },
-    {
       "id": "empty-script-rejected",
       "scope": "sql",
       "predicate": "exec of a statement-free script (comments/whitespace only) raises an empty-statement error; PostgreSQL accepts it as a no-op",
       "specifiedBehavior": "postgres-mem requires at least one statement per exec call.",
-      "pinnedBy": ["TOK-cmt-04"]
+      "pinnedBy": [
+        "TOK-cmt-04"
+      ]
     },
     {
       "id": "row-value-subquery-arity",
       "scope": "sql",
       "predicate": "Row-constructor arity mismatches between two row constructors surface at execution (21000) instead of parse time (42601)",
       "specifiedBehavior": "Row-value IN / = / ANY / ALL against a multi-column subquery have parity (42601 on a column-count mismatch); only the constructor-vs-constructor arity error differs.",
-      "pinnedBy": ["PAR-row-03"]
+      "pinnedBy": [
+        "PAR-row-03"
+      ]
     },
     {
       "id": "float8-overflow-saturates",
       "scope": "sql",
       "predicate": "'1e400'::float8 saturates to Infinity instead of raising 22003 out of range",
       "specifiedBehavior": "float8 text input uses JS Number parsing, which saturates. In-range values have full parity.",
-      "pinnedBy": ["TYP-float-04"]
-    },
-    {
-      "id": "drop-cascade-view-retained",
-      "scope": "sql",
-      "predicate": "DROP TABLE ... CASCADE does not drop dependent views; the view remains and errors when queried",
-      "specifiedBehavior": "Dependency tracking for CASCADE drops of views is not implemented; drop the view explicitly.",
-      "pinnedBy": ["DDL-drop-03"]
+      "pinnedBy": [
+        "TYP-float-04"
+      ]
     },
     {
       "id": "trigger-order-creation",
       "scope": "sql",
       "predicate": "Multiple triggers on the same event fire in creation order; PostgreSQL fires them in name order",
       "specifiedBehavior": "Name your triggers so alphabetical order matches creation order if ordering matters.",
-      "pinnedBy": ["TRG-order-01"]
+      "pinnedBy": [
+        "TRG-order-01"
+      ]
     },
     {
       "id": "trigger-update-of-ignored",
       "scope": "sql",
       "predicate": "UPDATE OF column lists on triggers are parsed but ignored; the trigger fires for every UPDATE",
       "specifiedBehavior": "Column-filtered trigger firing is not implemented; guard inside the trigger body instead.",
-      "pinnedBy": ["TRG-updof-01"]
+      "pinnedBy": [
+        "TRG-updof-01"
+      ]
     },
     {
       "id": "instead-of-triggers-unsupported",
       "scope": "sql",
       "predicate": "CREATE TRIGGER ... INSTEAD OF on a view fails loud; PostgreSQL supports INSTEAD OF triggers on views",
       "specifiedBehavior": "INSTEAD OF triggers are out of scope for this milestone.",
-      "pinnedBy": ["TRG-instead-01"]
-    },
-    {
-      "id": "no-aborted-transaction-state",
-      "scope": "sql",
-      "predicate": "After a failed statement inside BEGIN, subsequent statements keep executing; PostgreSQL rejects them with 25P02 until ROLLBACK",
-      "specifiedBehavior": "The aborted-transaction latch is not implemented; each statement is validated independently.",
-      "pinnedBy": ["TXN-abort-01"]
+      "pinnedBy": [
+        "TRG-instead-01"
+      ]
     },
     {
       "id": "version-banner",
       "scope": "catalog",
       "predicate": "version() returns 'PostgreSQL 18.3 (postgres-mem) on TypeScript, in-memory engine' instead of the real build banner",
       "specifiedBehavior": "server_version/server_version_num report 18.3/180003 for compatibility; the full banner names postgres-mem.",
-      "pinnedBy": ["CAT-ver-01"]
+      "pinnedBy": [
+        "CAT-ver-01"
+      ]
     },
     {
       "id": "storage-persistence-catalog-only",
       "scope": "sql",
       "predicate": "Column storage modes (STORAGE / SET STORAGE, pg_attribute.attstorage) and relation persistence (UNLOGGED, SET LOGGED / UNLOGGED, pg_class.relpersistence) are catalog metadata only: there is no TOAST and no write-ahead log",
       "specifiedBehavior": "The SQL and catalog contract matches PostgreSQL, including its errors for invalid modes, targets and conversions, and is differential-tested. Physically nothing changes: values are never compressed or moved out of line, an unlogged table is stored like a logged one, is not truncated by a crash and is part of every snapshot. PostgreSQL also keeps a storage mode for materialized-view columns; here ALTER COLUMN ... SET STORAGE on a materialized view fails loud with 0A000.",
-      "pinnedBy": ["tests/contract/alter-table/set-storage.test.ts", "tests/contract/alter-table/set-logged.test.ts"]
+      "pinnedBy": [
+        "tests/contract/alter-table/set-storage.test.ts",
+        "tests/contract/alter-table/set-logged.test.ts"
+      ]
     },
     {
       "id": "extension-catalog-subset",
       "scope": "catalog",
       "predicate": "pg_available_extensions, pg_available_extension_versions and pg_extension list only the extensions the engine can install (fuzzystrmatch, pgcrypto, pg_stat_statements, pg_trgm, uuid-ossp, vector) plus the built-in plpgsql; DROP EXTENSION plpgsql is refused with 0A000",
       "specifiedBehavior": "A stock PostgreSQL server lists every contrib module it ships; here an extension that is not implemented is absent from the views (zero rows) and CREATE EXTENSION fails with 0A000, as it does on a server without that control file. The shared PGlite oracle is built with the same extensions except pg_stat_statements, which needs a preloading build of its own (tests/contract/extensions/pg-stat-statements.test.ts), so the shared-oracle comparisons leave that one out. plpgsql cannot be dropped because the language is part of the engine; PostgreSQL allows dropping and recreating it.",
-      "pinnedBy": ["tests/contract/extensions/catalogs.test.ts", "tests/contract/extensions/pg-stat-statements.test.ts"]
+      "pinnedBy": [
+        "tests/contract/extensions/catalogs.test.ts",
+        "tests/contract/extensions/pg-stat-statements.test.ts"
+      ]
     },
     {
       "id": "concurrent-index-build-fault",
       "scope": "engine",
       "predicate": "Database.fault({ concurrentIndexBuild: sqlstate }) and, on the wire server, server.fault({ failConcurrentIndexBuild: sqlstate }) make the next CREATE INDEX CONCURRENTLY or REINDEX ... CONCURRENTLY fail with that SQLSTATE and leave the index it was building in the catalog with indisvalid = false, indisready = false, indislive = true",
       "specifiedBehavior": "PostgreSQL leaves such an invalid index when a concurrent build is canceled, deadlocks or otherwise fails partway (sql-createindex, 'Building Indexes Concurrently'); an interruption cannot be provoked deterministically in the oracle, so this one-shot test control stands in for it. The failure PostgreSQL can be made to produce, duplicate keys in a concurrent unique build, is differential-tested, as are DROP INDEX and REINDEX as the repair. The preset models an interruption in the build phase, the state PostgreSQL shows for the duplicate-key failure (not ready, so not maintained and not enforcing). A failure in the later validation scan, where PostgreSQL leaves indisready = true and a unique index keeps enforcing, is not modeled. The fault is not part of snapshots and is not undone by a rollback.",
-      "pinnedBy": ["CAT-index-valid-07", "tests/contract/catalogs/index-validity.test.ts", "tests/wire/index-catalog.test.ts"]
+      "pinnedBy": [
+        "CAT-index-valid-07",
+        "tests/contract/catalogs/index-validity.test.ts",
+        "tests/wire/index-catalog.test.ts"
+      ]
     },
     {
       "id": "pg-stat-counters-immediate",
       "scope": "catalog",
-      "predicate": "pg_stat_user_tables.n_live_tup is the exact current row count, current as soon as a statement finishes; seq_scan, seq_tup_read, idx_tup_fetch, n_tup_ins / n_tup_upd / n_tup_del, n_tup_hot_upd, n_dead_tup, n_mod_since_analyze and the vacuum columns are not tracked and read zero or NULL; idx_scan (also in pg_stat_user_indexes) counts only the unique-key equality lookups the engine performs for SELECT; VACUUM, including VACUUM ANALYZE, is a no-op and does not count",
-      "specifiedBehavior": "PostgreSQL reports these counters asynchronously (after pg_stat_force_next_flush() or a delay) and n_live_tup is an estimate that ANALYZE resets. The differential tests read after pg_stat_force_next_flush() and ANALYZE, where PostgreSQL's value is the row count too, and compare relid, schemaname, relname, n_live_tup, analyze_count, last_analyze and the column list and types of both views. There are no dead tuples and no planner, so the activity counters have nothing to count; treat them as absent, not as zero activity.",
-      "pinnedBy": ["CAT-table-stat-04", "tests/contract/catalogs/table-statistics.test.ts"]
+      "predicate": "pg_stat_user_tables.n_live_tup is the exact live row count. Sequential/index scan and tuple/write counters update immediately and survive rollback. n_dead_tup estimates dead versions from updates/deletes; PostgreSQL heap pages, HOT updates, vacuum reclamation and dead index entries are not simulated. ANALYZE collects full-data column statistics. Size functions use a deterministic row-width/page model.",
+      "specifiedBehavior": "PostgreSQL publishes cumulative counters asynchronously and estimates live/dead tuple counts. Native PostgreSQL 18 differential tests flush with pg_stat_force_next_flush before comparison and verify exact supported SELECT scan/read/fetch counters, aborted n_tup_ins/upd/del counts, reset behavior, and relation sizes within 0.5\u20132x. PostgreSQL dead index entries, HOT/vacuum counters and optimizer decisions outside the tested corpus are not matched.",
+      "pinnedBy": [
+        "CAT-table-stat-04",
+        "tests/contract/catalogs/table-statistics.test.ts",
+        "tests/wire/introspection-native.test.ts"
+      ]
     },
     {
       "id": "pg-index-catalog-subset",
       "scope": "catalog",
       "predicate": "pg_index exposes indexrelid, indrelid, indnatts, indnkeyatts and the boolean flags; indexprs and indpred are the deparsed text that pg_get_expr() returns rather than pg_node_tree, and indkey, indcollation, indclass and indoption are absent. Index access methods other than btree are recorded and rendered (USING hash / gin / gist / spgist / brin) but every index is maintained the same way",
       "specifiedBehavior": "pg_get_indexdef(), pg_indexes.indexdef and pg_get_expr(indpred | indexprs, indrelid) are differential-tested against PostgreSQL across methods, ordering, NULLS placement, INCLUDE, operator classes, collations, storage parameters, quoted identifiers and an expression / predicate matrix. Read index columns through pg_get_indexdef(oid, n, pretty) instead of indkey. Expressions outside that matrix (subqueries, row constructors, SIMILAR TO, array slices, window or aggregate calls) are rendered best-effort.",
-      "pinnedBy": ["tests/contract/catalogs/index-definitions.test.ts"]
+      "pinnedBy": [
+        "tests/contract/catalogs/index-definitions.test.ts"
+      ]
     },
     {
       "id": "system-columns-xmax-ctid",
       "scope": "engine",
       "predicate": "There is no heap: a scanned row's xmax is always 0 and ctid is (0,n) for the row's position in the table",
       "specifiedBehavior": "RETURNING reports xmax as the writing transaction for an ON CONFLICT DO UPDATE that updated and for a DELETE, so RETURNING (xmax = 0) AS inserted matches PostgreSQL. PostgreSQL keeps the xid of an upsert or FOR UPDATE locker in xmax and gives an updated row a new ctid; the engine keeps ctid at the row's position (it shifts after a DELETE). Tests assert engine behavior for scans after writes.",
-      "pinnedBy": ["tests/contract/returning/old-new.test.ts"]
+      "pinnedBy": [
+        "tests/contract/returning/old-new.test.ts"
+      ]
     },
     {
       "id": "pg-stat-statements-modelled-subset",
       "scope": "engine",
       "predicate": "pg_stat_statements counts the statements that complete from CREATE EXTENSION until DROP EXTENSION (PostgreSQL counts from server start once the library is preloaded) in counters kept on the engine: not in snapshots, not shared between wire sessions, kept across ROLLBACK like shared memory. Execution times are measured with the database clock, so they are exactly 0 under the default fixed clock; queryid is a stable FNV-1a hash of the normalized statement text, not PostgreSQL's parse-tree hash, so statements that differ only in the type of a constant share an entry; plans, buffer, WAL, JIT and parallel-worker counters read 0. The set-returning functions pg_stat_statements(showtext) and pg_stat_statements_info(), the pg_stat_statements.* settings and the views' rows in pg_class are not provided",
       "specifiedBehavior": "PostgreSQL 18 pg_stat_statements 1.12 keeps per-statement counters in shared memory from server start, times execution with the wall clock, hashes the parse tree for queryid and builds its views on pg_stat_statements(showtext) / pg_stat_statements_info(). The normalized query text, calls, rows, column names and types, catalog rows and errors are compared against the oracle (the PGlite build that preloads the extension); the remainder is asserted on the engine only.",
-      "pinnedBy": ["tests/contract/extensions/pg-stat-statements.test.ts"]
+      "pinnedBy": [
+        "tests/contract/extensions/pg-stat-statements.test.ts"
+      ]
     }
   ]
 }

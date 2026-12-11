@@ -11,11 +11,13 @@ import { clearNamespace, type SqliteClient } from "@crvouga/mockingbird-sqlite"
 import { type AdminBrand, adminUiRoutes } from "./admin-ui.js"
 import {
   type Clock,
+  type ClockSource,
   type ClockState,
   createClock,
   type DerivedClock,
   deriveClock,
   restoreClock,
+  runtimeClock,
 } from "./clock.js"
 import { RecordLimitError, recordLimitResponse, setRecordLimit } from "./collection.js"
 import {
@@ -161,8 +163,8 @@ export type RuntimeOptions<T extends ServiceInstance> = {
   document?: OpenAPIDocument
   /** Shared by every namespace. Defaults to a fresh `@crvouga/mockingbird-service-sqlite`. */
   sqlite?: SqliteClient
-  /** Defaults to a live clock over `Date.now`. */
-  clock?: Clock
+  /** A controllable clock or an externally driven now-only source. Defaults to `Date.now`. */
+  clock?: Clock | ClockSource
   /**
    * Where this boot's generated ids start. Counters restart at 0 on every boot, so by default
    * every boot reissues the previous boot's ids; a different base gives an unrelated run of ids
@@ -576,7 +578,7 @@ export const createRuntime = <T extends ServiceInstance>(
   const sqlite = bootSqlite(options.sqlite)
   if (options.idBase !== undefined)
     setIdBase(sqlite, normalizeIdBase(options.idBase, "idBase", options.io?.wallNow))
-  const clock = options.clock ?? createClock()
+  const clock = options.clock ? runtimeClock(options.clock) : createClock()
   // The shared boot clock is the base clock, which every namespace follows. What a namespace
   // keeps of it for itself is how far its own clock steps before each request.
   const { now: bootNow, frozen: bootFrozen, ...stepping } = boot.shared.clock ?? {}
@@ -737,9 +739,13 @@ export const createRuntime = <T extends ServiceInstance>(
   const placeClock = (
     namespace: string,
     state: { now: number; frozen: boolean; pinned?: boolean },
-  ): void =>
+  ): void => {
+    const own = namespaceClock(namespace)
+    // Data replay preserves the host's time when the runtime does not own the clock.
+    if (own.externallyDriven) return
     // A document only says frozen or not; frozen there means frozen at that instant.
-    namespaceClock(namespace).place({ now: state.now, pinned: state.pinned ?? state.frozen })
+    own.place({ now: state.now, pinned: state.pinned ?? state.frozen })
+  }
 
   const capture = (storage: string): ServiceTimelineState => {
     const fresh = snapshotNamespace(sqlite, storageNamespace(storage))
@@ -906,8 +912,8 @@ export const createRuntime = <T extends ServiceInstance>(
       journal.clear()
       metrics.reset()
       // The base clock goes back to where the runtime found it; a live one keeps running.
-      if (bootClock.frozen) restoreClock(clock, bootClock)
-      else {
+      if (!clock.externallyDriven && bootClock.frozen) restoreClock(clock, bootClock)
+      else if (!clock.externallyDriven) {
         clock.reset()
         clock.advance(bootClock.offsetMs)
       }
@@ -1006,8 +1012,18 @@ export const createRuntime = <T extends ServiceInstance>(
     }
   }
 
+  const checkRestore = (point: Kept): void => {
+    if (
+      clock.externallyDriven &&
+      (point.controls.settings?.virtualTime === true ||
+        (point.controls.settings?.autoAdvanceMs ?? 0) !== 0)
+    )
+      throw new ControlError("clock is externally driven")
+  }
+
   /** Put back what `point` holds. What it does not hold stays as it is. */
   const restoreAll = (namespace: string, point: Kept, scope: BootScope = "all"): void => {
+    checkRestore(point)
     instance(namespace)
     if (scope === "all") {
       if (point.upstream) upstreamModes.set(namespace, point.upstream)
@@ -1556,6 +1572,17 @@ export const createRuntime = <T extends ServiceInstance>(
         let scripted: FaultRule[] = []
         try {
           requested = parseControlHeaders(request.headers)
+          if (
+            requestClock.externallyDriven &&
+            (requested?.time !== undefined ||
+              requested?.advance !== undefined ||
+              requested?.virtualTime === true)
+          )
+            throw new ControlError("clock is externally driven")
+          if (requested?.restore !== undefined) {
+            const point = kept.get(namespace)?.get(requested.restore)
+            if (point) checkRestore(point)
+          }
           if (requested)
             scripted = controls.scriptFaults(namespace, {
               ...(requested.fault ? { fault: requested.fault } : {}),

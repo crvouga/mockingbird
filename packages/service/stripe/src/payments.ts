@@ -21,6 +21,7 @@ import {
   AUTHENTICATION_REQUIRED,
   attachDeclineFor,
   authenticationFor,
+  bypassesPendingBalance,
   type CardDetails,
   cardDetailsFor,
   chargeOutcomeFor,
@@ -183,6 +184,7 @@ export const recordBalanceTransaction = (
     currency: string
     source: string
     type: "charge" | "refund" | "adjustment"
+    availableImmediately?: boolean
     description: string | null
   },
 ): string => {
@@ -192,7 +194,7 @@ export const recordBalanceTransaction = (
   scope.account.ledger.insert(id, {
     id,
     amount: input.amount,
-    available_on: created + AVAILABLE_AFTER,
+    available_on: input.availableImmediately ? created : created + AVAILABLE_AFTER,
     created,
     currency: input.currency,
     description: input.description,
@@ -200,7 +202,7 @@ export const recordBalanceTransaction = (
     net: input.amount - fee,
     reporting_category: input.type,
     source: input.source,
-    status: "pending",
+    status: input.availableImmediately ? "available" : "pending",
     type: input.type,
   })
   return id
@@ -294,6 +296,7 @@ export const createCharge = (
       currency: input.currency,
       source: id,
       type: "charge",
+      availableImmediately: bypassesPendingBalance(input.method?.token),
       description: input.description ?? null,
     })
   scope.account.charges.insert(id, record)

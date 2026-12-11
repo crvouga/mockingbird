@@ -1,7 +1,5 @@
 import { type CatalogSection, section } from "../scenario-types.ts";
 
-const D = "documented_divergence" as const;
-
 export const TXN_SECTION: CatalogSection = section("TXN", "Transactions and savepoints", true, [
   ["commit-01", "committed insert visible after COMMIT"],
   ["commit-02", "changes visible inside the txn before commit"],
@@ -28,12 +26,5 @@ export const TXN_SECTION: CatalogSection = section("TXN", "Transactions and save
   ["edge-05", "ROLLBACK works after a failed statement in a txn"],
   ["forms-01", "START TRANSACTION and END forms"],
   ["forms-02", "BEGIN WORK and COMMIT WORK forms"],
-  [
-    "abort-01",
-    "aborted-transaction state (25P02) is not implemented",
-    D,
-    "memory keeps executing statements after a failure inside BEGIN; PostgreSQL rejects them with 25P02",
-    ["tests/contract/_reports/session-system.md"],
-    "no-aborted-transaction-state",
-  ],
+  ["abort-01", "failed transactions reject subsequent statements with 25P02 until rollback"],
 ]);

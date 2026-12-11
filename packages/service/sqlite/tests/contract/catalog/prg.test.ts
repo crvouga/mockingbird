@@ -56,14 +56,7 @@ runCatalog("PRG", [
       expect(db.query("PRAGMA defer_foreign_keys")).toEqual([{ defer_foreign_keys: 0 }]);
     },
   },
-  {
-    id: "PRG-beh-03",
-    kind: "divergence",
-    fn: (db) => {
-      db.exec("PRAGMA recursive_triggers=ON");
-      expect(db.query("PRAGMA recursive_triggers")).toEqual([{ recursive_triggers: 0 }]);
-    },
-  },
+  { id: "PRG-beh-03", kind: "parity", setup: ["PRAGMA recursive_triggers=ON"], sql: "PRAGMA recursive_triggers" },
   {
     id: "PRG-beh-04",
     kind: "sequence",

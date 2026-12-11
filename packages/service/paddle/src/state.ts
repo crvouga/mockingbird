@@ -2,6 +2,7 @@ import { Collection, IdSequence } from "@crvouga/mockingbird-service"
 import type { SqliteClient } from "@crvouga/mockingbird-sqlite"
 import type {
   AddressRecord,
+  AdjustmentRecord,
   BusinessRecord,
   CustomerRecord,
   EventRecord,
@@ -16,6 +17,8 @@ import type {
 
 /** Paddle id prefixes, per entity. */
 export const ID_PREFIX = {
+  adjustment: "adj",
+  adjustment_item: "adjitm",
   customer: "ctm",
   address: "add",
   business: "biz",
@@ -36,6 +39,7 @@ export const ID_PREFIX = {
 export type IdKind = keyof typeof ID_PREFIX
 
 export class PaddleState {
+  readonly adjustments: Collection<AdjustmentRecord>
   readonly customers: Collection<CustomerRecord>
   readonly addresses: Collection<AddressRecord>
   readonly businesses: Collection<BusinessRecord>
@@ -51,6 +55,7 @@ export class PaddleState {
   private readonly ids: IdSequence
 
   constructor(sqlite: SqliteClient, namespace: string) {
+    this.adjustments = new Collection(sqlite, namespace, "adjustments")
     this.customers = new Collection(sqlite, namespace, "customers")
     this.addresses = new Collection(sqlite, namespace, "addresses")
     this.businesses = new Collection(sqlite, namespace, "businesses")

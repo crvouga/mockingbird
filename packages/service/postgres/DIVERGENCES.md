@@ -2,7 +2,7 @@
 
 > Auto-generated from [`compat/divergences.json`](compat/divergences.json). Do not edit by hand — run `bun run divergences`.
 
-Generated: 2026-12-08 · 22 entries
+Generated: 2026-12-11 · 19 entries
 
 | ID | Scope | Predicate | Pinned by |
 | --- | --- | --- | --- |
@@ -11,20 +11,17 @@ Generated: 2026-12-08 · 22 entries
 | `pgmm-snapshot-codec` | engine | snapshot()/encode()/decode() use the custom PGMM binary codec (magic 'PGMM' + LE u32 version), not pg_dump or the on-disk PostgreSQL format | `SNP-rt-01`, `SNP-rt-02`, `SNP-rt-03`, `SNP-rt-04`, `SNP-rt-05`, `SNP-byte-01`, `SNP-hdr-01`, `SNP-hdr-02`, `SNP-hdr-03`, `SNP-hdr-04`, `SNP-txn-01`, `SNP-open-01`, `SNP-open-02`, `tests/contract/snapshots/basic.test.ts` |
 | `copy-stdin-api` | api | COPY ... FROM STDIN is fed through the copyFrom(sql, text) API hook and COPY ... TO STDOUT returns the rendered text from exec; PGlite exposes a different (protocol-level) COPY interface | `CPY-from-01`, `CPY-from-02`, `CPY-from-03`, `CPY-from-04`, `CPY-from-05`, `CPY-csv-01`, `CPY-csv-02`, `CPY-csv-03`, `CPY-to-01`, `CPY-to-02`, `CPY-to-03`, `CPY-to-04`, `CPY-rt-01`, `CPY-api-01`, `tests/contract/copy/basic.test.ts` |
 | `sync-api-surface` | api | The public Database/Statement API is synchronous (exec/query/prepare/transaction/snapshot/restore/close return values, not Promises); PGlite and pg clients are asynchronous | `API-exec-01`, `API-exec-02`, `API-query-01`, `API-prep-01`, `API-run-01`, `API-run-02`, `API-run-03`, `API-bind-02`, `API-bind-03`, `API-ret-01`, `API-ret-02`, `API-close-01`, `API-txn-01`, `API-txn-02`, `API-sync-01`, `API-copy-01`, `API-int8-01`, `API-int8-02`, `API-fn-01`, `tests/contract/api/basic.test.ts` |
-| `dump-compat-noop` | sql | ALTER TABLE SET (storage/reloptions) executes as a no-op so schema dumps can load without intercepts; storage parameters are NOT APPLICABLE | `API-dump-01`, `API-set-01` |
 | `empty-script-rejected` | sql | exec of a statement-free script (comments/whitespace only) raises an empty-statement error; PostgreSQL accepts it as a no-op | `TOK-cmt-04` |
 | `row-value-subquery-arity` | sql | Row-constructor arity mismatches between two row constructors surface at execution (21000) instead of parse time (42601) | `PAR-row-03` |
 | `float8-overflow-saturates` | sql | '1e400'::float8 saturates to Infinity instead of raising 22003 out of range | `TYP-float-04` |
-| `drop-cascade-view-retained` | sql | DROP TABLE ... CASCADE does not drop dependent views; the view remains and errors when queried | `DDL-drop-03` |
 | `trigger-order-creation` | sql | Multiple triggers on the same event fire in creation order; PostgreSQL fires them in name order | `TRG-order-01` |
 | `trigger-update-of-ignored` | sql | UPDATE OF column lists on triggers are parsed but ignored; the trigger fires for every UPDATE | `TRG-updof-01` |
 | `instead-of-triggers-unsupported` | sql | CREATE TRIGGER ... INSTEAD OF on a view fails loud; PostgreSQL supports INSTEAD OF triggers on views | `TRG-instead-01` |
-| `no-aborted-transaction-state` | sql | After a failed statement inside BEGIN, subsequent statements keep executing; PostgreSQL rejects them with 25P02 until ROLLBACK | `TXN-abort-01` |
 | `version-banner` | catalog | version() returns 'PostgreSQL 18.3 (postgres-mem) on TypeScript, in-memory engine' instead of the real build banner | `CAT-ver-01` |
 | `storage-persistence-catalog-only` | sql | Column storage modes (STORAGE / SET STORAGE, pg_attribute.attstorage) and relation persistence (UNLOGGED, SET LOGGED / UNLOGGED, pg_class.relpersistence) are catalog metadata only: there is no TOAST and no write-ahead log | `tests/contract/alter-table/set-storage.test.ts`, `tests/contract/alter-table/set-logged.test.ts` |
 | `extension-catalog-subset` | catalog | pg_available_extensions, pg_available_extension_versions and pg_extension list only the extensions the engine can install (fuzzystrmatch, pgcrypto, pg_stat_statements, pg_trgm, uuid-ossp, vector) plus the built-in plpgsql; DROP EXTENSION plpgsql is refused with 0A000 | `tests/contract/extensions/catalogs.test.ts`, `tests/contract/extensions/pg-stat-statements.test.ts` |
 | `concurrent-index-build-fault` | engine | Database.fault({ concurrentIndexBuild: sqlstate }) and, on the wire server, server.fault({ failConcurrentIndexBuild: sqlstate }) make the next CREATE INDEX CONCURRENTLY or REINDEX ... CONCURRENTLY fail with that SQLSTATE and leave the index it was building in the catalog with indisvalid = false, indisready = false, indislive = true | `CAT-index-valid-07`, `tests/contract/catalogs/index-validity.test.ts`, `tests/wire/index-catalog.test.ts` |
-| `pg-stat-counters-immediate` | catalog | pg_stat_user_tables.n_live_tup is the exact current row count, current as soon as a statement finishes; seq_scan, seq_tup_read, idx_tup_fetch, n_tup_ins / n_tup_upd / n_tup_del, n_tup_hot_upd, n_dead_tup, n_mod_since_analyze and the vacuum columns are not tracked and read zero or NULL; idx_scan (also in pg_stat_user_indexes) counts only the unique-key equality lookups the engine performs for SELECT; VACUUM, including VACUUM ANALYZE, is a no-op and does not count | `CAT-table-stat-04`, `tests/contract/catalogs/table-statistics.test.ts` |
+| `pg-stat-counters-immediate` | catalog | pg_stat_user_tables.n_live_tup is the exact live row count. Sequential/index scan and tuple/write counters update immediately and survive rollback. n_dead_tup estimates dead versions from updates/deletes; PostgreSQL heap pages, HOT updates, vacuum reclamation and dead index entries are not simulated. ANALYZE collects full-data column statistics. Size functions use a deterministic row-width/page model. | `CAT-table-stat-04`, `tests/contract/catalogs/table-statistics.test.ts`, `tests/wire/introspection-native.test.ts` |
 | `pg-index-catalog-subset` | catalog | pg_index exposes indexrelid, indrelid, indnatts, indnkeyatts and the boolean flags; indexprs and indpred are the deparsed text that pg_get_expr() returns rather than pg_node_tree, and indkey, indcollation, indclass and indoption are absent. Index access methods other than btree are recorded and rendered (USING hash / gin / gist / spgist / brin) but every index is maintained the same way | `tests/contract/catalogs/index-definitions.test.ts` |
 | `system-columns-xmax-ctid` | engine | There is no heap: a scanned row's xmax is always 0 and ctid is (0,n) for the row's position in the table | `tests/contract/returning/old-new.test.ts` |
 | `pg-stat-statements-modelled-subset` | engine | pg_stat_statements counts the statements that complete from CREATE EXTENSION until DROP EXTENSION (PostgreSQL counts from server start once the library is preloaded) in counters kept on the engine: not in snapshots, not shared between wire sessions, kept across ROLLBACK like shared memory. Execution times are measured with the database clock, so they are exactly 0 under the default fixed clock; queryid is a stable FNV-1a hash of the normalized statement text, not PostgreSQL's parse-tree hash, so statements that differ only in the type of a constant share an entry; plans, buffer, WAL, JIT and parallel-worker counters read 0. The set-returning functions pg_stat_statements(showtext) and pg_stat_statements_info(), the pg_stat_statements.* settings and the views' rows in pg_class are not provided | `tests/contract/extensions/pg-stat-statements.test.ts` |
@@ -51,10 +48,6 @@ Text and CSV COPY semantics (\N nulls, escapes, \. terminator, HEADER/DELIMITER/
 
 API shape mirrors sqlite-mem: run/all/get/result, $1..$n parameters, bigint for int8, canonical text for numeric/date/jsonb, misuse errors for wrong usage. Asserted memory-only because no PostgreSQL client shares this surface.
 
-### `dump-compat-noop`
-
-exec() loads schema dumps. ALTER TABLE … SET (fillfactor=…) succeeds and changes nothing. DO blocks run (see API-do-01); RAISE NOTICE / WARNING inside them is discarded.
-
 ### `empty-script-rejected`
 
 postgres-mem requires at least one statement per exec call.
@@ -67,10 +60,6 @@ Row-value IN / = / ANY / ALL against a multi-column subquery have parity (42601 
 
 float8 text input uses JS Number parsing, which saturates. In-range values have full parity.
 
-### `drop-cascade-view-retained`
-
-Dependency tracking for CASCADE drops of views is not implemented; drop the view explicitly.
-
 ### `trigger-order-creation`
 
 Name your triggers so alphabetical order matches creation order if ordering matters.
@@ -82,10 +71,6 @@ Column-filtered trigger firing is not implemented; guard inside the trigger body
 ### `instead-of-triggers-unsupported`
 
 INSTEAD OF triggers are out of scope for this milestone.
-
-### `no-aborted-transaction-state`
-
-The aborted-transaction latch is not implemented; each statement is validated independently.
 
 ### `version-banner`
 
@@ -105,7 +90,7 @@ PostgreSQL leaves such an invalid index when a concurrent build is canceled, dea
 
 ### `pg-stat-counters-immediate`
 
-PostgreSQL reports these counters asynchronously (after pg_stat_force_next_flush() or a delay) and n_live_tup is an estimate that ANALYZE resets. The differential tests read after pg_stat_force_next_flush() and ANALYZE, where PostgreSQL's value is the row count too, and compare relid, schemaname, relname, n_live_tup, analyze_count, last_analyze and the column list and types of both views. There are no dead tuples and no planner, so the activity counters have nothing to count; treat them as absent, not as zero activity.
+PostgreSQL publishes cumulative counters asynchronously and estimates live/dead tuple counts. Native PostgreSQL 18 differential tests flush with pg_stat_force_next_flush before comparison and verify exact supported SELECT scan/read/fetch counters, aborted n_tup_ins/upd/del counts, reset behavior, and relation sizes within 0.5–2x. PostgreSQL dead index entries, HOT/vacuum counters and optimizer decisions outside the tested corpus are not matched.
 
 ### `pg-index-catalog-subset`
 

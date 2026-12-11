@@ -69,7 +69,13 @@ test("reported nonstream tool loop matches FIFO predicates, string arguments, ca
     prompt_tokens: 20,
     completion_tokens: 4,
     total_tokens: 24,
-    prompt_tokens_details: { cached_tokens: 10 },
+    prompt_tokens_details: { cached_tokens: 10, audio_tokens: 0 },
+    completion_tokens_details: {
+      reasoning_tokens: 0,
+      audio_tokens: 0,
+      accepted_prediction_tokens: 0,
+      rejected_prediction_tokens: 0,
+    },
   })
   const followup = {
     ...body,

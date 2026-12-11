@@ -1,3 +1,4 @@
+import { Database as Oracle } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 import { Database } from "../../src/index.ts";
@@ -12,6 +13,29 @@ const rowArb = fc.record({
 });
 
 describe("fast vs full executor path", () => {
+  test("uncorrelated reuse and correlated subqueries agree with SQLite in both paths", () => {
+    const setup = "CREATE TABLE t(n); INSERT INTO t VALUES(1),(2),(3); CREATE TABLE u(x); INSERT INTO u VALUES(2)";
+    const sqls = [
+      "SELECT n,n IN (SELECT x FROM u) AS found FROM t ORDER BY n",
+      "SELECT o.n,(SELECT count(*) FROM t AS i WHERE i.n<o.n) AS prior FROM t AS o ORDER BY o.n",
+      "SELECT n,EXISTS(SELECT 1 FROM u WHERE x=n) AS found FROM t ORDER BY n",
+      "SELECT o.n,(SELECT (SELECT o.n) FROM u LIMIT 1) AS nested FROM t AS o ORDER BY o.n",
+      "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM r WHERE n IN (SELECT n) LIMIT 4) SELECT * FROM r",
+    ];
+    const db = new Database();
+    db.exec(setup);
+    try {
+      withDatabases((memory, sqlite) => {
+        for (const adapter of [memory, sqlite]) adapter.exec(setup);
+        for (const sql of sqls) {
+          expectFastFullSelectParity(db, sql);
+          compareOrReport("subquery-reuse", sql, {}, memory.query(sql), sqlite.query(sql));
+        }
+      });
+    } finally {
+      db.close();
+    }
+  });
   test("bounded numeric index candidates preserve residual filtering in both SELECT paths", () => {
     const db = new Database();
     db.exec("CREATE TABLE t(id INTEGER PRIMARY KEY, a INT, b TEXT); CREATE INDEX t_a ON t(a)");
@@ -140,5 +164,53 @@ test("rowid and NOT NULL inserts keep fast/full rows, errors and counters identi
         full.lastInsertRowid,
       ]);
     }
+  }
+});
+
+test("declared and explicit comparison collations agree across fast/full scans and indexed probes", () => {
+  fc.assert(
+    fc.property(
+      fc.constantFrom("NOCASE", "RTRIM"),
+      fc.boolean(),
+      fc.array(fc.constantFrom("abc", "ABC", "Abc ", "b", "B ", "x  ", "x"), { minLength: 1, maxLength: 40 }),
+      (collation, indexed, rows) => {
+        const memory = new Database();
+        const oracle = new Oracle(":memory:");
+        try {
+          for (const db of [memory, oracle]) {
+            db.exec(`CREATE TABLE t(id INTEGER PRIMARY KEY, value TEXT COLLATE ${collation})`);
+            if (indexed) db.exec("CREATE INDEX value_idx ON t(value)");
+            for (const [index, value] of rows.entries())
+              db.prepare("INSERT INTO t VALUES (?, ?)").run(index + 1, value);
+          }
+          for (const predicate of [
+            "value = 'ABC'",
+            "value = 'ABC' COLLATE BINARY",
+            "value = 'abc' COLLATE NOCASE",
+            "value = 'x' COLLATE RTRIM",
+          ]) {
+            const sql = `SELECT id, value FROM t WHERE ${predicate}`;
+            expectFastFullSelectParity(memory, sql);
+            expect(runInternal(memory, sql).rows).toEqual(oracle.prepare(sql).all());
+          }
+        } finally {
+          memory.close();
+          oracle.close();
+        }
+      },
+    ),
+    fuzzAssertConfig(20),
+  );
+});
+
+test("hidden table names fail equally in fast and full SELECT paths", () => {
+  const db = new Database();
+  try {
+    db.exec("CREATE TABLE t(a); INSERT INTO t VALUES (1)");
+    for (const sql of ["SELECT t.a FROM t AS x", "SELECT x.a FROM t AS x WHERE t.a = 1", "SELECT t.* FROM t AS x"]) {
+      for (const forceFullSelect of [false, true]) expect(() => runInternal(db, sql, { forceFullSelect })).toThrow();
+    }
+  } finally {
+    db.close();
   }
 });

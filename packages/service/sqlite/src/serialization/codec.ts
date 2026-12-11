@@ -1,5 +1,5 @@
 import type { Expr, TableConstraint } from "../ast/nodes.ts";
-import { SqliteError } from "../errors/index.ts";
+import { SqliteError, unsupported } from "../errors/index.ts";
 import { IndexStore, serializeIndexEntry } from "../indexes/index.ts";
 import {
   ColumnarSlab,
@@ -36,7 +36,7 @@ const MAGIC = utf8Encode("SQLM");
  * SQLM v6: v5 (adaptive intern, BJV schema, columnar slab hydrate, binary index keys) plus the
  * signed int32 `user_version` header field after `schema_version`.
  */
-const VERSION = 6;
+const VERSION = 7;
 /** Oldest readable layout: v5 has no `user_version` field, so it decodes as 0. */
 const MIN_READABLE_VERSION = 5;
 
@@ -58,6 +58,8 @@ const AFFINITIES: Array<import("../types/value.ts").Affinity> = ["TEXT", "NUMERI
  * Encode catalog, rows, and runtime into a sqlite-mem snapshot blob (not a `.sqlite` file).
  */
 export function encodeDatabaseState(state: DatabaseState, runtime: SnapshotRuntime): Uint8Array {
+  if ([...state.virtualTables.values()].some((table) => table.kind === "geopoly"))
+    unsupported("SQLM encoding of Geopoly virtual tables");
   const pool = new InternPool();
   const tables = sortedValues(state.tables);
   const views = sortedValues(state.views);
@@ -91,8 +93,10 @@ export function encodeDatabaseState(state: DatabaseState, runtime: SnapshotRunti
   const forceId = (s: string): number => pool.forceId(s);
 
   const w = new Writer(64 * 1024);
+  // Keep legacy byte stability when the image has no v7 connection/catalog state.
+  const version = state.tempObjects.size || state.tempStore || state.busyTimeout || state.recursiveTriggers ? 7 : 6;
   w.raw(MAGIC);
-  w.u32(VERSION);
+  w.u32(version);
   w.u8(state.foreignKeysEnabled ? 1 : 0);
   w.u32(state.schemaVersion);
   w.u32(state.userVersion >>> 0);
@@ -162,6 +166,13 @@ export function encodeDatabaseState(state: DatabaseState, runtime: SnapshotRunti
 
   w.u64(runtime.prngState);
   w.i64(BigInt(Math.trunc(runtime.nowMs)));
+  if (version >= 7) {
+    w.u8(state.recursiveTriggers ? 1 : 0);
+    w.u32(state.tempStore);
+    w.u32(state.busyTimeout);
+    writeVarintU32(w, state.tempObjects.size);
+    for (const name of [...state.tempObjects].sort()) w.text(name);
+  }
   return w.finish();
 }
 
@@ -270,6 +281,13 @@ function decodeInner(snapshot: Uint8Array): DecodedSnapshot {
 
   if (r.remaining() < 16) throw new SqliteError("invalid or truncated sqlite-mem snapshot", "other");
   const runtime: SnapshotRuntime = { prngState: r.u64(), nowMs: finiteNowMs(Number(r.i64())) };
+  if (version >= 7) {
+    state.recursiveTriggers = r.u8() !== 0;
+    state.tempStore = r.u32();
+    state.busyTimeout = r.u32();
+    const count = readVarintU32(r);
+    for (let i = 0; i < count; i++) state.tempObjects.add(r.text());
+  }
   if (!r.done()) throw new SqliteError("snapshot has trailing data", "other");
   return { state, runtime };
 }

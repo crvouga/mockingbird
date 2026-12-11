@@ -1,4 +1,4 @@
-import { Database, PostgresError, Snapshot, type Statement } from "../../src/index.ts";
+import { Database, PostgresError, Snapshot, Statement } from "../../src/index.ts";
 import { categoryFromSqlstate } from "../harness/classify.ts";
 import { normalizeErrorMessage } from "../harness/normalize.ts";
 import { failResult, okResult } from "../harness/session.ts";
@@ -35,7 +35,13 @@ class InMemoryStatement implements ContractStatement {
   async run(...params: SqlValue[]): Promise<QueryResult> {
     try {
       const result = this.stmt.run(...params);
-      return okResult([], [], result.rowCount, result.command, this.db.transactions.inTransaction);
+      return okResult(
+        [],
+        [],
+        result.rowCount,
+        result.command.split(/\s+/)[0] ?? "",
+        this.db.transactions.inTransaction,
+      );
     } catch (error) {
       return mapError(error, this.db, "step");
     }
@@ -48,7 +54,7 @@ class InMemoryStatement implements ContractStatement {
         [...result.columns],
         result.rows,
         result.rowCount,
-        result.command,
+        result.command.split(/\s+/)[0] ?? "",
         this.db.transactions.inTransaction,
       );
     } catch (error) {
@@ -63,7 +69,7 @@ class InMemoryStatement implements ContractStatement {
         [...result.columns],
         result.rows.slice(0, 1),
         result.rowCount,
-        result.command,
+        result.command.split(/\s+/)[0] ?? "",
         this.db.transactions.inTransaction,
       );
     } catch (error) {
@@ -87,11 +93,23 @@ export class InMemoryAdapter implements ContractDb {
     try {
       if (params && params.length > 0) {
         const result = this.db.prepare(sql).run(...params);
-        return okResult([], [], result.rowCount, result.command, this.db.transactions.inTransaction);
+        return okResult(
+          [],
+          [],
+          result.rowCount,
+          result.command.split(/\s+/)[0] ?? "",
+          this.db.transactions.inTransaction,
+        );
       }
       const stmt = this.prepareScript(sql);
       const result = stmt.run();
-      return okResult([], [], result.rowCount, result.command, this.db.transactions.inTransaction);
+      return okResult(
+        [],
+        [],
+        result.rowCount,
+        result.command.split(/\s+/)[0] ?? "",
+        this.db.transactions.inTransaction,
+      );
     } catch (error) {
       const phase: ErrorPhase = this.failsAtPrepare(sql) ? "prepare" : "step";
       return mapError(error, this.db, phase);
@@ -106,7 +124,7 @@ export class InMemoryAdapter implements ContractDb {
         [...result.columns],
         result.rows,
         result.rowCount,
-        result.command,
+        result.command.split(/\s+/)[0] ?? "",
         this.db.transactions.inTransaction,
       );
     } catch (error) {
@@ -147,8 +165,7 @@ export class InMemoryAdapter implements ContractDb {
     const db = this.db;
     return {
       run() {
-        db.exec(sql);
-        return { rowCount: db.changes, command: "" };
+        return Statement.createFromSql(db, sql).run();
       },
     };
   }

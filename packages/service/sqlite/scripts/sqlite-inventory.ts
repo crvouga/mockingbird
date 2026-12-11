@@ -10,6 +10,7 @@ import { PRAGMA_TVF_NAMES } from "../src/executor/pragma-engine.ts";
 import { aggregateFunctions } from "../src/functions/aggregate.ts";
 import { dateTimeFunctions } from "../src/functions/datetime.ts";
 import { ftsAuxFunctions, rtreeAuxFunctions } from "../src/functions/extensions.ts";
+import { geopolyAggregateFunctions, geopolyFunctions } from "../src/functions/geopoly.ts";
 import { jsonAggregateFunctions, jsonScalarFunctions } from "../src/functions/json.ts";
 import { mathFunctions } from "../src/functions/math.ts";
 import { getScalarFunctions } from "../src/functions/scalar.ts";
@@ -25,6 +26,7 @@ const MEMORY_MODULES = [
   "fts5",
   "fts5vocab",
   "rtree",
+  "geopoly",
   "rtree_i32",
   "dbstat",
   "bytecode",
@@ -39,6 +41,8 @@ export function listMemoryFunctionNames(): Set<string> {
     ...Object.keys(dateTimeFunctions),
     ...Object.keys(jsonScalarFunctions),
     ...Object.keys(mathFunctions),
+    ...Object.keys(geopolyFunctions),
+    ...Object.keys(geopolyAggregateFunctions),
     ...Object.keys(ftsAuxFunctions),
     ...Object.keys(rtreeAuxFunctions),
     ...Object.keys(aggregateFunctions),

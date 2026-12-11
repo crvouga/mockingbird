@@ -300,7 +300,11 @@ const pushPriceLine = (
 const pushPendingProrations = (builder: Builder, customer: string, subscription: string) => {
   const pending = builder.scope.account.invoiceItems.list({
     order: "oldest",
-    where: (item) => item.customer === customer && item.invoice === null && item.proration,
+    where: (item) =>
+      item.customer === customer &&
+      item.invoice === null &&
+      item.proration &&
+      (item.subscription == null || item.subscription === subscription),
   })
   for (const { value: item } of pending)
     builder.lines.push({

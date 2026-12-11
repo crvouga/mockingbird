@@ -1,0 +1,22 @@
+{
+  "issue": 1051,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "CREATE TABLE t(id INTEGER PRIMARY KEY)",
+      "ok": true
+    },
+    {
+      "sql": "PRAGMA main.table_info(t)",
+      "ok": true
+    },
+    {
+      "sql": "PRAGMA main.index_list(t)",
+      "ok": true
+    },
+    {
+      "sql": "PRAGMA main.user_version",
+      "ok": true
+    }
+  ]
+}

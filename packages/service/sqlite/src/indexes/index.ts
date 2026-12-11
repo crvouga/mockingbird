@@ -179,8 +179,8 @@ export class IndexStore {
     this.sortedKeys = null;
   }
 
-  clone(): IndexStore {
-    const copy = new IndexStore(this.name);
+  clone(name = this.name): IndexStore {
+    const copy = new IndexStore(name);
     if (this.entries.size >= 4096 && !(this.entries instanceof ForkMap)) {
       this.entries = new ForkMap(this.entries);
       this.keyValues = new ForkMap(this.keyValues);

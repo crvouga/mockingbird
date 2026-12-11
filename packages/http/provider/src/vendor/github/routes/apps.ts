@@ -2,7 +2,7 @@
 import { randomBytes } from "../../core/crypto.js";
 import type { RouteContext, AuthApp } from "../../core/index.js";
 import { getGitHubStore } from "../store.js";
-import { generateNodeId } from "../helpers.js";
+import { generateNodeId, timestamp } from "../helpers.js";
 
 export function appsRoutes({ app, store, baseUrl, tokenMap }: RouteContext): void {
   const gh = getGitHubStore(store);
@@ -192,8 +192,8 @@ export function appsRoutes({ app, store, baseUrl, tokenMap }: RouteContext): voi
     }
 
     const token = "ghs_" + randomBytes(20).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-    const issuedAt = new Date(store.now()).toISOString();
-    const expiresAt = new Date(Date.parse(issuedAt) + 60 * 60 * 1000).toISOString();
+    const issuedAt = timestamp(store.now);
+    const expiresAt = timestamp(() => Date.parse(issuedAt) + 60 * 60 * 1000);
 
     getGitHubStore(store).installationTokenMetadata.insert({
       app_id: authApp.appId,

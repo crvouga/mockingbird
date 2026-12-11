@@ -803,7 +803,7 @@ paths:
           description: Comma-separated relations to embed.
           schema:
             type: string
-            enum: [customer, address, business, "customer,address", "customer,address,business"]
+            enum: [customer, address, business, adjustments, adjustments_totals, "adjustments,adjustments_totals", "customer,address", "customer,address,business"]
         - name: created_at[GTE]
           in: query
           description: Transactions created at or after this RFC 3339 datetime (`[LT]`, `[LTE]`, `[GT]` and `updated_at[…]` work the same way).
@@ -1106,6 +1106,7 @@ paths:
       operationId: UpdateSubscription
       x-mockingbird:
         supported: true
+        reason: "Best guess, not oracle-verified: interval changes reset the billing period; immediate modes charge additions in full without proration."
         parity:
           enabled: true
           safe: false
@@ -1399,7 +1400,7 @@ paths:
         - $ref: "#/components/parameters/OrderBy"
       responses:
         "200":
-          description: Notification destinations, newest first. Secrets are not included.
+          description: Notification destinations, newest first, including endpoint secrets.
           content:
             application/json:
               schema:
@@ -1459,7 +1460,7 @@ paths:
           safe: true
       responses:
         "200":
-          description: The notification destination, without its secret
+          description: The notification destination, including its endpoint secret
           content:
             application/json:
               schema:
@@ -1485,13 +1486,27 @@ paths:
               $ref: "#/components/schemas/NotificationSettingUpdate"
       responses:
         "200":
-          description: The updated destination. The existing secret stays valid and is not returned.
+          description: The updated destination. The existing endpoint secret stays valid.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/NotificationSettingResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: DeleteNotificationSetting
+      x-mockingbird:
+        supported: true
+        parity:
+          enabled: true
+          safe: false
+      responses:
+        "204":
+          description: The notification destination was deleted. No response body.
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
@@ -1525,27 +1540,112 @@ paths:
     get:
       operationId: ListAdjustments
       x-mockingbird:
-        supported: false
-        reason: Refunds and credits (adjustments) are not modelled.
+        supported: true
+        parity:
+          enabled: true
+          safe: true
+      parameters:
+        - $ref: "#/components/parameters/After"
+        - $ref: "#/components/parameters/OrderBy"
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+        - name: id
+          in: query
+          schema:
+            type: string
+            x-mockingbird-resource-ref:
+              type: adjustment
+              missing: adj_00000000000000000000000000
+        - name: transaction_id
+          in: query
+          schema:
+            type: string
+            x-mockingbird-resource-ref:
+              type: transaction
+              missing: txn_00000000000000000000000000
+        - name: customer_id
+          in: query
+          schema:
+            type: string
+            x-mockingbird-resource-ref:
+              type: customer
+              missing: ctm_00000000000000000000000000
+        - name: subscription_id
+          in: query
+          schema:
+            type: string
+            x-mockingbird-resource-ref:
+              type: subscription
+              missing: sub_00000000000000000000000000
+        - name: action
+          in: query
+          description: Comma-separated adjustment actions.
+          schema:
+            type: string
+            enum: [refund, credit, chargeback, chargeback_reverse, chargeback_warning, chargeback_warning_reverse, credit_reverse]
+        - name: status
+          in: query
+          description: Comma-separated adjustment statuses.
+          schema:
+            type: string
+            enum: [pending_approval, approved, rejected, reversed]
       responses:
         "200":
-          description: Adjustments
+          description: Adjustments, newest first. Default 10, maximum 50 per page.
           content:
             application/json:
               schema:
                 type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Adjustment"
+                  meta:
+                    $ref: "#/components/schemas/MetaPaginated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
     post:
       operationId: CreateAdjustment
       x-mockingbird:
-        supported: false
-        reason: Refunds and credits (adjustments) are not modelled.
+        supported: true
+        reason: "Best guess, not oracle-verified: refunds await explicit admin approval; credits apply immediately. No taxes, fees, chargebacks or credit balances."
+        parity:
+          enabled: true
+          safe: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdjustmentCreate"
       responses:
         "201":
-          description: The created adjustment
+          description: The created refund or credit adjustment.
           content:
             application/json:
               schema:
                 type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Adjustment"
+                  meta:
+                    $ref: "#/components/schemas/Meta"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /customers/{customer_id}/portal-sessions:
     parameters:
       - $ref: "#/components/parameters/CustomerId"
@@ -1615,7 +1715,7 @@ components:
       description: Comma-separated relations to embed.
       schema:
         type: string
-        enum: [customer, address, business, "customer,address", "customer,address,business"]
+        enum: [customer, address, business, adjustments, adjustments_totals, "adjustments,adjustments_totals", "customer,address", "customer,address,business"]
     CustomerId:
       name: customer_id
       in: path
@@ -2822,6 +2922,14 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Business"
             - type: "null"
+        adjustments:
+          type: array
+          description: Present with include=adjustments.
+          items:
+            $ref: "#/components/schemas/Adjustment"
+        adjustments_totals:
+          description: Approved adjustment totals; pending and rejected refunds do not count.
+          $ref: "#/components/schemas/AdjustmentTotals"
     TransactionResponse:
       type: object
       required: [data, meta]
@@ -3146,6 +3254,8 @@ components:
     NotificationEventName:
       type: string
       enum:
+        - adjustment.created
+        - adjustment.updated
         - customer.created
         - customer.updated
         - transaction.created
@@ -3172,8 +3282,9 @@ components:
     NotificationDestination:
       type: string
       minLength: 1
-      maxLength: 200
-      pattern: "^(https://[A-Za-z0-9./_-]+|[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+)$"
+      maxLength: 2048
+      description: HTTP(S) endpoint URL or email address, validated according to type. Local HTTP endpoints are accepted as a documented best guess.
+      examples: ["https://example.com/webhooks", "http://localhost:3000/events"]
     NotificationSetting:
       type: object
       required:
@@ -3186,6 +3297,7 @@ components:
         - traffic_source
         - include_sensitive_fields
         - subscribed_events
+        - endpoint_secret_key
         - created_at
         - updated_at
       properties:
@@ -3222,7 +3334,7 @@ components:
                 type: string
         endpoint_secret_key:
           type: string
-          description: Present on create only.
+          description: The endpoint signing secret, included on create, list, get and update.
           x-mockingbird-volatile:
             kind: token
         created_at:
@@ -3370,3 +3482,156 @@ components:
             x-mockingbird-resource-ref:
               type: subscription
               missing: sub_00000000000000000000000000
+
+    AdjustmentCreate:
+      type: object
+      required: [action, transaction_id, reason]
+      additionalProperties: false
+      properties:
+        action:
+          type: string
+          enum: [refund, credit]
+        transaction_id:
+          type: string
+          x-mockingbird-resource-ref:
+            type: transaction
+            missing: txn_00000000000000000000000000
+        reason:
+          type: string
+          minLength: 1
+          pattern: '.*\S.*'
+        type:
+          type: string
+          enum: [full, partial]
+          default: partial
+        tax_mode:
+          type: string
+          enum: [internal, external]
+          description: Both modes produce zero tax, as in the rest of this emulator.
+        items:
+          type: [array, "null"]
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [item_id, type]
+            properties:
+              item_id:
+                type: string
+                pattern: "^txnitm_[a-z0-9]{26}$"
+              type:
+                type: string
+                enum: [full, partial]
+              amount:
+                type: [string, "null"]
+                pattern: '^[0-9]+$'
+    AdjustmentItemTotals:
+      type: object
+      required: [subtotal, tax, total]
+      properties:
+        subtotal:
+          type: string
+        tax:
+          type: string
+        total:
+          type: string
+    AdjustmentTotals:
+      allOf:
+        - $ref: "#/components/schemas/AdjustmentItemTotals"
+        - type: object
+          required: [fee, retained_fee, earnings, currency_code]
+          properties:
+            fee:
+              type: string
+            retained_fee:
+              type: string
+            earnings:
+              type: string
+            currency_code:
+              $ref: "#/components/schemas/CurrencyCode"
+    Adjustment:
+      type: object
+      required: [id, action, type, transaction_id, subscription_id, customer_id, reason, currency_code, status, items, totals, payout_totals, tax_rates_used, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          x-mockingbird-resource:
+            type: adjustment
+            identity: true
+          x-mockingbird-volatile:
+            kind: id
+        action:
+          type: string
+          enum: [refund, credit]
+        type:
+          type: string
+          enum: [full, partial]
+        transaction_id:
+          type: string
+          x-mockingbird-resource-ref:
+            type: transaction
+          x-mockingbird-volatile:
+            kind: id
+        subscription_id:
+          type: [string, "null"]
+          x-mockingbird-resource-ref:
+            type: subscription
+          x-mockingbird-volatile:
+            kind: id
+        customer_id:
+          type: string
+          x-mockingbird-resource-ref:
+            type: customer
+          x-mockingbird-volatile:
+            kind: id
+        reason:
+          type: string
+        credit_applied_to_balance:
+          type: [boolean, "null"]
+        currency_code:
+          $ref: "#/components/schemas/CurrencyCode"
+        status:
+          type: string
+          enum: [pending_approval, approved, rejected]
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, item_id, type, amount, proration, totals]
+            properties:
+              id:
+                type: string
+                x-mockingbird-volatile:
+                  kind: id
+              item_id:
+                type: string
+                x-mockingbird-volatile:
+                  kind: id
+              type:
+                type: string
+                enum: [full, partial]
+              amount:
+                type: [string, "null"]
+              proration:
+                type: "null"
+              totals:
+                $ref: "#/components/schemas/AdjustmentItemTotals"
+        totals:
+          $ref: "#/components/schemas/AdjustmentTotals"
+        payout_totals:
+          type: "null"
+        tax_rates_used:
+          type: array
+          items:
+            type: object
+            required: [tax_rate, totals]
+            properties:
+              tax_rate:
+                type: string
+              totals:
+                $ref: "#/components/schemas/AdjustmentItemTotals"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"

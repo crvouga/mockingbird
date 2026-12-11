@@ -1,0 +1,10 @@
+{
+  "issue": 1059,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "SELECT 9223372036854775808 AS n, CAST(1e20 AS INTEGER) AS clamped, CAST('9223372036854775808' AS INTEGER) AS textclamp",
+      "ok": true
+    }
+  ]
+}

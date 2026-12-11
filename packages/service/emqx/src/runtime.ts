@@ -22,6 +22,7 @@ import {
   type MockControls,
   type RequestLog,
   resolveAdminPrefix,
+  runtimeClock,
   type ServiceRuntime,
 } from "@crvouga/mockingbird-service"
 import type { SqliteClient } from "@crvouga/mockingbird-sqlite"
@@ -73,7 +74,7 @@ export const EMQX_PRESETS: Record<string, FaultPreset> = {
 
 export type EmqxRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string
@@ -215,7 +216,9 @@ export const createRuntime = (options: EmqxRuntimeOptions = {}): EmqxRuntime => 
     name: EMQX_NAMESPACE,
     document,
     ...(options.sqlite ? { sqlite: options.sqlite } : {}),
-    clock: observeClock(options.clock ?? createClock(), () => each((api) => api.broker.sweep())),
+    clock: observeClock(options.clock ? runtimeClock(options.clock) : createClock(), () =>
+      each((api) => api.broker.sweep()),
+    ),
     ...(options.seed !== undefined ? { seed: options.seed } : {}),
     ...(options.adminPrefix !== undefined ? { adminPrefix: options.adminPrefix } : {}),
     ...(options.adminKey !== undefined ? { adminKey: options.adminKey } : {}),

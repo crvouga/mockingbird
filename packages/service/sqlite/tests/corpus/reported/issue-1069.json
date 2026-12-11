@@ -1,0 +1,22 @@
+{
+  "issue": 1069,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "CREATE TABLE bad(id INTEGER PRIMARY KEY AUTOINCREMENT) WITHOUT ROWID",
+      "ok": false
+    },
+    {
+      "sql": "CREATE TABLE t(a)",
+      "ok": true
+    },
+    {
+      "sql": "ALTER TABLE t ADD COLUMN b UNIQUE",
+      "ok": false
+    },
+    {
+      "sql": "CREATE TABLE sqlite_reserved(a)",
+      "ok": false
+    }
+  ]
+}

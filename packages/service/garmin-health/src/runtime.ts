@@ -136,7 +136,7 @@ export type GarminHealthRuntimeOptions = Omit<
   GarminHealthAPIOptions,
   "now" | "namespace" | "adminPrefix" | "publicNamespace" | "onWebhook"
 > & {
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: string | number
   adminPrefix?: string
   adminKey?: string

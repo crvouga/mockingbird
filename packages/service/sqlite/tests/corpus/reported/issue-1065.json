@@ -1,0 +1,22 @@
+{
+  "issue": 1065,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "CREATE TABLE t(a)",
+      "ok": true
+    },
+    {
+      "sql": "CREATE TEMP TABLE tmp(a)",
+      "ok": true
+    },
+    {
+      "sql": "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
+      "ok": true
+    },
+    {
+      "sql": "SELECT name FROM sqlite_temp_master WHERE type='table' ORDER BY name",
+      "ok": true
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "issue": 1058,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "SELECT abs(-9223372036854775808)",
+      "ok": false
+    },
+    {
+      "sql": "SELECT sum(x) FROM (SELECT 9223372036854775807 AS x UNION ALL SELECT 1)",
+      "ok": false
+    }
+  ]
+}

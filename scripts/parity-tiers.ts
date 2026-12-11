@@ -33,6 +33,9 @@ export type Tier = (typeof TIERS)[number]
 /** What a service with no declared `parityTier` gets. */
 export const DEFAULT_TIER: Tier = "cold"
 
+/** Packages whose safe live entry point is the root business corpus, not an OpenAPI walk. */
+export const SCENARIO_ONLY_SERVICES: readonly string[] = ["github"]
+
 const root = join(import.meta.dir, "..")
 const servicesDir = join(root, "packages/service")
 
@@ -51,7 +54,7 @@ export interface ParityService {
 
 const isTier = (value: unknown): value is Tier => TIERS.includes(value as Tier)
 
-/** Every service package with a `parity` script, sorted by name. */
+/** Every service package with a live parity entry point, sorted by name. */
 export function parityServices(): ParityService[] {
   const found: ParityService[] = []
   for (const name of readdirSync(servicesDir).sort()) {
@@ -62,7 +65,7 @@ export function parityServices(): ParityService[] {
       mockingbird?: { parityTier?: unknown; parityInputs?: string[] }
     }
     const inputs = pkg.mockingbird?.parityInputs ?? []
-    if (typeof pkg.scripts?.parity !== "string") continue
+    if (typeof pkg.scripts?.parity !== "string" && !SCENARIO_ONLY_SERVICES.includes(name)) continue
     const declared = pkg.mockingbird?.parityTier
     if (declared === undefined || isTier(declared)) {
       found.push({ name, tier: declared ?? DEFAULT_TIER, inputs })

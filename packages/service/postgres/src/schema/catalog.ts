@@ -61,6 +61,8 @@ export const PG_CATALOG_RELATIONS: ReadonlySet<string> = new Set([
   "pg_available_extension_versions",
   "pg_description",
   "pg_stat_user_tables",
+  "pg_stats",
+  "pg_stat_progress_create_index",
   "pg_stat_user_indexes",
   "pg_sequence",
   "pg_sequences",

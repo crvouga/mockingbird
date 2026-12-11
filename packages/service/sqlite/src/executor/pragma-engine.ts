@@ -1,17 +1,18 @@
 /**
  * Shared PRAGMA query engine used by statement-form `PRAGMA …` and `pragma_*` TVFs.
  */
-import type { Expr } from "../ast/nodes.ts";
+import type { Expr, FromItem, SelectStmt } from "../ast/nodes.ts";
 import { SqliteError } from "../errors/index.ts";
 import { evalExpr } from "../expressions/eval.ts";
 import { aggregateFunctions } from "../functions/aggregate.ts";
 import { dateTimeFunctions } from "../functions/datetime.ts";
 import { ftsAuxFunctions, rtreeAuxFunctions } from "../functions/extensions.ts";
+import { geopolyAggregateFunctions, geopolyFunctions } from "../functions/geopoly.ts";
 import { jsonAggregateFunctions, jsonScalarFunctions } from "../functions/json.ts";
 import { mathFunctions } from "../functions/math.ts";
 import { getScalarFunctions } from "../functions/scalar.ts";
 import { windowFunctions } from "../functions/window.ts";
-import type { IndexInfo } from "../storage/database-state.ts";
+import type { DatabaseState, IndexInfo } from "../storage/database-state.ts";
 import type { Table } from "../storage/table.ts";
 import { isTruthySql, type SqlValue, toInteger } from "../types/value.ts";
 import type { ExecutionEnv } from "./env.ts";
@@ -116,6 +117,7 @@ const MEMORY_VTABLE_MODULES = [
   "json_each",
   "json_tree",
   "rtree",
+  "geopoly",
   "rtree_i32",
   "tables_used",
 ];
@@ -252,10 +254,39 @@ function normalizePragmaKey(name: string): string {
  * Query a pragma by name with optional SQL values (TVF args or evaluated statement args).
  * Read-only — writers stay in {@link executePragma}.
  */
-export function queryPragma(name: string, args: readonly SqlValue[], env: ExecutionEnv): PragmaQueryResult {
+export function queryPragma(
+  name: string,
+  args: readonly SqlValue[],
+  env: ExecutionEnv,
+  schema: string | null = null,
+): PragmaQueryResult {
   const key = normalizePragmaKey(name);
+  const selectedSchema = schema ?? (typeof args[1] === "string" ? args[1] : null);
+  if (
+    selectedSchema &&
+    !["foreign_keys", "temp_store", "busy_timeout", "recursive_triggers", "database_list"].includes(key)
+  ) {
+    const state = env.state.databaseForSchema(selectedSchema);
+    env = Object.assign(Object.create(Object.getPrototypeOf(env)), env, { state });
+  }
 
+  if (
+    selectedSchema &&
+    ["table_info", "table_xinfo", "index_list", "index_info", "index_xinfo", "foreign_key_list"].includes(key)
+  ) {
+    const objectName = String(args[0] ?? "").toLowerCase();
+    const index = env.state.indexes.get(objectName);
+    const owner = index?.tableName.toLowerCase() ?? objectName;
+    const isTemp = env.state.tempObjects.has(owner);
+    if (isTemp !== (selectedSchema.toLowerCase() === "temp")) return { columns: pragmaTvfColumns(key) ?? [], rows: [] };
+  }
   switch (key) {
+    case "temp_store":
+      return single("temp_store", env.state.tempStore);
+    case "busy_timeout":
+      return single("timeout", env.state.busyTimeout);
+    case "recursive_triggers":
+      return single("recursive_triggers", env.state.recursiveTriggers ? 1 : 0);
     case "foreign_keys":
       return single("foreign_keys", env.state.foreignKeysEnabled ? 1 : 0);
     case "case_sensitive_like":
@@ -326,15 +357,45 @@ function estimatePageCount(env: ExecutionEnv): number {
 function pragmaTableInfo(args: readonly SqlValue[], env: ExecutionEnv, xinfo: boolean): PragmaQueryResult {
   const tableName = requireNameArg(args, "table_info");
   const table = env.state.tables.get(tableName.toLowerCase());
-  if (!table) return { columns: xinfoColumns(xinfo), rows: [] };
+  if (!table) {
+    const virtual = env.state.virtualTables.get(tableName.toLowerCase());
+    if (virtual?.kind === "geopoly")
+      return {
+        columns: xinfoColumns(xinfo),
+        rows: virtual.columnDefinitions.map((column, cid) => {
+          const row: SqlValue[] = [cid, column.name, column.typeName?.toUpperCase() ?? "", 0, null, 0];
+          if (xinfo) row.push(0);
+          return row;
+        }),
+      };
+    const view = env.state.views.get(tableName.toLowerCase());
+    if (!view) return { columns: xinfoColumns(xinfo), rows: [] };
+    const metadata = selectColumnMetadata(view.select, env.state, new Set([tableName.toLowerCase()]));
+    return {
+      columns: xinfoColumns(xinfo),
+      rows: metadata.map((column, cid) => {
+        const values: SqlValue[] = [cid, view.columns?.[cid] ?? column.name, column.typeName, 0, null, 0];
+        if (xinfo) values.push(0);
+        return values;
+      }),
+    };
+  }
   // SQLite's table_info omits generated columns; table_xinfo includes them (hidden 2/3).
   const visible = xinfo ? table.columns : table.columns.filter((column) => !column.generated);
   const rows: SqlValue[][] = visible.map((column, cid) => {
-    const pkIndex = table.columns.filter((c) => c.primaryKey).findIndex((c) => c.name === column.name);
+    const primary = table.constraints.find((constraint) => constraint.type === "primary_key");
+    const pkNames =
+      primary?.columns.map((part) => part.name.toLowerCase()) ??
+      table.columns.filter((c) => c.primaryKey).map((c) => c.name.toLowerCase());
+    const pkIndex = pkNames.indexOf(column.name.toLowerCase());
     const pk = column.primaryKey ? (pkIndex >= 0 ? pkIndex + 1 : 1) : 0;
     const dflt = column.defaultExpr ? defaultLiteral(column.defaultExpr) : null;
     // WITHOUT ROWID primary keys are NOT NULL in SQLite's table_info.
-    const notNull = column.notNull || (table.withoutRowid && column.primaryKey) ? 1 : 0;
+    const notNull =
+      column.notNull ||
+      ((table.withoutRowid || (table.strict && table.integerPkColumn() !== column)) && column.primaryKey)
+        ? 1
+        : 0;
     const base: SqlValue[] = [cid, column.name, column.typeName ?? "", notNull, dflt, pk];
     if (xinfo) {
       let hidden = 0;
@@ -354,8 +415,12 @@ function xinfoColumns(xinfo: boolean): string[] {
 }
 
 function defaultLiteral(expr: Expr): SqlValue {
+  if (expr.sourceSql) {
+    const source = expr.sourceSql.trim();
+    return source.startsWith("(") && source.endsWith(")") ? source.slice(1, -1) : source;
+  }
   if (expr.type === "literal")
-    return typeof expr.value === "string" ? `'${expr.value.replace(/'/g, "''")}'` : expr.value;
+    return typeof expr.value === "string" ? `'${expr.value.replace(/'/g, "''")}'` : String(expr.value);
   if (expr.type === "null") return "NULL";
   return null;
 }
@@ -366,15 +431,26 @@ function pragmaIndexList(args: readonly SqlValue[], env: ExecutionEnv): PragmaQu
   if (!table) return { columns: ["seq", "name", "unique", "origin", "partial"], rows: [] };
   const rows: SqlValue[][] = [];
   let seq = 0;
-  for (const name of table.indexes) {
+  for (const name of [...table.indexes].reverse()) {
     const index = env.state.indexes.get(name.toLowerCase());
     if (!index) continue;
-    rows.push([seq++, index.name, index.unique ? 1 : 0, indexOrigin(index), index.where ? 1 : 0]);
+    rows.push([seq++, index.name, index.unique ? 1 : 0, indexOrigin(index, table), index.where ? 1 : 0]);
   }
   return { columns: ["seq", "name", "unique", "origin", "partial"], rows };
 }
 
-function indexOrigin(index: IndexInfo): string {
+function indexOrigin(index: IndexInfo, table: Table): string {
+  if (!index.originalSql) {
+    const primary = table.constraints.find((constraint) => constraint.type === "primary_key");
+    const names =
+      primary?.columns.map((part) => part.name.toLowerCase()) ??
+      table.columns.filter((column) => column.primaryKey).map((column) => column.name.toLowerCase());
+    if (
+      names.length === index.columns.length &&
+      names.every((name, i) => name === index.columns[i]!.name.toLowerCase())
+    )
+      return "pk";
+  }
   if (index.originalSql) return "c";
   if (index.name.toLowerCase().startsWith("sqlite_autoindex_") && index.unique) return "u";
   return "c";
@@ -531,6 +607,8 @@ function pragmaFunctionList(): PragmaQueryResult {
   for (const name of Object.keys(getScalarFunctions())) add(name, "s", -1, 2099200);
   for (const name of Object.keys(dateTimeFunctions)) add(name, "s", -1, 2099200);
   for (const name of Object.keys(jsonScalarFunctions)) add(name, "s", -1, 2099200);
+  for (const name of Object.keys(geopolyFunctions)) add(name, "s", -1, 2099200);
+  for (const name of Object.keys(geopolyAggregateFunctions)) add(name, "a", 1, 2099200);
   for (const name of Object.keys(mathFunctions)) add(name, "s", -1, 2099200);
   for (const name of Object.keys(ftsAuxFunctions)) add(name, "s", -1, 2099200);
   for (const name of Object.keys(rtreeAuxFunctions)) add(name, "s", -1, 2099200);
@@ -602,4 +680,55 @@ export function coercePragmaInt(value: SqlValue): number {
 
 export function coercePragmaTruthy(value: SqlValue): boolean {
   return isTruthySql(value) === true;
+}
+
+interface ColumnMetadata {
+  name: string;
+  typeName: string;
+  table?: string;
+}
+function selectColumnMetadata(select: SelectStmt, state: DatabaseState, seen: Set<string>): ColumnMetadata[] {
+  const source = (from: FromItem | null): ColumnMetadata[] => {
+    if (!from) return [];
+    if (from.type === "join") return [...source(from.left), ...source(from.right)];
+    if (from.type === "subquery")
+      return selectColumnMetadata(from.select, state, seen).map((c) => ({ ...c, table: from.alias }));
+    if (from.type !== "table") return [];
+    const db = state.databaseForSchema(from.schema);
+    const table = db.tables.get(from.name.toLowerCase());
+    if (table)
+      return table.columns.map((c) => ({
+        name: c.name,
+        typeName: c.typeName ?? "BLOB",
+        table: from.alias ?? from.name,
+      }));
+    const view = db.views.get(from.name.toLowerCase());
+    if (!view || seen.has(from.name.toLowerCase())) return [];
+    const nested = new Set(seen).add(from.name.toLowerCase());
+    return selectColumnMetadata(view.select, db, nested).map((c, i) => ({
+      ...c,
+      name: view.columns?.[i] ?? c.name,
+      table: from.alias ?? from.name,
+    }));
+  };
+  const columns = source(select.from);
+  return select.columns.flatMap((column): ColumnMetadata[] => {
+    if (column.type === "star")
+      return columns.filter((c) => !column.table || c.table?.toLowerCase() === column.table.toLowerCase());
+    const expr = column.expr;
+    const origin =
+      expr.type === "column"
+        ? columns.find(
+            (c) =>
+              c.name.toLowerCase() === expr.name.toLowerCase() &&
+              (!expr.table || c.table?.toLowerCase() === expr.table.toLowerCase()),
+          )
+        : undefined;
+    return [
+      {
+        name: column.alias ?? (expr.type === "column" ? expr.name : (expr.sourceSql ?? expr.type)),
+        typeName: origin?.typeName ?? "",
+      },
+    ];
+  });
 }

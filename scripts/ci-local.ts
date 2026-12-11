@@ -1,6 +1,6 @@
 /**
  * Local replica of the release checks (.github/workflows/ci.yml) and of the pull-request gate
- * (.github/workflows/pr.yml: Commitlint and Biome). Publishing happens only after the release
+ * (pr.yml: Commitlint and Biome; sql-verification.yml: database oracles). Publishing follows the release
  * checks pass on main.
  *
  *   bun run check:full
@@ -138,9 +138,7 @@ async function commitlintJob(): Promise<void> {
 }
 
 console.log("mockingbird check:full")
-console.log(
-  "Mirrors the pull-request gate (pr.yml) and the release checks (ci.yml) that hold the publish.",
-)
+console.log("Mirrors the PR gates (pr.yml, sql-verification.yml) and release checks (ci.yml).")
 if (process.platform !== "linux") {
   notes.push(`CI runs on ubuntu-latest; this host is ${process.platform}.`)
 }
@@ -152,6 +150,36 @@ await commitlintJob()
 
 job("check  (CI job)")
 await runStep("Check (turbo graph)", ["bun", "run", "check"], { env: { FC_NUM_RUNS: "40" } })
+
+job("SQL verification (bounded PR budgets)")
+await runStep(
+  "Transaction histories",
+  ["bun", "run", "--cwd", "packages/service/postgres", "test:isolation"],
+  {
+    env: { POSTGRES_MEM_HISTORY_TRANSACTIONS: "80", POSTGRES_MEM_HISTORY_CLIENTS: "4" },
+  },
+)
+await runStep(
+  "PostgreSQL multi-session oracle",
+  ["bun", "run", "--cwd", "packages/service/postgres", "test:multisession"],
+  {
+    env: { POSTGRES_MEM_MULTI_RUNS: "8" },
+  },
+)
+const sltEnv = {
+  SQLITE_MEM_SLT_ROOT: join(root, "node_modules/.cache/sql-verification/sqllogictest/test"),
+  SQLITE_MEM_SLT_MODE: "sample",
+}
+await runStep(
+  "Import pinned SQLite corpus",
+  ["bun", "run", "--cwd", "packages/service/sqlite", "import:sqllogictest", "--", "--full"],
+  { env: sltEnv },
+)
+await runStep(
+  "SQLite typed-cell corpus",
+  ["bun", "run", "--cwd", "packages/service/sqlite", "test:sqllogictest"],
+  { env: sltEnv },
+)
 await runStep("Consumer smoke", ["bun", "run", "release:smoke"])
 
 const total = finished.reduce((sum, step) => sum + step.seconds, 0)

@@ -154,7 +154,7 @@ export type ElevenLabsRuntimeOptions = Omit<
   ElevenLabsAPIOptions,
   "now" | "namespace" | "publicNamespace"
 > & {
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

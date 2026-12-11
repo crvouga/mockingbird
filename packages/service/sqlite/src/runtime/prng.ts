@@ -9,7 +9,10 @@ export class Prng {
    * @param seed - Engine seed. `0` is replaced with a non-zero constant.
    */
   constructor(seed: number | bigint = 1) {
-    let s = typeof seed === "bigint" ? seed : BigInt(seed | 0);
+    if (typeof seed === "number" && !Number.isSafeInteger(seed)) {
+      throw new RangeError("seed must be a safe integer number or bigint");
+    }
+    let s = BigInt.asUintN(64, BigInt(seed));
     if (s === 0n) s = 0x9e3779b97f4a7c15n;
     this.state = BigInt.asUintN(64, s);
   }

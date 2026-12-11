@@ -55,6 +55,8 @@ export type RequestScope = {
   ids: StripeState["ids"]
   /** The mock clock, in ms. */
   now: () => number
+  /** Historical lifecycle boundary, overriding a customer test clock during catch-up. */
+  effectiveTime?: number
   era: ApiEra
   /** Public base URL of this namespace's hosted pages, e.g. `http://127.0.0.1:12111/__admin/ns/w1`. */
   base: string
@@ -232,6 +234,7 @@ export const customerName = (scope: RequestScope, id: string | null) =>
  * the mock clock otherwise.
  */
 export const customerNow = (scope: RequestScope, customerId: string | null): number => {
+  if (scope.effectiveTime !== undefined) return scope.effectiveTime
   if (customerId === null) return seconds(scope.now)
   const clock = findCustomer(scope, customerId)?.test_clock
   if (!clock) return seconds(scope.now)

@@ -36,7 +36,7 @@ function divergenceIdFor(id: string): string | undefined {
     return "snapshot-exclusions";
   }
   if (id === "PRG-fn-01" || id === "PRG-comp-01") return "compile-options-function-list";
-  if (id === "PRG-beh-02" || id === "PRG-beh-03" || id === "PRG-beh-07") return "pragma-setter-noop";
+  if (id === "PRG-beh-02" || id === "PRG-beh-07") return "pragma-setter-noop";
   if (id === "FTS-series-01") return "generate-series-extension";
   if (id === "FTS-chg-01") return "fts-shadow-counters";
   if (id === "DAT-mod-localtime" || id === "datetime-localtime-utc") return "datetime-localtime-utc";
@@ -663,7 +663,7 @@ const TAIL: CatalogSection[] = [
       ["tvf-01", "pragma_* TVFs correlated"],
       ["beh-01", "foreign_keys pragma"],
       ["beh-02", "defer_foreign_keys", D, "setter currently no-op; getter returns 0"],
-      ["beh-03", "recursive_triggers", D, "setter currently no-op; getter returns 0"],
+      ["beh-03", "recursive_triggers"],
       ["beh-04", "case_sensitive_like"],
       ["beh-05", "user_version get/set and snapshot round-trip", undefined, undefined, ["tests/contract/snapshots/basic.test.ts"]],
       ["beh-06", "schema_version bumps on DDL"],
@@ -757,7 +757,7 @@ const TAIL: CatalogSection[] = [
       ["hdr-04", "future version snapshot_version"],
       ["txn-01", "snapshot during txn errors"],
       ["now-01", "open with system clock stays live", D],
-      ["now-02", "open overwrites Date fn with snapshot clock", D],
+      ["now-02", "open honors an explicitly supplied clock", D],
       ["rng-01", "open with random os does not rewind", D],
       ["omit-01", "triggers not encoded", D],
       ["omit-02", "ATTACH not encoded", D],

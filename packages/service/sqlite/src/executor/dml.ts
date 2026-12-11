@@ -12,6 +12,7 @@ import { checkTableConstraints } from "../constraints/check.ts";
 import { SqliteError } from "../errors/index.ts";
 import { exprEquals } from "../expressions/equals.ts";
 import { evalExpr } from "../expressions/eval.ts";
+import { assertSchemaFunctionsSafe } from "../functions/schema-safety.ts";
 import { indexKeyValues } from "../indexes/keys.ts";
 import { tryIndexedTableRows } from "../planner/access.ts";
 import { isExpectedFastPathMiss } from "../runtime/catch.ts";
@@ -24,6 +25,7 @@ import { applyStrictValue } from "../types/strict.ts";
 import { applyAffinity, asSqlReal, compareSql, isTruthySql, type SqlValue } from "../types/value.ts";
 import type { Fts5Row, Fts5VirtualTable } from "../vtable/fts5.ts";
 import type { ExecutionEnv, ScopeRow } from "./env.ts";
+import { executeGeopolyDelete, executeGeopolyInsert, executeGeopolyUpdate } from "./geopoly.ts";
 import { emptyResult, type ResultSet, resultValues, valuesToResult } from "./result.ts";
 import { executeSelect, executeWith, scanFrom } from "./select.ts";
 import { fireDeleteTriggers, fireInsertTriggers, fireUpdateTriggers } from "./triggers.ts";
@@ -41,7 +43,10 @@ function storeColumnValue(
 
 export function executeInsert(stmt: InsertStmt, env: ExecutionEnv): ResultSet {
   try {
-    return withDmlCtes(stmt.with, env, () => executeInsertCore(stmt, env));
+    return withDmlCtes(stmt.with, env, () => {
+      const run = () => executeInsertCore(stmt, env);
+      return stmt.upsert ? withStatementAtomicity(env, "abort", run) : run();
+    });
   } catch (error) {
     handleConflictRollback(stmt.mode === "insert_or_rollback", error, env);
     throw error;
@@ -63,7 +68,12 @@ function executeInsertCore(stmt: InsertStmt, env: ExecutionEnv): ResultSet {
   if (table.withoutRowid && rowidIndexes.length > 0) {
     throw new SqliteError(`table ${table.name} has no column named rowid`, "other");
   }
-  for (const name of columnNames) if (!isRowidName(name)) columnOf(table, name);
+  for (const name of columnNames)
+    if (!isRowidName(name) && table.columnOffset(name.toLowerCase()) === undefined) {
+      throw new SqliteError(`table ${table.name} has no column named ${name}`, "other");
+    }
+  for (let upsert = stmt.upsert; upsert; upsert = upsert.next ?? null) validateUpsertTarget(table, upsert, env);
+  prepareSequence(table, env);
   const sourceRows = evaluateInsertSource(stmt, env);
   const returningRows: SqlValue[][] = [];
   let changes = 0;
@@ -106,10 +116,12 @@ function executeInsertCore(stmt: InsertStmt, env: ExecutionEnv): ResultSet {
   // ABORT undoes earlier rows from this statement without cloning the whole DB (critical for
   // bulk single-row inserts inside a user transaction — savepoints would be O(n²)).
   const abortMode = insertAbortResolution(stmt.mode) === "abort";
+  const previousNextRowid = table.nextRowid;
   const undoInserted: Rowid[] = [];
   const undoRemoved: Row[] = [];
   const undoStatement = (): void => {
     if (!abortMode) return;
+    table.nextRowid = previousNextRowid;
     for (let i = undoInserted.length - 1; i >= 0; i--) {
       const row = table.rowStore.get(undoInserted[i]!);
       if (row) removeOne(table, row, env);
@@ -173,33 +185,38 @@ function executeInsertCore(stmt: InsertStmt, env: ExecutionEnv): ResultSet {
         }
       }
 
+      const auto = table.columns.find((column) => column.autoincrement);
+      if (auto && values.get(normalizeColumnName(auto.name)) === null)
+        values.set(normalizeColumnName(auto.name), table.reserveRowid());
       if (fireInsertTriggers("BEFORE", table, values, null, env) === "ignore") continue;
 
       const conflicts = conflictingRows(table, values, env);
       if (conflicts.length > 0) {
-        if (stmt.upsert) {
-          const targetConflicts = conflictsForUpsert(table, values, env, stmt.upsert);
-          if (targetConflicts.length === 0) {
-            throw new SqliteError(
-              `UNIQUE constraint failed: ${table.name}`,
-              "constraint_unique",
-              "SQLITE_CONSTRAINT_UNIQUE",
-            );
+        let selected: NonNullable<InsertStmt["upsert"]> | null = null;
+        let targetConflicts: Row[] = [];
+        for (let upsert = stmt.upsert; upsert; upsert = upsert.next ?? null) {
+          targetConflicts = conflictsForUpsert(table, values, env, upsert);
+          if (targetConflicts.length) {
+            selected = upsert;
+            break;
           }
-          if (stmt.upsert.action === "nothing") continue;
+        }
+        if (selected) {
+          if (selected.action === "nothing") continue;
           const row = targetConflicts[0]!;
           const scope = scopeFor(table, row, stmt.table, env);
           const excluded: ScopeRow = {
             cells: table.columns.map((column) => ({
               table: "excluded",
               name: column.name,
+              qualifiedOnly: true,
               value: values.get(normalizeColumnName(column.name)) ?? null,
             })),
           };
           const merged = { cells: [...scope.cells, ...excluded.cells], rowid: row.rowid, sourceTable: table.name };
           const ctx = env.createEvalContext(merged);
-          if (stmt.upsert.action.where && isTruthySql(evalExpr(stmt.upsert.action.where, ctx)) !== true) continue;
-          const updates = evaluateSet(stmt.upsert.action.set, table, ctx);
+          if (selected.action.where && isTruthySql(evalExpr(selected.action.where, ctx)) !== true) continue;
+          const updates = evaluateSet(selected.action.set, table, ctx);
           const updated = updateOne(table, row, updates, env);
           changes++;
           cascaded += updated.cascaded;
@@ -215,11 +232,7 @@ function executeInsertCore(stmt: InsertStmt, env: ExecutionEnv): ResultSet {
             removeOne(table, row, env);
           }
         } else {
-          throw new SqliteError(
-            `UNIQUE constraint failed: ${table.name}`,
-            "constraint_unique",
-            "SQLITE_CONSTRAINT_UNIQUE",
-          );
+          throw uniqueConstraintError(table, values, env);
         }
       }
 
@@ -260,6 +273,7 @@ function executeInsertCore(stmt: InsertStmt, env: ExecutionEnv): ResultSet {
     undoStatement();
     throw error;
   }
+  updateSequence(table, env);
   const reportedChanges = finalizeDmlChanges(changes, cascaded, env, last);
   if (stmt.returning.length === 0) return emptyResult(reportedChanges, last);
   return valuesToResult(returningNames(stmt.returning, table), returningRows, reportedChanges, last);
@@ -318,7 +332,9 @@ function tryFastInsert(stmt: InsertStmt, env: ExecutionEnv): ResultSet | null {
     // Use the full path on conflicts to preserve its exact error classification and message.
     if (table.getByKey(values[offset] ?? null)) return null;
   }
+  prepareSequence(table, env);
   const last = table.insert({ values }, { prepared: true, skipValidate: plan.skipValidate });
+  updateSequence(table, env);
   env.state.recordChange(1, last);
   return emptyResult(1, last);
 }
@@ -748,19 +764,25 @@ function evaluateSet(
       updates.set(normalizeColumnName(column.name), storeColumnValue(table, column, evalExpr(item.expr, ctx)));
       continue;
     }
-    if (item.expr.type !== "row" || item.expr.values.length !== item.columns.length) {
-      throw new SqliteError(
-        `${item.columns.length} columns assigned ${item.expr.type === "row" ? item.expr.values.length : 1} values`,
-        "other",
-      );
+    let values: SqlValue[];
+    let width: number;
+    if (item.expr.type === "subquery") {
+      const result = ctx.executeSelect!(item.expr.select);
+      width = result.columns.length;
+      values = result.rows[0] ?? Array.from({ length: width }, () => null);
+    } else if (item.expr.type === "row") {
+      width = item.expr.values.length;
+      values = item.expr.values.map((expr) => evalExpr(expr, ctx));
+    } else {
+      width = 1;
+      values = [evalExpr(item.expr, ctx)];
     }
+    if (width !== item.columns.length)
+      throw new SqliteError(`${item.columns.length} columns assigned ${width} values`, "other");
     item.columns.forEach((name, index) => {
       const column = columnOf(table, name);
       if (column.generated) throw new SqliteError(`cannot UPDATE generated column "${column.name}"`, "misuse");
-      updates.set(
-        normalizeColumnName(column.name),
-        storeColumnValue(table, column, evalExpr(item.expr.type === "row" ? item.expr.values[index]! : item.expr, ctx)),
-      );
+      updates.set(normalizeColumnName(column.name), storeColumnValue(table, column, values[index] ?? null));
     });
   }
   return updates;
@@ -863,7 +885,13 @@ function addIndexes(table: Table, row: Row, env: ExecutionEnv): void {
       isTruthySql(evalExpr(index.where, env.createEvalContext(scopeFor(table, row, table.name, env)))) !== true
     )
       continue;
-    index.store.insert(indexValues(index.columns, row, env, table), row.rowid, index.unique);
+    try {
+      index.store.insert(indexValues(index.columns, row, env, table), row.rowid, index.unique);
+    } catch (error) {
+      if (error instanceof SqliteError && error.category === "constraint_unique")
+        throw indexConstraintError(table, index.columns, index.name);
+      throw error;
+    }
   }
 }
 
@@ -887,42 +915,53 @@ function conflictingRows(table: Table, values: Map<string, SqlValue>, env: Execu
   return conflictsForSets(table, values, uniqueColumnSets(table, env), env);
 }
 
-function conflictsMatchingTarget(
+function matchingUpsertSets(
   table: Table,
-  values: Map<string, SqlValue>,
+  upsert: NonNullable<InsertStmt["upsert"]>,
   env: ExecutionEnv,
-  targetColumns: string[],
-): Row[] {
-  const targetKeys = targetColumns.map((name) => normalizeColumnName(name));
-  const matchingSets = uniqueColumnSets(table, env).filter((columns) => {
-    if (columns.length !== targetKeys.length) return false;
-    const setKeys = columns.map((column) => normalizeColumnName(column.name));
-    return targetKeys.every((key) => setKeys.includes(key));
-  });
-  if (matchingSets.length === 0) {
-    // Infer INTEGER PRIMARY KEY / rowid target.
+): IndexedColumn[][] {
+  if (!upsert.targetColumns) return uniqueColumnSets(table, env);
+  const targets =
+    upsert.targetExprs ?? upsert.targetColumns.map((name): Expr => ({ type: "column", table: null, name }));
+  const matches = (columns: IndexedColumn[]) =>
+    columns.length === targets.length &&
+    targets.every((expr) =>
+      columns.some((column) => {
+        if (column.expr) return exprEquals(column.expr, expr);
+        const plain = expr.type === "collate" ? expr.expr : expr;
+        return (
+          plain.type === "column" &&
+          plain.name.toLowerCase() === column.name.toLowerCase() &&
+          (expr.type !== "collate" || expr.collation.toLowerCase() === (column.collate ?? "binary").toLowerCase())
+        );
+      }),
+    );
+  const sets: IndexedColumn[][] = [];
+  const pk = table.integerPkColumn();
+  if (pk) {
+    const columns = [{ name: pk.name, collate: pk.collate, order: null }];
     if (
-      targetKeys.length === 1 &&
-      (targetKeys[0] === "rowid" ||
-        table.columns.some((column) => normalizeColumnName(column.name) === targetKeys[0] && column.primaryKey))
-    ) {
-      const pkSets = uniqueColumnSets(table, env).filter(
-        (columns) =>
-          columns.length === 1 &&
-          (normalizeColumnName(columns[0]!.name) === targetKeys[0] ||
-            table.columns.find((column) => normalizeColumnName(column.name) === normalizeColumnName(columns[0]!.name))
-              ?.primaryKey),
-      );
-      return conflictsForSets(
-        table,
-        values,
-        pkSets.length > 0 ? pkSets : [[{ name: targetColumns[0]!, collate: null, order: null }]],
-        env,
-      );
-    }
-    return [];
+      matches(columns) ||
+      (targets.length === 1 &&
+        targets[0]?.type === "column" &&
+        isRowidName(targets[0].name) &&
+        table.columnOffset(targets[0].name.toLowerCase()) === undefined)
+    )
+      sets.push(columns);
   }
-  return conflictsForSets(table, values, matchingSets, env);
+  const db = env.state.databaseForTable(table);
+  for (const name of table.indexes) {
+    const index = db.indexes.get(name.toLowerCase());
+    if (!index?.unique || !matches(index.columns)) continue;
+    if (index.where && (!upsert.targetWhere || !exprEquals(index.where, upsert.targetWhere))) continue;
+    sets.push(index.columns);
+  }
+  return sets;
+}
+
+function validateUpsertTarget(table: Table, upsert: NonNullable<InsertStmt["upsert"]>, env: ExecutionEnv): void {
+  if (upsert.targetColumns && matchingUpsertSets(table, upsert, env).length === 0)
+    throw new SqliteError("ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "other");
 }
 
 function conflictsForUpsert(
@@ -931,25 +970,55 @@ function conflictsForUpsert(
   env: ExecutionEnv,
   upsert: NonNullable<InsertStmt["upsert"]>,
 ): Row[] {
-  if (!upsert.targetColumns) return conflictingRows(table, values, env);
-  const exprs = upsert.targetExprs;
-  const hasExpr = exprs?.some((expr) => expr.type !== "column") ?? false;
-  if (hasExpr && exprs) {
-    const db = env.state.databaseForTable(table);
-    for (const indexName of table.indexes) {
-      const index = db.indexes.get(indexName.toLowerCase());
-      if (!index?.unique || index.columns.length !== exprs.length) continue;
-      const matches = index.columns.every((column, i) => {
-        const expr = exprs[i]!;
-        if (column.expr) return exprEquals(column.expr, expr);
-        return expr.type === "column" && expr.name.toLowerCase() === column.name.toLowerCase();
-      });
-      if (!matches) continue;
-      if (upsert.targetWhere && index.where && !exprEquals(upsert.targetWhere, index.where)) continue;
-      return conflictsForSets(table, values, [index.columns], env);
+  return conflictsForSets(table, values, matchingUpsertSets(table, upsert, env), env);
+}
+
+function indexConstraintError(table: Table, columns: IndexedColumn[], indexName?: string): SqliteError {
+  const name = columns.some((column) => column.expr)
+    ? `index '${indexName ?? ""}'`
+    : columns.map((column) => `${table.name}.${column.name}`).join(", ");
+  const pk = table.integerPkColumn();
+  const primary = columns.length === 1 && pk?.name.toLowerCase() === columns[0]!.name.toLowerCase();
+  return new SqliteError(
+    `UNIQUE constraint failed: ${name}`,
+    "constraint_unique",
+    primary ? "SQLITE_CONSTRAINT_PRIMARYKEY" : "SQLITE_CONSTRAINT_UNIQUE",
+  );
+}
+
+function uniqueConstraintError(table: Table, values: Map<string, SqlValue>, env: ExecutionEnv): SqliteError {
+  for (const columns of uniqueColumnSets(table, env)) {
+    if (conflictsForSets(table, values, [columns], env).length) {
+      const index = [...env.state.databaseForTable(table).indexes.values()].find((entry) => entry.columns === columns);
+      return indexConstraintError(table, columns, index?.name);
     }
   }
-  return conflictsMatchingTarget(table, values, env, upsert.targetColumns.filter(Boolean));
+  return new SqliteError(`UNIQUE constraint failed: ${table.name}`, "constraint_unique", "SQLITE_CONSTRAINT_UNIQUE");
+}
+
+function prepareSequence(table: Table, env: ExecutionEnv): void {
+  if (!table.columns.some((column) => column.autoincrement)) return;
+  const sequence = env.state.databaseForTable(table).tables.get("sqlite_sequence");
+  const row = (sequence ? [...sequence.scan()] : []).find((row) => sequence!.cell(row, "name") === table.name);
+  const value = row && sequence ? sequence.cell(row, "seq") : 0;
+  let number = 0n;
+  try {
+    number = BigInt(typeof value === "number" ? Math.trunc(value) : String(value ?? 0));
+  } catch {
+    /* Non-numeric sqlite_sequence values behave as zero. */
+  }
+  table.resetAutoincrement(number > 0n ? number : 0n);
+}
+
+function updateSequence(table: Table, env: ExecutionEnv): void {
+  if (!table.columns.some((column) => column.autoincrement)) return;
+  const db = env.state.databaseForTable(table);
+  const sequence = db.getWritableTableForDml("sqlite_sequence");
+  const row = [...sequence.scan()].find((row) => sequence.cell(row, "name") === table.name);
+  const maximum = BigInt(table.nextRowid) - 1n;
+  const seq = maximum <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(maximum) : maximum;
+  if (row) sequence.update(row.rowid, { seq });
+  else sequence.insert({ name: table.name, seq });
 }
 
 function uniqueColumnSets(table: Table, env: ExecutionEnv): IndexedColumn[][] {
@@ -1366,6 +1435,7 @@ function defaultUpdates(table: Table, columns: string[], env: ExecutionEnv): Map
   return new Map(
     columns.map((name) => {
       const column = columnOf(table, name);
+      assertSchemaFunctionsSafe(column.defaultExpr);
       const value = column.defaultExpr ? evalExpr(column.defaultExpr, env.createEvalContext()) : null;
       return [normalizeColumnName(column.name), value];
     }),
@@ -1425,7 +1495,14 @@ function returningNames(columns: ResultColumn[], table: Table): string[] {
   return columns.flatMap((column) =>
     column.type === "star"
       ? table.columns.map((item) => item.name)
-      : [column.alias ?? (column.expr.type === "column" ? column.expr.name : column.expr.type)],
+      : [
+          column.alias ??
+            (column.expr.type === "column"
+              ? isRowidName(column.expr.name) && table.columnOffset(column.expr.name.toLowerCase()) === undefined
+                ? (table.integerPkColumn()?.name ?? column.expr.name)
+                : column.expr.name
+              : (column.sourceSql ?? column.expr.sourceSql ?? column.expr.type)),
+        ],
   );
 }
 
@@ -1455,6 +1532,8 @@ function ftsScopeFor(table: Fts5VirtualTable, row: Fts5Row, alias: string): Scop
 
 function executeVirtualInsert(stmt: InsertStmt, env: ExecutionEnv): ResultSet {
   const any = env.state.getAnyVirtualTable(stmt.table);
+  if (any.kind === "geopoly")
+    return withStatementAtomicity(env, insertAbortResolution(stmt.mode), () => executeGeopolyInsert(stmt, any, env));
   if (any.kind === "rtree") {
     const columnNames = stmt.columns ?? any.columns;
     const sourceRows = stmt.values
@@ -1501,6 +1580,8 @@ function executeVirtualInsert(stmt: InsertStmt, env: ExecutionEnv): ResultSet {
 function executeVirtualUpdate(stmt: UpdateStmt, env: ExecutionEnv): ResultSet {
   if (stmt.from) throw new SqliteError("UPDATE FROM is not supported", "unsupported");
   const any = env.state.getAnyVirtualTable(stmt.table);
+  if (any.kind === "geopoly")
+    return withStatementAtomicity(env, updateAbortResolution(stmt.or), () => executeGeopolyUpdate(stmt, any, env));
   if (any.kind === "rtree") {
     const alias = stmt.alias ?? stmt.table;
     const candidates = any.scan().filter((row) => {
@@ -1564,6 +1645,8 @@ function executeVirtualUpdate(stmt: UpdateStmt, env: ExecutionEnv): ResultSet {
 
 function executeVirtualDelete(stmt: DeleteStmt, env: ExecutionEnv): ResultSet {
   const any = env.state.getAnyVirtualTable(stmt.table);
+  if (any.kind === "geopoly")
+    return withStatementAtomicity(env, deleteAbortResolution(stmt.or), () => executeGeopolyDelete(stmt, any, env));
   if (any.kind === "rtree") {
     const alias = stmt.alias ?? stmt.table;
     const selected = any.scan().filter((row) => {
@@ -1626,4 +1709,15 @@ function asExplicitRowid(value: SqlValue): Rowid | undefined {
   if (typeof value === "bigint") return value;
   if (typeof value === "number" && Number.isSafeInteger(value)) return value;
   throw new SqliteError("datatype mismatch", "datatype_mismatch", "SQLITE_MISMATCH");
+}
+
+/** DROP TABLE performs an implicit DELETE without invoking the table's SQL triggers. */
+export function deleteForDrop(table: Table, env: ExecutionEnv): void {
+  withStatementAtomicity(env, "abort", () => {
+    table = env.state.getWritableTableForDml(table.name);
+    for (const row of table.scan()) {
+      applyReferentialDelete(table, row, env);
+      removeOne(table, row, env);
+    }
+  });
 }

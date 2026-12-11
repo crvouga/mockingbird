@@ -584,8 +584,1831 @@
     }
   },
   "github": {
+    "DELETE /orgs/:org/actions/secrets/:secret_name": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /orgs/:org/hooks/:hook_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /orgs/:org/members/:username": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /orgs/:org/teams/:team_slug": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /orgs/:org/teams/:team_slug/memberships/:username": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /orgs/:org/teams/:team_slug/repos/:owner/:repo": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /repos/:owner/:repo": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /repos/:owner/:repo/actions/artifacts/:artifact_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /repos/:owner/:repo/actions/runs/:run_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /repos/:owner/:repo/actions/secrets/:secret_name": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /repos/:owner/:repo/branches/:branch{.+}/protection": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /repos/:owner/:repo/collaborators/:username": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /repos/:owner/:repo/comments/:comment_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /repos/:owner/:repo/contents/:path{.+}": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /repos/:owner/:repo/git/refs/:ref{.+}": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /repos/:owner/:repo/hooks/:hook_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /repos/:owner/:repo/issues/:issue_number/assignees": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /repos/:owner/:repo/issues/:issue_number/labels": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /repos/:owner/:repo/issues/:issue_number/labels/:name": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /repos/:owner/:repo/issues/:issue_number/lock": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /repos/:owner/:repo/issues/comments/:comment_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /repos/:owner/:repo/labels/:name": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /repos/:owner/:repo/milestones/:milestone_number": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /repos/:owner/:repo/pulls/:pull_number/requested_reviewers": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /repos/:owner/:repo/pulls/comments/:comment_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /repos/:owner/:repo/releases/:release_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "DELETE /repos/:owner/:repo/releases/assets/:asset_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /:owner/:repo/raw/:ref/:path{.+}": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /app": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 401,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 401,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /app/installations": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 401,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 401,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /app/installations/:installation_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 401,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 401,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /orgs/:org": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /orgs/:org/actions/secrets": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /orgs/:org/actions/secrets/:secret_name": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /orgs/:org/hooks": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /orgs/:org/hooks/:hook_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /orgs/:org/installation": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /orgs/:org/members": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /orgs/:org/members/:username": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /orgs/:org/memberships/:username": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /orgs/:org/teams": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /orgs/:org/teams/:team_slug": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /orgs/:org/teams/:team_slug/members": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /orgs/:org/teams/:team_slug/memberships/:username": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /orgs/:org/teams/:team_slug/repos": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /rate_limit": {
+      "reason": "Issue #1007: expose only modeled core/search quota families and the rate alias; omit pinned emulate 0.12.1 static, untracked quota families. Deterministic best guess, not live-verified; see service/github/COMPATIBILITY.md.",
+      "actual": {
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "rate": {
+            "limit": "number",
+            "remaining": "number",
+            "reset": "number",
+            "resource": "string",
+            "used": "number"
+          },
+          "resources": {
+            "core": {
+              "limit": "number",
+              "remaining": "number",
+              "reset": "number",
+              "resource": "string",
+              "used": "number"
+            },
+            "search": {
+              "limit": "number",
+              "remaining": "number",
+              "reset": "number",
+              "resource": "string",
+              "used": "number"
+            }
+          }
+        }
+      },
+      "expected": {
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "rate": {
+            "limit": "number",
+            "remaining": "number",
+            "reset": "number",
+            "resource": "string",
+            "used": "number"
+          },
+          "resources": {
+            "actions_runner_registration": {
+              "limit": "number",
+              "remaining": "number",
+              "reset": "number",
+              "resource": "string",
+              "used": "number"
+            },
+            "code_scanning_upload": {
+              "limit": "number",
+              "remaining": "number",
+              "reset": "number",
+              "resource": "string",
+              "used": "number"
+            },
+            "core": {
+              "limit": "number",
+              "remaining": "number",
+              "reset": "number",
+              "resource": "string",
+              "used": "number"
+            },
+            "graphql": {
+              "limit": "number",
+              "remaining": "number",
+              "reset": "number",
+              "resource": "string",
+              "used": "number"
+            },
+            "integration_manifest": {
+              "limit": "number",
+              "remaining": "number",
+              "reset": "number",
+              "resource": "string",
+              "used": "number"
+            },
+            "scim": {
+              "limit": "number",
+              "remaining": "number",
+              "reset": "number",
+              "resource": "string",
+              "used": "number"
+            },
+            "search": {
+              "limit": "number",
+              "remaining": "number",
+              "reset": "number",
+              "resource": "string",
+              "used": "number"
+            },
+            "source_import": {
+              "limit": "number",
+              "remaining": "number",
+              "reset": "number",
+              "resource": "string",
+              "used": "number"
+            }
+          }
+        }
+      }
+    },
     "GET /repos/:owner/:repo": {
-      "reason": "Existing native GitHub errors include the documented string status field.",
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/actions/artifacts": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/actions/artifacts/:artifact_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/actions/jobs/:job_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/actions/jobs/:job_id/logs": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/actions/runs": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/actions/runs/:run_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/actions/runs/:run_id/artifacts": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/actions/runs/:run_id/jobs": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/actions/runs/:run_id/logs": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/actions/secrets": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/actions/secrets/:secret_name": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/actions/workflows": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/actions/workflows/:workflow_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/actions/workflows/:workflow_id/runs": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/branches": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/branches/:branch{.+}": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/branches/:branch{.+}/protection": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/branches/:branch{.+}/protection/enforce_admins": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/branches/:branch{.+}/protection/required_pull_request_reviews": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/branches/:branch{.+}/protection/required_status_checks": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/check-runs/:check_run_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/check-runs/:check_run_id/annotations": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/check-suites/:check_suite_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/check-suites/:check_suite_id/check-runs": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/collaborators": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/collaborators/:username/permission": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/comments": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/comments/:comment_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/commits": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/commits/:commit_sha/comments": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/commits/:ref{.+}": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/commits/:ref{.+}/check-runs": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/commits/:ref{.+}/check-suites": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/compare/:basehead{.+}": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/contents": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/contents/": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/contents/:path{.+}": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/contributors": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/forks": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/git/blobs/:file_sha": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/git/commits/:commit_sha": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
       "actual": {
         "status": 404,
         "contentType": "application/json",
@@ -605,7 +2428,7 @@
       }
     },
     "GET /repos/:owner/:repo/git/matching-refs/:ref{.+}": {
-      "reason": "Existing native GitHub errors include the documented string status field.",
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
       "actual": {
         "status": 404,
         "contentType": "application/json",
@@ -625,7 +2448,427 @@
       }
     },
     "GET /repos/:owner/:repo/git/ref/:ref{.+}": {
-      "reason": "Existing native GitHub errors include the documented string status field.",
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/git/tags/:tag_sha": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/git/trees/:tree_sha": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/hooks": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/hooks/:hook_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/hooks/:hook_id/deliveries": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/hooks/:hook_id/deliveries/:delivery_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/installation": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/issues": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/issues/:issue_number": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/issues/:issue_number/comments": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/issues/:issue_number/events": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/issues/:issue_number/labels": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/issues/:issue_number/timeline": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/issues/comments": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/issues/comments/:comment_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/labels": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/labels/:name": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/languages": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/milestones": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/milestones/:milestone_number": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/milestones/:milestone_number/labels": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
       "actual": {
         "status": 404,
         "contentType": "application/json",
@@ -645,7 +2888,7 @@
       }
     },
     "GET /repos/:owner/:repo/pulls": {
-      "reason": "Existing native GitHub errors include the documented string status field.",
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
       "actual": {
         "status": 404,
         "contentType": "application/json",
@@ -665,7 +2908,834 @@
       }
     },
     "GET /repos/:owner/:repo/pulls/:pull_number": {
-      "reason": "Existing native GitHub errors include the documented string status field.",
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/pulls/:pull_number/comments": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/pulls/:pull_number/commits": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/pulls/:pull_number/files": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/pulls/:pull_number/reviews": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/pulls/:pull_number/reviews/:review_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/pulls/:pull_number/reviews/:review_id/comments": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/pulls/comments": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/pulls/comments/:comment_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/readme": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/releases": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/releases/:release_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/releases/:release_id/assets": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/releases/assets/:asset_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/releases/latest": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/releases/tags/:tag": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/tags": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repos/:owner/:repo/topics": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /repositories/:id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /search/commits": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 422,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 422,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /search/issues": {
+      "reason": "Issue #1008: missing search q preserves structured Search/q/missing errors and string status; pinned emulate 0.12.1 drops both. Exact wording is a documented best guess; package tests assert the complete envelope.",
+      "actual": {
+        "status": 422,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "errors": [
+            {
+              "code": "string",
+              "field": "string",
+              "resource": "string"
+            }
+          ],
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 422,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /search/labels": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 422,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 422,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /search/repositories": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 422,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 422,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /search/users": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 422,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 422,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /teams/:team_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /teams/:team_id/members": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /users/:username": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /users/:username/followers": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /users/:username/following": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /users/:username/hovercard": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /users/:username/installation": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /users/:username/orgs": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "GET /users/:username/repos": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PATCH /orgs/:org": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PATCH /orgs/:org/hooks/:hook_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PATCH /orgs/:org/teams/:team_slug": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PATCH /repos/:owner/:repo": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PATCH /repos/:owner/:repo/branches/:branch{.+}/protection/required_pull_request_reviews": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PATCH /repos/:owner/:repo/branches/:branch{.+}/protection/required_status_checks": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PATCH /repos/:owner/:repo/check-runs/:check_run_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PATCH /repos/:owner/:repo/check-suites/preferences": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PATCH /repos/:owner/:repo/comments/:comment_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
       "actual": {
         "status": 404,
         "contentType": "application/json",
@@ -685,7 +3755,107 @@
       }
     },
     "PATCH /repos/:owner/:repo/git/refs/:ref{.+}": {
-      "reason": "Existing native GitHub errors include the documented string status field.",
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PATCH /repos/:owner/:repo/hooks/:hook_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PATCH /repos/:owner/:repo/issues/:issue_number": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PATCH /repos/:owner/:repo/issues/comments/:comment_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PATCH /repos/:owner/:repo/labels/:name": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PATCH /repos/:owner/:repo/milestones/:milestone_number": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
       "actual": {
         "status": 404,
         "contentType": "application/json",
@@ -705,7 +3875,387 @@
       }
     },
     "PATCH /repos/:owner/:repo/pulls/:pull_number": {
-      "reason": "Existing native GitHub errors include the documented string status field.",
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PATCH /repos/:owner/:repo/pulls/comments/:comment_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PATCH /repos/:owner/:repo/releases/:release_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PATCH /repos/:owner/:repo/releases/assets/:asset_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /app/installations/:installation_id/access_tokens": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 401,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 401,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /orgs/:org/hooks": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /orgs/:org/hooks/:hook_id/pings": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /orgs/:org/repos": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /orgs/:org/teams": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/actions/runs/:run_id/cancel": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/actions/runs/:run_id/rerun": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/actions/workflows/:workflow_id/dispatches": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/check-runs": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/check-runs/:check_run_id/rerequest": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/check-suites": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/check-suites/:check_suite_id/rerequest": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/commits/:commit_sha/comments": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/forks": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/git/blobs": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/git/commits": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
       "actual": {
         "status": 404,
         "contentType": "application/json",
@@ -725,7 +4275,227 @@
       }
     },
     "POST /repos/:owner/:repo/git/refs": {
-      "reason": "Existing native GitHub errors include the documented string status field.",
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/git/tags": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/git/trees": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/hooks": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/hooks/:hook_id/pings": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/hooks/:hook_id/tests": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/issues": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/issues/:issue_number/assignees": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/issues/:issue_number/comments": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/issues/:issue_number/labels": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/labels": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/milestones": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
       "actual": {
         "status": 404,
         "contentType": "application/json",
@@ -745,7 +4515,527 @@
       }
     },
     "POST /repos/:owner/:repo/pulls": {
-      "reason": "Existing native GitHub errors include the documented string status field.",
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/pulls/:pull_number/comments": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/pulls/:pull_number/requested_reviewers": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/pulls/:pull_number/reviews": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/pulls/:pull_number/reviews/:review_id/events": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/releases": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/releases/:release_id/assets": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/releases/generate-notes": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /repos/:owner/:repo/transfer": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "POST /user/repos": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 422,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 422,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PUT /orgs/:org/actions/secrets/:secret_name": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PUT /orgs/:org/memberships/:username": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PUT /orgs/:org/teams/:team_slug/memberships/:username": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PUT /orgs/:org/teams/:team_slug/repos/:owner/:repo": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PUT /repos/:owner/:repo/actions/secrets/:secret_name": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PUT /repos/:owner/:repo/actions/workflows/:workflow_id/disable": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PUT /repos/:owner/:repo/actions/workflows/:workflow_id/enable": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PUT /repos/:owner/:repo/branches/:branch{.+}/protection": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PUT /repos/:owner/:repo/collaborators/:username": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PUT /repos/:owner/:repo/contents/:path{.+}": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PUT /repos/:owner/:repo/issues/:issue_number/labels": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PUT /repos/:owner/:repo/issues/:issue_number/lock": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PUT /repos/:owner/:repo/pulls/:pull_number/merge": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PUT /repos/:owner/:repo/pulls/:pull_number/reviews/:review_id": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PUT /repos/:owner/:repo/pulls/:pull_number/reviews/:review_id/dismissals": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PUT /repos/:owner/:repo/pulls/:pull_number/update-branch": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
+      "actual": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string",
+          "status": "string"
+        }
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "documentation_url": "string",
+          "message": "string"
+        }
+      }
+    },
+    "PUT /repos/:owner/:repo/topics": {
+      "reason": "Issue #1008: GitHub provider errors include the documented string status field, omitted by pinned emulate 0.12.1. The HTTP status and other response fields are unchanged; package tests cover exact error details.",
       "actual": {
         "status": 404,
         "contentType": "application/json",

@@ -15,6 +15,7 @@ import {
   type WebhookSigner,
 } from "@crvouga/mockingbird-service"
 import type { SqliteClient } from "@crvouga/mockingbird-sqlite"
+import type { SubscriptionRecord } from "./entities.js"
 import { errorBody, PaddleError } from "./errors.js"
 import { document } from "./generated/openapi.js"
 import { type CardInput, type CheckoutInput, PADDLE_NAMESPACE, PaddleAPI } from "./index.js"
@@ -105,7 +106,7 @@ export const paddleSigner = (): WebhookSigner =>
 
 export type PaddleRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string
@@ -146,26 +147,55 @@ const attempt = (run: () => Response): Response => {
   }
 }
 
+const billingView = <T extends { subscription: SubscriptionRecord | null }>(
+  api: PaddleAPI,
+  result: T,
+  origin: string,
+) => ({
+  ...result,
+  subscription: result.subscription
+    ? api.renderSubscription(result.subscription, new Set(), origin)
+    : null,
+})
+
 const adminRoutes =
   () =>
   (runtime: ServiceRuntime<PaddleAPI>): AdminRoutes => ({
-    "POST /transactions/:id/pay": ({ params, namespace, body }) =>
+    "POST /transactions/:id/pay": ({ params, namespace, body, url }) =>
       attempt(() => {
         const card = isRecord(body) && isRecord(body.card) ? (body.card as CardInput) : undefined
         const result = runtime.instance(namespace).payTransaction(params.id as string, card)
-        return json(200, result)
+        return json(200, billingView(runtime.instance(namespace), result, url.origin))
       }),
-    "POST /checkout": ({ namespace, body }) =>
+    "POST /checkout": ({ namespace, body, url }) =>
       attempt(() => {
         if (!isRecord(body) || !Array.isArray(body.items) || body.items.length === 0) {
           return adminError(400, "items: [{price_id, quantity?}] is required")
         }
-        return json(201, runtime.instance(namespace).checkout(body as unknown as CheckoutInput))
+        const api = runtime.instance(namespace)
+        return json(
+          201,
+          billingView(api, api.checkout(body as unknown as CheckoutInput), url.origin),
+        )
       }),
-    "POST /subscriptions/:id/renew": ({ params, namespace }) =>
-      attempt(() => json(200, runtime.instance(namespace).renewSubscription(params.id as string))),
-    "POST /subscriptions/:id/payment-failed": ({ params, namespace }) =>
-      attempt(() => json(200, runtime.instance(namespace).failPayment(params.id as string))),
+    "POST /subscriptions/:id/renew": ({ params, namespace, url }) =>
+      attempt(() => {
+        const api = runtime.instance(namespace)
+        return json(200, billingView(api, api.renewSubscription(params.id as string), url.origin))
+      }),
+    "POST /subscriptions/:id/payment-failed": ({ params, namespace, url }) =>
+      attempt(() => {
+        const api = runtime.instance(namespace)
+        return json(200, billingView(api, api.failPayment(params.id as string), url.origin))
+      }),
+    "POST /adjustments/:id/approve": ({ params, namespace }) =>
+      attempt(() =>
+        json(200, runtime.instance(namespace).decideAdjustment(params.id as string, "approved")),
+      ),
+    "POST /adjustments/:id/reject": ({ params, namespace }) =>
+      attempt(() =>
+        json(200, runtime.instance(namespace).decideAdjustment(params.id as string, "rejected")),
+      ),
     "POST /seed": ({ namespace }) =>
       attempt(() => json(201, runtime.instance(namespace).seedFixtures())),
     "GET /events": ({ namespace, url }) => {
@@ -253,5 +283,31 @@ export const createRuntime = (options: PaddleRuntimeOptions = {}): PaddleRuntime
     admin: (base) => adminRoutes()(base),
   })
   runtime = runtimeBuilt
+  // Presets are serializable templates. Stamp their placeholder correlation id per response.
+  const fetch = runtimeBuilt.fetch.bind(runtimeBuilt)
+  runtimeBuilt.fetch = async (request) => {
+    const response = await fetch(request)
+    if (
+      response.status < 400 ||
+      !response.headers.get("content-type")?.includes("application/json")
+    )
+      return response
+    let body: unknown
+    try {
+      body = await response.clone().json()
+    } catch {
+      return response
+    }
+    if (
+      !isRecord(body) ||
+      !isRecord(body.meta) ||
+      body.meta.request_id !== "00000000-0000-4000-8000-000000000000"
+    )
+      return response
+    body.meta.request_id = crypto.randomUUID()
+    const headers = new Headers(response.headers)
+    headers.delete("content-length")
+    return new Response(JSON.stringify(body), { status: response.status, headers })
+  }
   return Object.assign(runtimeBuilt, { webhooks: hub })
 }

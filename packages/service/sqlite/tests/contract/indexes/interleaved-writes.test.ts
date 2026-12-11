@@ -20,7 +20,10 @@ const steps = (): Array<{ sql: string; query?: boolean }> => {
       out.push({ sql: "ROLLBACK TO s" });
       out.push({ sql: "RELEASE s" });
     }
-    out.push({ sql: "SELECT id, seq FROM records WHERE namespace = 'ns' AND collection = 'a' ORDER BY seq", query: true });
+    out.push({
+      sql: "SELECT id, seq FROM records WHERE namespace = 'ns' AND collection = 'a' ORDER BY seq",
+      query: true,
+    });
     out.push({ sql: "SELECT id FROM records WHERE value = 'v3'", query: true });
   }
   out.push({ sql: "SELECT id FROM records WHERE namespace = 'ns' AND seq BETWEEN 5 AND 25 ORDER BY seq", query: true });

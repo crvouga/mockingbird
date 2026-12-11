@@ -62,11 +62,16 @@ async function assertOracleVersion(url: string): Promise<void> {
 
 function runTests(env: NodeJS.ProcessEnv): Promise<number> {
   return new Promise((resolve, reject) => {
-    const child = spawn("bun", ["test", "--max-concurrency=1", "tests/contract", "tests/fuzz", "tests/harness"], {
-      env,
-      stdio: "inherit",
-      cwd: join(import.meta.dir, ".."),
-    });
+    const paths = process.argv.slice(2).filter((arg) => arg !== "--");
+    const child = spawn(
+      "bun",
+      ["test", "--max-concurrency=1", ...(paths.length ? paths : ["tests/contract", "tests/fuzz", "tests/harness"])],
+      {
+        env,
+        stdio: "inherit",
+        cwd: join(import.meta.dir, ".."),
+      },
+    );
     child.on("error", reject);
     child.on("exit", (code, signal) => {
       if (signal) reject(new Error(`tests killed by signal ${signal}`));

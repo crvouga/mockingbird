@@ -1,0 +1,22 @@
+{
+  "issue": 1079,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "PRAGMA temp_store=2",
+      "ok": true
+    },
+    {
+      "sql": "PRAGMA temp_store",
+      "ok": true
+    },
+    {
+      "sql": "PRAGMA busy_timeout=250",
+      "ok": true
+    },
+    {
+      "sql": "PRAGMA busy_timeout",
+      "ok": true
+    }
+  ]
+}

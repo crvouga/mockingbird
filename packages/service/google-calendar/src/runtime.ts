@@ -137,7 +137,7 @@ export const GOOGLE_CALENDAR_PRESETS: Record<string, FaultPreset> = {
 
 export type GoogleCalendarRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

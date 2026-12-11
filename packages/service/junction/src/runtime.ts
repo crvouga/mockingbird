@@ -73,7 +73,7 @@ export type JunctionRuntimeOptions = {
   /** Called in-process for every webhook event, delivered or not. */
   onWebhook?: (event: Parameters<WebhookPublisher>[0], namespace: string) => void
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   /** Seeds fault rates and webhook retry jitter. */
   seed?: number | string
   /** Prefix for all internal HTTP paths. Default /__admin. */

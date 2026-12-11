@@ -8,10 +8,12 @@ import {
   type Affinity,
   affinityFromTypeName,
   applyComparisonAffinity,
+  arithmeticValue,
   asSqlReal,
-  canonicalizeNumber,
   coerceToNumberPrefix,
   compareSql,
+  formatRealAsText,
+  integerValueSql,
   isSqlReal,
   isTruthySql,
   type SqlValue,
@@ -25,16 +27,8 @@ function numberValue(value: SqlValue): number {
   return coerceToNumberPrefix(value);
 }
 
-function asNumber(value: number): number {
-  return canonicalizeNumber(value);
-}
-
 function integerValue(value: SqlValue): bigint {
-  if (value === null) return 0n;
-  if (typeof value === "bigint") return value;
-  if (typeof value === "number") return BigInt(Math.trunc(value));
-  if (isSqlReal(value)) return BigInt(Math.trunc(value.value));
-  return BigInt(Math.trunc(coerceToNumberPrefix(value)));
+  return integerValueSql(value);
 }
 
 function isRealStorage(value: SqlValue): boolean {
@@ -51,6 +45,8 @@ function textValue(value: SqlValue): string {
   ) {
     return (value as { value: string }).value;
   }
+  if (isSqlReal(value)) return formatRealAsText(value.value);
+  if (typeof value === "number" && !Number.isInteger(value)) return formatRealAsText(value);
   return String(value);
 }
 
@@ -153,10 +149,10 @@ function evalBinary(op: BinaryOp, leftExpr: Expr, rightExpr: Expr, ctx: EvalCont
     return compareRowValues(op, leftExpr.values, rightExpr.values, ctx);
   }
 
-  const left = evalExpr(leftExpr, ctx);
+  let left = evalExpr(leftExpr, ctx);
   if (op === "AND") return sqlAnd(left, () => evalExpr(rightExpr, ctx));
   if (op === "OR") return sqlOr(left, () => evalExpr(rightExpr, ctx));
-  const right = evalExpr(rightExpr, ctx);
+  let right = evalExpr(rightExpr, ctx);
 
   if (op === "->" || op === "->>") {
     return jsonArrow(left, right, op);
@@ -184,32 +180,37 @@ function evalBinary(op: BinaryOp, leftExpr: Expr, rightExpr: Expr, ctx: EvalCont
     return booleanValue(op.startsWith("NOT") ? !matches : matches);
   }
   if (left === null || right === null) return null;
+  if (["+", "-", "*", "/", "%"].includes(op)) {
+    left = arithmeticValue(left);
+    right = arithmeticValue(right);
+  }
   switch (op) {
     case "+":
       if (storageClassOf(left) === "integer" && storageClassOf(right) === "integer") {
         return integerArithmetic("+", left, right);
       }
-      return asNumber(numberValue(left) + numberValue(right));
+      return realResult(numberValue(left) + numberValue(right));
     case "-":
       if (storageClassOf(left) === "integer" && storageClassOf(right) === "integer") {
         return integerArithmetic("-", left, right);
       }
-      return asNumber(numberValue(left) - numberValue(right));
+      return realResult(numberValue(left) - numberValue(right));
     case "*":
       if (storageClassOf(left) === "integer" && storageClassOf(right) === "integer") {
         return integerArithmetic("*", left, right);
       }
-      return asNumber(numberValue(left) * numberValue(right));
+      return realResult(numberValue(left) * numberValue(right));
     case "/": {
       const divisor = numberValue(right);
       if (divisor === 0) return null;
       if (storageClassOf(left) === "integer" && storageClassOf(right) === "integer") {
+        if (integerValue(left) === I64_MIN && integerValue(right) === -1n) return asSqlReal(-Number(I64_MIN));
         const quotient = integerValue(left) / integerValue(right);
         return quotient <= BigInt(Number.MAX_SAFE_INTEGER) && quotient >= BigInt(Number.MIN_SAFE_INTEGER)
           ? Number(quotient)
           : quotient;
       }
-      return asNumber(numberValue(left) / divisor);
+      return realResult(numberValue(left) / divisor);
     }
     case "%": {
       const divisor = integerValue(right);
@@ -227,15 +228,30 @@ function evalBinary(op: BinaryOp, leftExpr: Expr, rightExpr: Expr, ctx: EvalCont
     case "|":
       return safeIntegerResult(integerValue(left) | integerValue(right));
     case "<<":
-      return safeIntegerResult(integerValue(left) << integerValue(right));
+      return shiftInteger(left, right, true);
     case ">>":
-      return safeIntegerResult(integerValue(left) >> integerValue(right));
+      return shiftInteger(left, right, false);
     case "IN":
     case "NOT IN":
       throw new SqliteError(`${op} requires an IN expression node`, "misuse");
     default:
       throw new SqliteError(`unsupported binary operator: ${op}`, "unsupported");
   }
+}
+
+function realResult(value: number): SqlValue {
+  return Number.isNaN(value) ? null : asSqlReal(value);
+}
+
+function shiftInteger(left: SqlValue, right: SqlValue, leftward: boolean): SqlValue {
+  let count = integerValue(right);
+  if (count < 0n) {
+    count = -count;
+    leftward = !leftward;
+  }
+  const value = integerValue(left);
+  if (count >= 64n) return !leftward && value < 0n ? -1 : 0;
+  return safeIntegerResult(leftward ? BigInt.asIntN(64, value << count) : value >> count);
 }
 
 function safeIntegerResult(value: bigint): number | bigint {
@@ -419,14 +435,20 @@ function resolveComparisonAffinity(expr: Expr, ctx: EvalContext): Affinity | nul
   }
 }
 
-function evalIn(left: SqlValue, values: SqlValue[], not: boolean, leftAffinity: Affinity | null): SqlValue {
+function evalIn(
+  left: SqlValue,
+  values: SqlValue[],
+  not: boolean,
+  leftAffinity: Affinity | null,
+  collation?: string,
+): SqlValue {
   if (values.length === 0) return booleanValue(not);
   if (left === null) return null;
   let sawNull = false;
   for (const value of values) {
     if (value === null) {
       sawNull = true;
-    } else if (compareSql(...applyComparisonAffinity(left, value, leftAffinity, null)) === 0) {
+    } else if (compareResult("=", left, value, collation, leftAffinity) === 1) {
       return booleanValue(!not);
     }
   }
@@ -463,13 +485,11 @@ export function evalExpr(expr: Expr, ctx: EvalContext): SqlValue {
         return truth === null ? null : booleanValue(!truth);
       }
       if (value === null) return null;
-      if (expr.op === "+") {
-        const n = asNumber(numberValue(value));
-        return storageClassOf(value) === "real" ? asSqlReal(n) : n;
-      }
+      if (expr.op === "+") return value;
       if (expr.op === "-") {
-        const n = asNumber(-numberValue(value));
-        return storageClassOf(value) === "real" ? asSqlReal(n) : n;
+        const numeric = arithmeticValue(value);
+        if (storageClassOf(numeric) === "integer") return integerArithmetic("-", 0, numeric);
+        return realResult(-numberValue(numeric));
       }
       return ~integerValue(value);
     }
@@ -519,7 +539,13 @@ export function evalExpr(expr: Expr, ctx: EvalContext): SqlValue {
       const values = Array.isArray(expr.values)
         ? expr.values.map((value) => evalExpr(value, ctx))
         : executeSelect(ctx, expr.values).rows.map((row) => row[0] ?? null);
-      return evalIn(left, values, expr.not, resolveComparisonAffinity(expr.expr, ctx));
+      return evalIn(
+        left,
+        values,
+        expr.not,
+        resolveComparisonAffinity(expr.expr, ctx),
+        explicitCollation(expr.expr) ?? inheritedCollation(expr.expr, ctx) ?? undefined,
+      );
     }
     case "like": {
       const value = evalExpr(expr.expr, ctx);
@@ -545,7 +571,17 @@ export function evalExpr(expr: Expr, ctx: EvalContext): SqlValue {
       } else {
         const base = evalExpr(expr.base, ctx);
         for (const branch of expr.whens) {
-          if (compareSql(base, evalExpr(branch.when, ctx)) === 0) return evalExpr(branch.then, ctx);
+          if (
+            compareResult(
+              "=",
+              base,
+              evalExpr(branch.when, ctx),
+              resolveComparisonCollation(expr.base, branch.when, ctx) ?? undefined,
+              resolveComparisonAffinity(expr.base, ctx),
+              resolveComparisonAffinity(branch.when, ctx),
+            ) === 1
+          )
+            return evalExpr(branch.then, ctx);
         }
       }
       return expr.else === null ? null : evalExpr(expr.else, ctx);
@@ -566,6 +602,14 @@ export function evalExpr(expr: Expr, ctx: EvalContext): SqlValue {
       ) {
         return ctx.resolveStorageClass(expr.args[0].table, expr.args[0].name);
       }
+      if (expr.name.toLowerCase() === "iif" || expr.name.toLowerCase() === "if") {
+        if (expr.args.length < 2)
+          throw new SqliteError(`wrong number of arguments to function ${expr.name}()`, "other");
+        for (let i = 0; i + 1 < expr.args.length; i += 2) {
+          if (isTruthySql(evalExpr(expr.args[i]!, ctx)) === true) return evalExpr(expr.args[i + 1]!, ctx);
+        }
+        return expr.args.length % 2 ? evalExpr(expr.args[expr.args.length - 1]!, ctx) : null;
+      }
       const fn = (ctx.functions ?? defaultFunctionRegistry).lookupScalar(expr.name);
       if (!fn) throw new SqliteError(`no such function: ${expr.name}`, "other");
       return fn(
@@ -585,7 +629,7 @@ export function evalExpr(expr: Expr, ctx: EvalContext): SqlValue {
     case "aggregate":
       throw new SqliteError("window expression requires window evaluation", "misuse");
     case "window":
-      throw new SqliteError("misuse of window function", "misuse");
+      throw new SqliteError(`misuse of window function ${expr.func.name}()`, "misuse");
     case "row":
       throw new SqliteError("row value cannot be used as a scalar value", "misuse");
   }

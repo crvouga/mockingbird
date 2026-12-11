@@ -34,6 +34,7 @@ import {
   stringOf,
 } from "./internal.js"
 import { matchesCreated, paginate } from "./list.js"
+import { assertMinimumCharge } from "./minimum-charge.js"
 import { bodyParams, type Params, queryParams, requestVersion } from "./params.js"
 import { normalizeCurrency, parseRecurring } from "./prices.js"
 import { createProduct, validateInlineProduct } from "./products.js"
@@ -566,16 +567,17 @@ export const checkoutSessionHandlers = (services: Services): Record<string, Oper
       recordOf(subscriptionData?.trial_settings)?.end_behavior,
     )?.missing_payment_method
     const collection = stringOf(params, "payment_method_collection")
+    const lines = sessionLines(scope, requested, discountRefs)
+    const subtotal = lines.reduce((total, line) => total + line.amount_subtotal, 0)
+    const total = lines.reduce((total, line) => total + line.amount_total, 0)
+    const currency = lines[0]?.currency ?? stringOf(params, "currency") ?? "usd"
+    if (mode === "payment") assertMinimumCharge(total, currency)
     // Every parameter is valid: the inline catalog objects the lines reference can be stored.
     for (const product of inline.products) {
       const { id: productId, ...fields } = product
       createProduct(scope, now, fields, productId as string)
     }
     for (const price of inline.prices) scope.account.prices.insert(price.id, price)
-    const lines = sessionLines(scope, requested, discountRefs)
-    const subtotal = lines.reduce((total, line) => total + line.amount_subtotal, 0)
-    const total = lines.reduce((total, line) => total + line.amount_total, 0)
-    const currency = lines[0]?.currency ?? stringOf(params, "currency") ?? "usd"
     const paymentMethodTypes = params.payment_method_types
     const id = scope.ids.next("cs_test_a1", 56)
     const record: CheckoutSessionRecord = {

@@ -1,0 +1,10 @@
+{
+  "issue": 1055,
+  "seed": 1511514337,
+  "steps": [
+    {
+      "sql": "SELECT concat('a',NULL,'b') AS v,concat(NULL,NULL) AS empty",
+      "ok": true
+    }
+  ]
+}

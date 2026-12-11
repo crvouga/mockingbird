@@ -8,6 +8,22 @@ function freshTable(): Database {
 }
 
 describe("COPY FROM STDIN (text format)", () => {
+  test("a later COPY row failure rolls back earlier rows and preserves sequence progress", () => {
+    const db = new Database();
+    try {
+      db.exec("CREATE TABLE t(id serial PRIMARY KEY, value int CHECK(value > 0)); INSERT INTO t(value) VALUES(10)");
+      expect(() => db.copyFrom("COPY t(value) FROM STDIN", "20\n-1\n")).toThrow(/check/i);
+      expect(db.query("SELECT * FROM t")).toEqual([{ id: 1, value: 10 }]);
+      db.exec("INSERT INTO t(value) VALUES(30)");
+      expect(db.query("SELECT * FROM t ORDER BY id")).toEqual([
+        { id: 1, value: 10 },
+        { id: 4, value: 30 },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
   test("loads tab-separated rows and returns the row count", () => {
     const db = freshTable();
     const n = db.copyFrom("COPY t (a, b) FROM STDIN", "1\tx\n2\ty\n");

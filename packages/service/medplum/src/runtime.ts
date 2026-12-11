@@ -87,7 +87,7 @@ export type MedplumRuntimeOptions = Omit<
   "sqlite" | "now" | "namespace" | "seed"
 > & {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   /** Seeds generated ids, secrets and fault rates. */
   seed?: number | string
   /** Prefix for all internal HTTP paths. Default /__admin. */

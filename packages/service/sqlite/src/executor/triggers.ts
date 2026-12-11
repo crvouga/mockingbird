@@ -13,6 +13,7 @@ import { executeStatement } from "./execute.ts";
 import { emptyResult, type ResultSet } from "./result.ts";
 
 const MAX_TRIGGER_DEPTH = 1000;
+const activeTriggers = new WeakMap<ExecutionEnv, Set<string>>();
 
 export function executeCreateTrigger(stmt: CreateTriggerStmt, env: ExecutionEnv): ResultSet {
   const { schema, bare } = splitQualifiedName(stmt.name);
@@ -127,6 +128,11 @@ function executeTriggerProgram(
   if (env.triggerDepth >= MAX_TRIGGER_DEPTH) {
     throw new SqliteError("too many levels of trigger recursion", "other");
   }
+  let active = activeTriggers.get(env);
+  if (!active) activeTriggers.set(env, (active = new Set()));
+  const triggerKey = `${table.name.toLowerCase()}.${trigger.name.toLowerCase()}`;
+  if (!env.state.recursiveTriggers && active.has(triggerKey)) return "ok";
+  active.add(triggerKey);
   env.triggerDepth++;
   const savedScope = env.triggerScope;
   const savedLastInsertRowid = env.state.lastInsertRowid;
@@ -150,6 +156,7 @@ function executeTriggerProgram(
     env.state.lastInsertRowid = savedLastInsertRowid;
     env.triggerScope = savedScope;
     env.triggerDepth--;
+    active.delete(triggerKey);
   }
 }
 

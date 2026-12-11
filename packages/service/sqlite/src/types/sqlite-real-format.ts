@@ -1,9 +1,7 @@
 /**
- * SQLite 3.51 REAL → text formatting (`%!.15g`), ported from sqlite3FpDecode + etGENERIC.
+ * SQLite 3.53 REAL → text formatting (`%!.17g`), ported from sqlite3FpDecode + etGENERIC.
+ * https://github.com/sqlite/sqlite/blob/version-3.53.2/src/util.c
  */
-// biome-ignore-all lint/correctness/noPrecisionLoss: Dekker constants match SQLite C double literals
-
-import { dekkerMul2 } from "./sqlite-atof.ts";
 
 const ZBUF_SIZE = 32;
 
@@ -15,9 +13,45 @@ interface FpDecode {
   isSpecial: number;
 }
 
-function doubleToU64(value: number): bigint {
-  if (!Number.isFinite(value) || value <= 0) return 0n;
-  return BigInt(Math.trunc(value));
+const powersOfTen = new Map<number, bigint>();
+
+/** High 64 bits of a normalized power of ten, using exact integer arithmetic. */
+function powerOfTen(exponent: number): bigint {
+  const cached = powersOfTen.get(exponent);
+  if (cached !== undefined) return cached;
+  const decimal = 10n ** BigInt(Math.abs(exponent));
+  const bits = decimal.toString(2).length;
+  const normalized =
+    exponent < 0
+      ? (1n << BigInt(63 + bits)) / decimal
+      : bits <= 64
+        ? decimal << BigInt(64 - bits)
+        : decimal >> BigInt(bits - 64);
+  powersOfTen.set(exponent, normalized);
+  return normalized;
+}
+
+/** SQLite rounds to 18 decimal digits before its final 17-digit formatting pass. */
+function binaryToDecimal(bits: bigint, significant: number): { value: bigint; exponent: number } {
+  let exponent = Number((bits >> 52n) & 0x7ffn);
+  let mantissa = bits & 0xfffffffffffffn;
+  if (exponent === 0) {
+    const leading = 64 - mantissa.toString(2).length;
+    mantissa <<= BigInt(leading);
+    exponent = -1074 - leading;
+  } else {
+    mantissa = (mantissa << 11n) | (1n << 63n);
+    exponent -= 1086;
+  }
+  const power = significant - 1 - (((exponent + 63) * 78913) >> 18);
+  let high = (mantissa * powerOfTen(power)) >> 64n;
+  if (significant === 18) {
+    high >>= BigInt(-(exponent + ((power * 108853) >> 15) + 2));
+    high = (high + ((high << 1n) & 2n)) >> 1n;
+  } else {
+    high >>= BigInt(-(exponent + ((power * 108853) >> 15) + 1));
+  }
+  return { value: high, exponent: -power };
 }
 
 /** Port of sqlite3FpDecode (sqlite3.c ~36884). */
@@ -43,38 +77,9 @@ function fpDecode(r: number, iRound: number, mxRound: number): FpDecode {
     return { sign, isSpecial, iDP: 0, n: 0, z: [] };
   }
 
-  const rr: [number, number] = [r, 0];
-  let exp = 0;
-
-  if (rr[0] > 9.223372036854774784e18) {
-    while (rr[0] > 9.223372036854774784e118) {
-      exp += 100;
-      dekkerMul2(rr, 1.0e-100, -1.99918998026028836196e-117);
-    }
-    while (rr[0] > 9.223372036854774784e28) {
-      exp += 10;
-      dekkerMul2(rr, 1.0e-10, -3.6432197315497741579e-27);
-    }
-    while (rr[0] > 9.223372036854774784e18) {
-      exp += 1;
-      dekkerMul2(rr, 1.0e-1, -5.5511151231257827021e-18);
-    }
-  } else {
-    while (rr[0] < 9.223372036854774784e-83) {
-      exp -= 100;
-      dekkerMul2(rr, 1.0e100, -1.5902891109759918046e83);
-    }
-    while (rr[0] < 9.223372036854774784e7) {
-      exp -= 10;
-      dekkerMul2(rr, 1.0e10, 0.0);
-    }
-    while (rr[0] < 9.22337203685477478e17) {
-      exp -= 1;
-      dekkerMul2(rr, 1.0e1, 0.0);
-    }
-  }
-
-  let v = rr[1] < 0 ? doubleToU64(rr[0]) - doubleToU64(-rr[1]) : doubleToU64(rr[0]) + doubleToU64(rr[1]);
+  const decimal = binaryToDecimal(bits, iRound <= 0 || iRound >= 18 ? 18 : iRound + 1);
+  const exp = decimal.exponent;
+  let v = decimal.value;
 
   let i = ZBUF_SIZE - 1;
   while (v > 0n) {
@@ -99,6 +104,22 @@ function fpDecode(r: number, iRound: number, mxRound: number): FpDecode {
   if (roundAt > 0 && (roundAt < n || n > mxRound)) {
     const zStart = i + 1;
     if (roundAt > mxRound) roundAt = mxRound;
+    // SQLite 3.53's %!.17g shortens tails of 9s or 0s only when the
+    // shorter decimal converts back to the same binary floating-point value.
+    if (roundAt === 17) {
+      const digit = (index: number) => zBuf[zStart + index]!;
+      if (digit(15) === "9" && digit(14) === "9") {
+        let j = 14;
+        while (j > 0 && digit(j - 1) === "9") j--;
+        const prefix = j === 0 ? 1n : BigInt(zBuf.slice(zStart, zStart + j).join("")) + 1n;
+        if (r === Number(`${prefix}e${exp + n - j}`)) roundAt = j + 1;
+      } else if (iDP >= n || (digit(15) === "0" && digit(14) === "0" && digit(13) === "0")) {
+        let j = 13;
+        while (j > 1 && digit(j - 1) === "0") j--;
+        const prefix = BigInt(zBuf.slice(zStart, zStart + j).join(""));
+        if (r === Number(`${prefix}e${exp + n - j}`)) roundAt = j + 1;
+      }
+    }
     n = roundAt;
     if (zBuf[zStart + roundAt]! >= "5") {
       let j = roundAt - 1;
@@ -132,7 +153,7 @@ function appendDigits(parts: string[], s: FpDecode, j: number, count: number): n
   return j;
 }
 
-/** `%!.15g` for REAL→TEXT (etGENERIC + flag_altform2). */
+/** `%!.17g` for REAL→TEXT (etGENERIC + flag_altform2). */
 export function formatRealAsTextSqlite(value: number): string {
   if (Object.is(value, -0)) return "0.0";
   if (!Number.isFinite(value)) {
@@ -141,11 +162,11 @@ export function formatRealAsTextSqlite(value: number): string {
   }
   if (value === 0) return "0.0";
 
-  const s = fpDecode(value, 15, 26);
+  const s = fpDecode(value, 17, 26);
   if (s.isSpecial === 2) return "NaN";
   if (s.isSpecial === 1) return s.sign === "-" ? "-Inf" : "Inf";
 
-  let precision = 15;
+  let precision = 17;
   const exp = s.iDP - 1;
   precision--;
 

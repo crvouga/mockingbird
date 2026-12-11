@@ -39,7 +39,7 @@ export const CHECKR_PRESETS: Record<string, FaultPreset> = {
   connection_drop: { description: "Transport failure", rules: [{ drop: true }] },
 }
 export type CheckrRuntimeOptions = Omit<CheckrAPIOptions, "namespace" | "now"> & {
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: string | number
   adminPrefix?: string
   adminKey?: string

@@ -1,43 +1,41 @@
 # Fuzz DST report — stateful / mixed-stateful / robustness
 
-Ported from sqlite-mem's DST engine (`tests/fuzz/dst/`). Ops resolve against a `SimState`
-so generated SQL is valid-by-construction; every statement / dump / final state is compared
-differentially against the PGlite oracle.
+The stateful generator compares every statement, its rows, SQLSTATE, command tag,
+affected rows, transaction status and the logical state against PostgreSQL 18.
+The adapter normalizes command tags to the first keyword, as both pg and PGlite do.
+It reads the actual Statement result, never the database's previous DML changes counter.
 
-## New divergences found
+## Former divergence constraints removed (#1083)
 
-None. All divergences the generators are designed around were already documented in
-`session-system.md` / `dml-ddl.md`.
+- Multi-row INSERT and UPDATE are generated; statements roll back atomically on errors.
+- Failed statements are generated inside BEGIN. Subsequent queries compare 25P02;
+  ROLLBACK TO and full rollback recover the transaction.
+- ROLLBACK TO preserves its target, so the generator may roll back to it repeatedly.
+- SQL PREPARE and EXECUTE participate in transactions; prepared plans survive rollback.
+- DDL runs inside transactions and savepoints. The generator rolls back its schema model
+  alongside the database, including columns, indexes, views and materialized views.
+- Transaction and DDL results use the full result comparison.
 
-## Generator constraints (designed around known divergences)
+`tests/fuzz/dst/constraints.json` is the machine-readable divergence constraint register.
+It is empty. A future exclusion must name its GitHub issue and reason; the package
+compatibility gate checks that the issue remains open. A closed or missing issue fails
+closed, requiring the exclusion to be removed and the behavior exercised.
 
-- **No failing statements inside `BEGIN`** — aborted-transaction state is not implemented
-  (memory keeps executing; oracle returns 25P02). Row ids come from a monotonic `SimState`
-  counter that never rolls back, so PK conflicts cannot happen; `update` / `delete` target
-  only ids known to be visible (skipped when the table is empty).
-- **Single-row DML only** — multi-row statements are not statement-atomic in memory.
-- **Each savepoint is rolled back to at most once** — `ROLLBACK TO` the same savepoint twice
-  fails to undo work in memory. `rollback_to` consumes (pops) the innermost savepoint; names
-  are monotonic (`sp1`, `sp2`, …) and never reused within a run.
-- **No `PREPARE`** — prepared statements do not survive `ROLLBACK` in memory.
-- **No `random()` / `now()` / `current_*`** — nondeterministic across engines.
-- **DDL (`ADD COLUMN`, `CREATE INDEX`, `DROP INDEX`) only outside transactions.**
-- **Checkpoints (memory-only PGMM snapshot → `DELETE FROM t` → restore → full logical state
-  compare) only outside transactions** — `restore()` throws 25P01 inside one.
-- **Transaction-control and DDL statements are compared outcome-only**
-  (`compareOutcomeOrReport`): memory reports `changes = 1` and an empty command tag for
-  `BEGIN` / `SAVEPOINT` / `COMMIT` / `ALTER` / `CREATE INDEX` etc., while the oracle reports
-  `changes = 0` with a proper tag. Row-returning and DML results are compared in full.
-- **`select_scan` orders by all columns with `id` first**, so ordering is total and never
-  depends on text collation; **`select_agg` aggregates numeric columns only**
-  (`count(*)`, `count(a)`, `sum(a)`, `min/max(a)`, `min/max(c)`) — text `min/max` and
-  `sum(float8)` are avoided (collation / float summation order).
+## Test-domain boundaries
 
-## Robustness observations (memory-only)
+PGMM restore checkpoints run outside open transactions because the custom snapshot API
+explicitly rejects restore inside a transaction. This is an API precondition, not a SQL
+parity exclusion. Cross-engine random/clock equality is not asserted: deterministic PRNG
+and fixed-clock behavior has its own contracts. Scans order by primary key to make row
+comparison deterministic, and float aggregates use the suite's documented epsilon.
 
-- Token-salad SQL throws only `PostgresError` from `prepare` / `query` / `exec`.
-- Random snapshot byte corruption (probed exhaustively over ~300 offsets during development)
-  either restores cleanly or throws `PostgresError` — no `TypeError` / `RangeError` escapes.
-- Parenthesis nesting to depth 1600 and identifiers of 10k chars parse or error cleanly
-  (no stack overflow, no process crash); identifiers are not truncated to 63 bytes
-  (memory-only observation, not oracle-compared here).
+Logical-state dumps resume after recovery from an aborted transaction; while aborted,
+ordinary queries are compared for 25P02. The failing SQL and seed are retained and shrunk.
+
+## Concurrency
+
+`test:multisession` uses real embedded PostgreSQL 18.3 and 2–4 independent wire sessions.
+It compares returned, blocked and SQLSTATE outcomes after each scheduled step, including
+pending statements on other sessions, final rows, sequence values and notifications.
+`test:isolation` separately runs eight clients and 2000 list-append transactions by default,
+checks dependency cycles and aborted/intermediate reads, and prints a minimal cycle witness.

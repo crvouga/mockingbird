@@ -1,3 +1,4 @@
+import { compareText } from "../types/collation.ts";
 import { pgError } from "../errors/error.ts";
 import { evalTrgmBinary } from "../functions/pgtrgm.ts";
 import { evalPgvectorBinary } from "../functions/pgvector.ts";
@@ -204,7 +205,7 @@ export function evalBinary(ctx: EngineCtx, op: string, l0: TypedValue, r0: Typed
   const [l, r] = resolveJsonUnknowns(ctx, op, l0, r0);
 
   if (COMPARISONS.has(op)) {
-    return evalComparison(ctx, op, l, r);
+    return evalComparison(ctx, op, { ...l, collation: l0.collation }, { ...r, collation: r0.collation });
   }
 
   switch (op) {
@@ -304,7 +305,9 @@ function evalComparison(ctx: EngineCtx, op: string, l: TypedValue, r: TypedValue
   if (l.v === null || r.v === null) return tv("bool", null);
   const lv = castTo(ctx, l, unified).v;
   const rv = castTo(ctx, r, unified).v;
-  const c = datumCompare(unified, lv, rv, ctx);
+  const c = isTextType(unified)
+    ? compareText(ctx.state, lv as string, rv as string, l.collation ?? r.collation)
+    : datumCompare(unified, lv, rv, ctx);
   let result: boolean;
   switch (op) {
     case "=":

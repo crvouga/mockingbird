@@ -54,6 +54,7 @@ export const takeConnackFault = async (
 
 /** A clock that reports every jump, so expiries are settled the moment a suite moves time. */
 export const observeClock = (clock: Clock, moved: () => void): Clock => ({
+  ...(clock.externallyDriven ? { externallyDriven: true } : {}),
   now: clock.now,
   state: clock.state,
   freeze: clock.freeze,

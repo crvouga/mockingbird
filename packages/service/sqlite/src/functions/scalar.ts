@@ -1,15 +1,20 @@
 import { SqliteError } from "../errors/index.ts";
 import { globMatch, likeMatch } from "../expressions/like.ts";
 import { assertBlobLength } from "../runtime/assert.ts";
-import { sqliteAtoF } from "../types/sqlite-atof.ts";
 import {
   affinityFromTypeName,
+  arithmeticValue,
   asSqlReal,
   canonicalizeNumber,
   coerceToNumber,
+  coerceToNumberPrefix,
   compareSql,
   formatRealAsText,
+  I64_MIN,
+  integerResult,
+  integerValueSql,
   isSqlReal,
+  isTruthySql,
   type SqlValue,
   storageClassOf,
   typeofSql,
@@ -36,68 +41,34 @@ const COMPILE_OPTIONS = [
 
 function text(value: SqlValue): string {
   if (value instanceof Uint8Array) return utf8Decode(value);
+  if (isSqlReal(value)) return formatRealAsText(value.value);
+  if (typeof value === "number" && !Number.isInteger(value)) return formatRealAsText(value);
   return String(value);
 }
 
-/** CAST TEXT→INTEGER: leading space, optional sign, digit prefix (sqlite3Atoi64). */
-function castTextToInteger(raw: string): number {
-  let i = 0;
-  while (i < raw.length && raw[i] === " ") i++;
-  if (i >= raw.length) return 0;
-  let sign = 1;
-  if (raw[i] === "-") {
-    sign = -1;
-    i++;
-  } else if (raw[i] === "+") i++;
-  if (i >= raw.length || raw[i]! < "0" || raw[i]! > "9") return 0;
-  let n = 0;
-  while (i < raw.length && raw[i]! >= "0" && raw[i]! <= "9") {
-    n = n * 10 + (raw.charCodeAt(i) - 48);
-    i++;
-  }
-  return sign * n;
-}
-
-/** CAST TEXT→REAL/NUMERIC: prefix parse including fraction and exponent (sqlite3AtoF). */
-function castTextToReal(raw: string): number {
-  return sqliteAtoF(raw);
-}
-
-function castNumericFromValue(value: SqlValue, kind: "INTEGER" | "REAL" | "NUMERIC"): number {
-  if (typeof value === "string") {
-    return kind === "INTEGER" ? castTextToInteger(value) : castTextToReal(value);
-  }
-  if (value instanceof Uint8Array) {
-    const decoded = utf8Decode(value);
-    return kind === "INTEGER" ? castTextToInteger(decoded) : castTextToReal(decoded);
-  }
-  return coerceToNumber(value) ?? 0;
-}
-
 function numeric(value: SqlValue): number {
-  return coerceToNumber(value) ?? 0;
+  return coerceToNumberPrefix(value);
 }
 
 export function castSqlValue(value: SqlValue, typeName: string): SqlValue {
   const affinity = affinityFromTypeName(typeName);
   if (value === null) return null;
-  if (affinity === "BLOB") {
-    return value instanceof Uint8Array ? value : utf8Encode(text(value));
-  }
+  if (affinity === "BLOB") return value instanceof Uint8Array ? value : utf8Encode(text(value));
   if (affinity === "TEXT") {
     if (isSqlReal(value)) return formatRealAsText(value.value);
-    if (typeof value === "number") {
-      if (Number.isInteger(value) && Number.isSafeInteger(value)) return String(value);
-      return formatRealAsText(value);
-    }
+    if (typeof value === "number" && !Number.isInteger(value)) return formatRealAsText(value);
     return text(value);
   }
-  if (affinity === "INTEGER") return Math.trunc(castNumericFromValue(value, "INTEGER"));
-  if (affinity === "REAL") return asSqlReal(castNumericFromValue(value, "REAL"));
+  if (affinity === "INTEGER") return integerResult(integerValueSql(value));
+  if (affinity === "REAL") return asSqlReal(numeric(value));
   if (affinity === "NUMERIC") {
-    const n = castNumericFromValue(value, "NUMERIC");
-    if (Number.isInteger(n) && Number.isSafeInteger(n)) return Math.trunc(n);
-    return canonicalizeNumber(n);
+    if (typeof value === "number" || typeof value === "bigint" || isSqlReal(value)) return value;
+    const parsed = arithmeticValue(value);
+    if (storageClassOf(parsed) === "integer") return parsed;
+    const n = numeric(parsed);
+    // REAL-looking text becomes INTEGER only when it survives the 51-bit round trip.
+    if (Number.isInteger(n) && Math.abs(n) < 2 ** 51) return canonicalizeNumber(n);
+    return asSqlReal(n);
   }
   return value;
 }
@@ -112,21 +83,19 @@ function trimChars(value: string, chars: string, left: boolean, right: boolean):
   return input.slice(start, end).join("");
 }
 
-function substr(value: string, startValue: number, lengthValue?: number): string {
-  const chars = [...value];
+function substringBounds(size: number, startValue: number, lengthValue?: number): [number, number] {
   const start = Math.trunc(startValue);
-  let index = start > 0 ? start - 1 : start < 0 ? chars.length + start : 0;
-  index = Math.max(0, index);
-  if (lengthValue === undefined) return chars.slice(index).join("");
+  const index = start > 0 ? start - 1 : start < 0 ? size + start : 0;
+  if (lengthValue === undefined) return [Math.max(0, index), size];
   const length = Math.trunc(lengthValue);
-  if (length >= 0) return chars.slice(index, index + length).join("");
-  return chars.slice(Math.max(0, index + length), index).join("");
+  if (length >= 0) return [Math.max(0, index), Math.max(0, index + length - (start === 0 ? 1 : 0))];
+  return [Math.max(0, index + length), Math.max(0, index)];
 }
 
 function formatPrintf(format: string, args: SqlValue[]): string {
   let index = 0;
   return format.replace(
-    /%([0 +\-#]*)(\d+)?(?:\.(\d+))?([%sdifgGxXcqQ])/g,
+    /%([0 +\-#,!]*)(\d+)?(?:\.(\d+))?([%sdifgGxXcqQw])/g,
     (_match, flags: string, widthText: string | undefined, precisionText: string | undefined, kind: string) => {
       if (kind === "%") return "%";
       const value = args[index++] ?? null;
@@ -135,7 +104,12 @@ function formatPrintf(format: string, args: SqlValue[]): string {
       switch (kind) {
         case "d":
         case "i":
-          result = String(Math.trunc(numeric(value)));
+          result = integerValueSql(value).toString();
+          if (precision !== undefined)
+            result = result.startsWith("-")
+              ? `-${result.slice(1).padStart(precision, "0")}`
+              : result.padStart(precision, "0");
+          if (flags.includes(",")) result = result.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
           break;
         case "f":
           result = numeric(value).toFixed(precision ?? 6);
@@ -148,25 +122,40 @@ function formatPrintf(format: string, args: SqlValue[]): string {
           break;
         case "x":
         case "X":
-          result = Math.trunc(numeric(value)).toString(16);
+          result = BigInt.asUintN(64, integerValueSql(value)).toString(16);
           break;
         case "c":
-          result = String.fromCodePoint(Math.trunc(numeric(value)));
+          result = ([...(value === null ? "\0" : text(value))][0] ?? "\0").repeat(Math.max(1, precision ?? 1));
+          break;
+        case "w":
+          result = value === null ? "(NULL)" : text(value).slice(0, precision).replace(/"/g, '""');
           break;
         case "q":
-          result = value === null ? "(NULL)" : text(value).replace(/'/g, "''");
+          result = value === null ? "(NULL)" : text(value).slice(0, precision).replace(/'/g, "''");
           break;
         case "Q":
-          result = value === null ? "NULL" : `'${text(value).replace(/'/g, "''")}'`;
+          result = value === null ? "NULL" : `'${text(value).slice(0, precision).replace(/'/g, "''")}'`;
           break;
         default:
           result = value === null ? "" : text(value);
+          if (precision !== undefined)
+            result = flags.includes("!")
+              ? [...result].slice(0, precision).join("")
+              : utf8Decode(utf8Encode(result).slice(0, precision));
       }
       if (kind === "G" || kind === "X") result = result.toUpperCase();
+      if (["d", "i", "f", "g", "G"].includes(kind) && !result.startsWith("-")) {
+        if (flags.includes("+")) result = `+${result}`;
+        else if (flags.includes(" ")) result = ` ${result}`;
+      }
       const width = Number(widthText ?? 0);
       if (width > result.length) {
         const pad = flags.includes("0") ? "0" : " ";
-        result = flags.includes("-") ? result.padEnd(width, pad) : result.padStart(width, pad);
+        result = flags.includes("-")
+          ? result.padEnd(width, " ")
+          : pad === "0" && /^[+ -]/.test(result)
+            ? result[0]! + result.slice(1).padStart(width - 1, "0")
+            : result.padStart(width, pad);
       }
       return result;
     },
@@ -175,7 +164,7 @@ function formatPrintf(format: string, args: SqlValue[]): string {
 
 function requireArgs(name: string, args: SqlValue[], min: number, max = min): void {
   if (args.length < min || args.length > max) {
-    throw new SqliteError(`wrong number of arguments to function ${name}()`, "misuse");
+    throw new SqliteError(`wrong number of arguments to function ${name}()`, "other");
   }
 }
 
@@ -184,8 +173,12 @@ const scalarFunctions: Record<string, ScalarFunction> = {
     requireArgs("abs", args, 1);
     const value = args[0]!;
     if (value === null) return null;
-    if (typeof value === "bigint") return value < 0n ? -value : value;
-    return Math.abs(numeric(value));
+    if (storageClassOf(value) === "integer") {
+      const integer = integerValueSql(value);
+      if (integer === I64_MIN) throw new SqliteError("integer overflow", "other");
+      return integerResult(integer < 0n ? -integer : integer);
+    }
+    return asSqlReal(Math.abs(numeric(value)));
   },
   coalesce(args) {
     if (args.length < 2) throw new SqliteError("wrong number of arguments to function coalesce()", "misuse");
@@ -237,7 +230,13 @@ const scalarFunctions: Record<string, ScalarFunction> = {
   substr(args) {
     requireArgs("substr", args, 2, 3);
     if (args[0] === null || args[1] === null || args[2] === null) return null;
-    return substr(text(args[0]!), numeric(args[1]!), args[2] === undefined ? undefined : numeric(args[2]));
+    const input = args[0] instanceof Uint8Array ? args[0] : [...text(args[0]!)];
+    const [start, end] = substringBounds(
+      input.length,
+      numeric(args[1]!),
+      args[2] === undefined ? undefined : numeric(args[2]),
+    );
+    return input instanceof Uint8Array ? input.slice(start, end) : input.slice(start, end).join("");
   },
   substring(args, context) {
     return scalarFunctions.substr!(args, context);
@@ -254,7 +253,7 @@ const scalarFunctions: Record<string, ScalarFunction> = {
     const places = Math.max(0, Math.min(30, Math.trunc(numeric(args[1] ?? 0))));
     const factor = 10 ** places;
     const scaled = numeric(args[0]!) * factor;
-    return (scaled < 0 ? -Math.round(-scaled) : Math.round(scaled)) / factor;
+    return asSqlReal((scaled < 0 ? -Math.round(-scaled) : Math.round(scaled)) / factor);
   },
   min(args) {
     if (args.length < 2) throw new SqliteError("wrong number of arguments to function min()", "misuse");
@@ -308,8 +307,11 @@ const scalarFunctions: Record<string, ScalarFunction> = {
     const value = args[0]!;
     if (value === null) return "NULL";
     if (value instanceof Uint8Array) return `X'${scalarFunctions.hex!([value], {})}'`;
-    if (typeof value === "string") return `'${value.replace(/'/g, "''")}'`;
+    if (typeof value === "string") return `'${value.split("\0", 1)[0]!.replace(/'/g, "''")}'`;
     if (typeof value === "number" && !Number.isFinite(value)) return value < 0 ? "-9.0e+999" : "9.0e+999";
+    if (typeof value === "number" && !Number.isInteger(value)) return formatRealAsText(value);
+    if (isSqlReal(value))
+      return Number.isFinite(value.value) ? formatRealAsText(value.value) : value.value < 0 ? "-9.0e+999" : "9.0e+999";
     return String(value);
   },
   printf(args) {
@@ -389,15 +391,11 @@ const scalarFunctions: Record<string, ScalarFunction> = {
     return scalarFunctions.printf!(args, context);
   },
   iif(args) {
-    requireArgs("iif", args, 3);
-    const cond = args[0];
-    if (cond === null) return args[2]!;
-    if (typeof cond === "number" || typeof cond === "bigint") {
-      return Number(cond) !== 0 ? args[1]! : args[2]!;
+    requireArgs("iif", args, 2, Number.POSITIVE_INFINITY);
+    for (let i = 0; i + 1 < args.length; i += 2) {
+      if (isTruthySql(args[i]!) === true) return args[i + 1]!;
     }
-    if (typeof cond === "string") return cond.length > 0 ? args[1]! : args[2]!;
-    if (cond instanceof Uint8Array) return cond.length > 0 ? args[1]! : args[2]!;
-    return args[1]!;
+    return args.length % 2 ? args[args.length - 1]! : null;
   },
   if(args, context) {
     return scalarFunctions.iif!(args, context);
@@ -453,8 +451,11 @@ const scalarFunctions: Record<string, ScalarFunction> = {
     return out;
   },
   concat(args) {
-    if (args.some((v) => v === null)) return null;
-    return args.map((v) => text(v!)).join("");
+    requireArgs("concat", args, 1, Number.POSITIVE_INFINITY);
+    return args
+      .filter((v) => v !== null)
+      .map(text)
+      .join("");
   },
   concat_ws(args) {
     if (args.length < 2) throw new SqliteError("wrong number of arguments to function concat_ws()", "misuse");
@@ -579,7 +580,7 @@ const scalarFunctions: Record<string, ScalarFunction> = {
 };
 
 function numOrThrow(value: SqlValue | undefined, name: string): number | null {
-  if (value === undefined) throw new SqliteError(`wrong number of arguments to function ${name}()`, "misuse");
+  if (value === undefined) throw new SqliteError(`wrong number of arguments to function ${name}()`, "other");
   if (value === null) return null;
   return coerceToNumber(value);
 }

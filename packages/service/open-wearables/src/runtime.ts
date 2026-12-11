@@ -14,7 +14,7 @@ import { apiKeyCredential, WEARABLES_NAMESPACE, WearablesAPI } from "./index.js"
 import type { Settings } from "./state.js"
 export type WearablesRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

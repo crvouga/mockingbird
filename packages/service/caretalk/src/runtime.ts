@@ -96,7 +96,7 @@ export const CARETALK_PRESETS: Record<string, FaultPreset> = {
 
 export type CareTalkRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

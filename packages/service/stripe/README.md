@@ -292,7 +292,8 @@ clock-driven lifecycle, so their webhooks fire at once; the served emulator also
   before the `customer.subscription.updated` that collecting its first invoice causes, in the API and
   in hosted Checkout.
 - **Renewals**: past `current_period_end` a subscription cycles — a `subscription_cycle` invoice is
-  finalized and charged off-session to the default payment method, then `invoice.paid` +
+  created as a draft at the exact period boundary. One simulated hour later it is finalized and
+  charged off-session to the default payment method, then `invoice.paid` +
   `customer.subscription.updated` (`previous_attributes.current_period_end`), or
   `invoice.payment_failed` and `past_due`. Trials end into a cycle; `cancel_at_period_end` cancels
   (`customer.subscription.deleted`). `invoice.upcoming` fires 3 days before renewal and
@@ -472,9 +473,88 @@ discounts, decimal quantities, changing an existing Price by ID, inline product 
 line-level tax options return an explicit error. Exact validation and error details are a best
 guess, not oracle-verified. [Stripe's invoice line update API](https://docs.stripe.com/api/invoice-line-item/update)
 
+### Currency, pagination and authentication contracts
+
+Prices and PaymentIntents accept the same currency codes advertised by currency validation,
+including CHF, INR, BRL, MXN, SEK, KWD, BHD, TWD, ISK, UGX and XCG. Inline Checkout prices and
+price `currency_options` use that same list. Unknown codes are refused. The list includes legacy
+codes retained for compatibility; accepting them uniformly is a **best guess, not oracle-verified**
+for every account, API version or payment method. Country-specific eligibility, currency conversion,
+and currency-specific amount precision beyond existing integer/decimal validation are not modelled.
+See [Stripe currencies](https://docs.stripe.com/currencies) and the
+[2024-06-20 price API](https://docs.stripe.com/api/prices/create?api-version=2024-06-20).
+
+Every paginated list requires integer `limit` values from 1 through 100. Values outside that
+range return 400 `invalid_request_error` with `param: "limit"`; they are never clamped.
+The exact error code/text is a **best guess, not oracle-verified** from
+[Stripe's pagination reference](https://docs.stripe.com/api/pagination?api-version=2024-06-20).
+HTTP Basic authentication takes the API key as its username (empty password), and resolves
+accounts and credential namespaces identically to Bearer authentication. Invalid encodings are
+refused. See [Stripe authentication](https://docs.stripe.com/api/authentication?api-version=2024-06-20).
+
+### Proration and deferred renewal invoices
+
+A price or quantity change keeps distinct negative "Unused time" and positive "Remaining time"
+proration lines, with the original and replacement prices, quantities and period. `create_prorations`
+stores them as pending invoice items owned by that subscription; `always_invoice` collects them
+on one invoice immediately. Equal-value price swaps still keep both lines. Line descriptions and
+rounding match the emulator's invoice preview (the debit absorbs the rounding remainder so the
+pair sums to the rounded net change). Exact rounding/description details are a **best guess, not
+oracle-verified**. See [Stripe prorations](https://docs.stripe.com/billing/subscriptions/prorations)
+and [2024-06-20 subscription updates](https://docs.stripe.com/api/subscriptions/update?api-version=2024-06-20).
+
+Renewals and trial-end cycles create editable draft invoices at `current_period_end`, even when
+a clock jumps past the boundary. Automatic finalization and payment run at boundary + 3600
+seconds. Changing `auto_advance` to false keeps the draft editable; explicit finalize/pay calls
+remain available. Catch-up processes each cycle once and timestamps its creation and payment at
+the scheduled times. Initial subscription invoices and `always_invoice` changes remain immediate.
+Canceling a subscription disables automatic finalization and retries for its outstanding invoices;
+later clock advances leave the subscription canceled. This follows the documented
+[cancellation collection policy](https://docs.stripe.com/api/subscriptions/cancel?api-version=2024-06-20).
+This one-hour schedule is a **best guess, not oracle-verified**: the runtime assumes successful
+`invoice.created` delivery and does not implement Stripe's webhook-acknowledgement-relative delay,
+72-hour failed-delivery fallback, or custom finalization grace periods. See
+[Stripe subscription webhooks](https://docs.stripe.com/billing/subscriptions/webhooks).
+
+### Subscription state fixtures
+
+`PUT /__admin/subscriptions` (also `POST`) accepts JSON with required `account` (an account id or
+key), `customer`, exactly one of `price` or `lookup_key` (a recurring price), `status`,
+`current_period_start`, and `current_period_end`. Optional fields are `id`, `quantity` (default 1),
+`cancel_at_period_end`, `canceled_at`, `ended_at`, `trial_start`, `trial_end`, `metadata`, and `emit`.
+All eight Stripe subscription statuses are accepted. Periods and quantities must be valid integers;
+unknown fields and invalid values return 400 without creating records.
+
+The control creates a missing customer, replaces an existing subscription with the same id and
+its item, and returns the normal subscription representation selected by `Stripe-Version` (or the
+account's configured version). Default metadata and lifecycle settings replace previous values;
+existing invoices are not deleted. It creates no invoice and emits no events unless `emit: true`,
+which emits `customer.subscription.created` or `customer.subscription.updated`. Normal account
+and namespace isolation applies. Subsequent clock advances drive active/trialing/past_due states,
+including cancellation at period end. This is an emulator-only test control, not a vendor endpoint;
+[Stripe's 2024-06-20 subscription object](https://docs.stripe.com/api/subscriptions/object?api-version=2024-06-20)
+defines the response fields.
+
+### Additional documented card fixtures
+
+The [Stripe testing tables](https://docs.stripe.com/testing) supply `pm_card_jcb`, `pm_card_diners`,
+`pm_card_unionpay`, `pm_card_mastercard_prepaid`, `pm_card_mastercard_debit`, every country-table
+PaymentMethod (including GB/AE Mastercard and GB/TH debit variants), and their token/card-number
+forms. Each magic PaymentMethod use produces a fresh object with the table's brand, country and
+funding. `pm_card_bypassPending` and `pm_card_bypassPendingInternational` put captured charge funds
+in the available balance immediately.
+
+`pm_card_refundFail` payments succeed, and refunds initially return `succeeded`. After 120 simulated
+seconds on the charge customer's clock, each refund changes once to `failed`, `failure_reason:
+"declined"`, restores the charge's refundable amount and reverses the refund ledger debit. Events
+`refund.failed` and `charge.refund.updated` use the normal signed webhook pipeline. The exact delay,
+failure reason, ancillary card fields and fee/ledger modelling are **best guesses, not
+oracle-verified**; Stripe only documents an asynchronous failure "after a few minutes".
+
 ### Minimum charge amounts
 
-PaymentIntent creation, amount edits and charge attempts enforce Stripe's published card minimum
+PaymentIntent creation, amount edits, charge attempts, and payment-mode Checkout Session creation
+(after discounts) enforce Stripe's published card minimum
 in the charge currency. The boundary is inclusive, and subminimum amounts return 400
 `invalid_request_error` with `amount_too_small` and the minimum. Zero-due invoices and trials still
 settle without a charge. Applying the table in the charge currency and the exact error message
@@ -589,6 +669,7 @@ error wording for refused updates and closes is the emulator's own.
 /__admin/disputes/:id {status}` (the network's decision; see [Disputes](#disputes-and-charge-updates)),
 `POST /__admin/checkout/sessions/:id/complete|expire|async_payment_succeeded`,
 `POST /__admin/setup_intents/:id/succeed`, `GET /__admin/charges/:id`, `POST /__admin/tick`,
+`PUT /__admin/subscriptions` (also `POST`),
 `GET /__admin/payment-holds`, `PUT|DELETE /__admin/payment-holds/:customer`,
 `POST /__admin/payment-holds/:customer/release`. The
 standard ones (`/__admin/health`, reset, snapshots, clock, faults, metrics, `GET /__admin/requests`,
@@ -676,8 +757,9 @@ plus `port`, `host`; resolves `{url, port, runtime, close}`), `serveTarget` (the
 - **Billing cycle anchor resets** other than a price change to a different billing period through
   `POST /v1/subscriptions/:id`: an explicit `billing_cycle_anchor=now|unchanged` on update is ignored,
   and the `/v1/subscription_items` endpoints change prices without resetting the period.
-- **Proration arithmetic** is day-fraction approximate (Stripe prorates to the second);
-  `auto_advance` drafts are not finalized an hour later.
+- **Proration arithmetic** is day-fraction approximate (Stripe prorates to the second).
+  Automatic one-hour finalization models renewal and trial-end invoices; standalone
+  `auto_advance` drafts do not use that schedule.
 - **Customer portal extras**: the login page (`login_page.url` is not served), `schedule_at_period_end`
   downgrades, multi-item subscription updates, locales,
   and payment method configurations. Portal sessions do not expire.

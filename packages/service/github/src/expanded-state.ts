@@ -1,4 +1,5 @@
 import {
+  type GitHubIssue,
   type GitHubPullRequest,
   getGitHubStore,
   type ProviderExpansion,
@@ -9,7 +10,11 @@ import type { PullRequest } from "./pulls.js"
 import type { GitHubState, Repository } from "./state.js"
 
 /** Both route sets share repositories, commit ancestry, refs and pull/issue numbering. */
-export function syncToExpanded(state: GitHubState, expansion: ProviderExpansion): void {
+export function syncToExpanded(
+  state: GitHubState,
+  expansion: ProviderExpansion,
+  includeRelations = true,
+): void {
   const gh = getGitHubStore(expansion.store)
   for (const { value: repo } of state.repositories.list()) {
     if (!gh.repos.findOneBy("full_name", repo.full_name)) {
@@ -27,6 +32,18 @@ export function syncToExpanded(state: GitHubState, expansion: ProviderExpansion)
     }
     const extended = gh.repos.findOneBy("full_name", repo.full_name)
     if (!extended) continue
+    // Synchronization is not a provider edit. Keep fixture/native timestamps even
+    // when the first request to the expanded surface occurs much later.
+    if (extended.created_at !== repo.created_at || extended.updated_at !== repo.updated_at)
+      new Collection(expansion.sqlite, expansion.namespace, gh.repos.name).update(
+        String(extended.id),
+        {
+          ...extended,
+          created_at: repo.created_at,
+          updated_at: repo.updated_at,
+        },
+      )
+    if (!includeRelations) continue
     const prefix = `${repo.full_name.toLowerCase()}:`
     for (const { id, value: commit } of state.commits.list()) {
       if (
@@ -85,6 +102,7 @@ export function syncToExpanded(state: GitHubState, expansion: ProviderExpansion)
       }
     }
   }
+  if (!includeRelations) return
   const rows = new Collection<PullRequest>(expansion.sqlite, expansion.namespace, "github-pulls")
   for (const { value: pull } of rows.list()) {
     const repo = gh.repos.findOneBy("full_name", pull.base.repo.full_name)
@@ -130,23 +148,33 @@ export function syncToExpanded(state: GitHubState, expansion: ProviderExpansion)
       closed_at: pull.closed_at,
       auto_merge: null,
     }
-    if (existing)
-      gh.pullRequests.update(existing.id, {
-        title: pull.title,
-        body: pull.body,
-        state: pull.state,
-        head_ref: pull.head.ref,
-        head_sha: pull.head.sha,
-        base_ref: pull.base.ref,
-        base_sha: pull.base.sha,
-        merged: pull.merged,
-        merged_at: pull.merged_at,
-        merge_commit_sha: pull.merge_commit_sha,
-        mergeable: pull.mergeable,
-        draft: pull.draft,
-        closed_at: pull.closed_at,
-      })
-    else gh.pullRequests.insert(data)
+    const syncedPull = existing
+      ? {
+          ...existing,
+          title: pull.title,
+          body: pull.body,
+          state: pull.state,
+          head_ref: pull.head.ref,
+          head_sha: pull.head.sha,
+          base_ref: pull.base.ref,
+          base_sha: pull.base.sha,
+          merged: pull.merged,
+          merged_at: pull.merged_at,
+          merge_commit_sha: pull.merge_commit_sha,
+          mergeable: pull.mergeable,
+          draft: pull.draft,
+          closed_at: pull.closed_at,
+        }
+      : gh.pullRequests.insert(data)
+    new Collection<GitHubPullRequest>(
+      expansion.sqlite,
+      expansion.namespace,
+      gh.pullRequests.name,
+    ).update(String(syncedPull.id), {
+      ...syncedPull,
+      created_at: pull.created_at,
+      updated_at: pull.updated_at,
+    })
     const issue = gh.issues.findBy("repo_id", repo.id).find((row) => row.number === pull.number)
     const values = {
       node_id: pull.node_id,
@@ -167,14 +195,19 @@ export function syncToExpanded(state: GitHubState, expansion: ProviderExpansion)
       closed_by_id: null,
       is_pull_request: true,
     } as const
-    if (issue)
-      gh.issues.update(issue.id, {
-        title: pull.title,
-        body: pull.body,
-        state: pull.state,
-        closed_at: pull.closed_at,
-      })
-    else gh.issues.insert({ ...values, assignee_ids: [], label_ids: [] })
+    const syncedIssue = issue
+      ? {
+          ...issue,
+          title: pull.title,
+          body: pull.body,
+          state: pull.state,
+          closed_at: pull.closed_at,
+        }
+      : gh.issues.insert({ ...values, assignee_ids: [], label_ids: [] })
+    new Collection<GitHubIssue>(expansion.sqlite, expansion.namespace, gh.issues.name).update(
+      String(syncedIssue.id),
+      { ...syncedIssue, created_at: pull.created_at, updated_at: pull.updated_at },
+    )
   }
 }
 

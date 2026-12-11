@@ -6,9 +6,9 @@ import { databaseCatalogContext } from "../runtime/database-context.ts";
 import { deparseDefault } from "../sql/deparse-default.ts";
 import { type Interval, UNIX_EPOCH_MICROS_FROM_PG } from "../types/datetime.ts";
 import { networkInput } from "../types/network.ts";
+import { builtinNamespaceOid } from "../types/regnamespace.ts";
 import { zoneOffsetAtUtc } from "../types/timezone.ts";
 import { TIMEZONE_ABBREVS, TIMEZONE_NAMES } from "../types/timezone-data.ts";
-import { builtinNamespaceOid } from "../types/regnamespace.ts";
 import { type Datum, TYPE_OIDS, type TypeId } from "../types/value.ts";
 import { catalogRelationOid } from "./catalog-oids.ts";
 import { ACCESS_METHODS } from "./index-catalog.ts";
@@ -141,7 +141,7 @@ function pgInherits(): Relation {
 }
 
 /** `pg_collation`: the collations a database made by initdb on UTF8 always has (`C` ordering is the engine's). */
-function pgCollation(): Relation {
+function pgCollation(ctx: EngineCtx): Relation {
   const row = (
     oid: number,
     name: string,
@@ -184,6 +184,14 @@ function pgCollation(): Relation {
       row(950, "C", "c", -1, "C", null, null),
       row(951, "POSIX", "c", -1, "POSIX", null, null),
       row(962, "ucs_basic", "b", 6, null, "C", "1"),
+      row(12340, "en_US", "i", -1, null, "en-US", null),
+      row(12341, "und-x-icu", "i", -1, null, "und", null),
+      ...[...ctx.state.collations.values()].map((c) => {
+        const values = row(c.oid, c.name, c.provider, -1, c.provider === "c" ? c.locale : null, c.locale, null);
+        values[2] = ctx.state.schemas.get(c.schema)?.oid ?? PG_CATALOG;
+        values[5] = c.deterministic;
+        return values;
+      }),
     ],
     "pg_collation",
   );
@@ -346,6 +354,24 @@ function pgLocks(ctx: EngineCtx): Relation {
         null,
       ],
       ...advisory,
+      ...(context.relationLocks?.() ?? []).map((lock): Datum[] => [
+        "relation",
+        5 + Math.max(names.indexOf(lock.databaseName), 0),
+        lock.relation,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        lock.pid === self ? virtualTransaction : `${lock.pid}/1`,
+        lock.pid,
+        lock.mode,
+        lock.granted,
+        false,
+        null,
+      ]),
     ],
     "pg_locks",
   );
@@ -470,7 +496,14 @@ function pgStatDatabase(ctx: EngineCtx): Relation {
   ];
   const rows: Datum[][] = [row(0, null, 0)];
   names.forEach((name, index) => {
-    rows.push(row(5 + index, name, backends.filter((b) => b.databaseName === name).length));
+    const values = row(5 + index, name, backends.filter((b) => b.databaseName === name).length);
+    if (name === context.name) {
+      values[3] = ctx.state.usageStats.xactCommit;
+      values[4] = ctx.state.usageStats.xactRollback;
+      const reset = ctx.state.usageStats.statsReset;
+      values[29] = reset === null ? null : BigInt(Math.trunc(reset)) * 1000n - 946684800000000n;
+    }
+    rows.push(values);
   });
   return rel(
     [
@@ -576,7 +609,7 @@ export function systemCatalogRelation(ctx: EngineCtx, name: string): Relation | 
     case "pg_inherits":
       return pgInherits();
     case "pg_collation":
-      return pgCollation();
+      return pgCollation(ctx);
     case "pg_opclass":
       return pgOpclass(pgTrgmInstalled(ctx.state));
     case "pg_authid":

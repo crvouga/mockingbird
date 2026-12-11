@@ -12,11 +12,11 @@ export function stringifyJson(node: JsonNode): string {
     case "real":
       return node.text;
     case "string":
-      return jsonQuoteString(node.value);
+      return node.raw ?? jsonQuoteString(node.value);
     case "array":
       return `[${node.elements.map(stringifyJson).join(",")}]`;
     case "object":
-      return `{${node.entries.map((e) => `${jsonQuoteString(e.key)}:${stringifyJson(e.value)}`).join(",")}}`;
+      return `{${node.entries.map((e) => `${e.rawKey ?? jsonQuoteString(e.key)}:${stringifyJson(e.value)}`).join(",")}}`;
   }
 }
 
@@ -72,7 +72,7 @@ function prettyNode(node: JsonNode, indent: string, depth: number): string {
     case "object":
       if (node.entries.length === 0) return "{}";
       return `{\n${node.entries
-        .map((e) => `${padInner}${jsonQuoteString(e.key)}: ${prettyNode(e.value, indent, depth + 1)}`)
+        .map((e) => `${padInner}${e.rawKey ?? jsonQuoteString(e.key)}: ${prettyNode(e.value, indent, depth + 1)}`)
         .join(",\n")}\n${pad}}`;
     default:
       return stringifyJson(node);

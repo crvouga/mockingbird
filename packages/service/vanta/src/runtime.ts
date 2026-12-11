@@ -47,7 +47,7 @@ export const VANTA_PRESETS: Record<string, FaultPreset> = {
   connection_drop: { description: "Dropped connection", rules: [{ drop: true }] },
 }
 export type VantaRuntimeOptions = Omit<VantaAPIOptions, "now" | "namespace"> & {
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: string | number
   adminPrefix?: string
   adminKey?: string

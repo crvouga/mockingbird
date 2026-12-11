@@ -6,6 +6,7 @@ import {
   type MockControls,
   matchNamespacePath,
   resolveAdminPrefix,
+  runtimeClock,
 } from "@crvouga/mockingbird-service"
 import type { SqliteClient } from "@crvouga/mockingbird-sqlite"
 import { createRuntime, type OAuthRuntime, type OAuthRuntimeOptions } from "./runtime.js"
@@ -22,7 +23,7 @@ export type OAuthMount = Omit<
 
 export type OAuthMultiRuntimeOptions = {
   mounts: OAuthMount[]
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   sqlite?: SqliteClient
   adminPrefix?: string
   adminKey?: string
@@ -91,7 +92,7 @@ export function createMultiRuntime(options: OAuthMultiRuntimeOptions): OAuthMult
     if (isAdminPath(adminPrefix, mount.path)) throw new Error("OAuth mount overlaps adminPrefix")
   }
   validateMounts(options.mounts)
-  const clock = options.clock ?? createClock()
+  const clock = options.clock ? runtimeClock(options.clock) : createClock()
   const runtimes = new Map<string, OAuthRuntime>()
   for (const mount of options.mounts) {
     const { path, ...runtimeOptions } = mount

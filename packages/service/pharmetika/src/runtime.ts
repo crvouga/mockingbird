@@ -125,7 +125,7 @@ export const PHARMETIKA_PRESETS: Record<string, FaultPreset> = {
 
 export type PharmetikaRuntimeOptions = {
   sqlite?: SqliteClient
-  clock?: Clock
+  clock?: Clock | Pick<Clock, "now">
   seed?: number | string
   adminPrefix?: string
   adminKey?: string

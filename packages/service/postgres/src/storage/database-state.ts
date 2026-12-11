@@ -1,3 +1,6 @@
+import { createUsageStatistics, type ColumnStatistics, type UsageStatistics } from "../schema/statistics.ts";
+import { databaseCatalogContext } from "../runtime/database-context.ts";
+import type { CollationDefinition } from "../types/collation.ts";
 import { ForkMap } from "@crvouga/mockingbird-core";
 import type { CreateTriggerStmt, Expr, SelectStmt, Statement } from "../ast/nodes.ts";
 import { pgError } from "../errors/error.ts";
@@ -36,8 +39,36 @@ export interface ColumnMeta {
 export type ConstraintMeta =
   // indexOid links a key constraint to the index that backs it (see schema/index-catalog.ts)
   // comment: COMMENT ON CONSTRAINT (pg_description)
-  | { kind: "primary_key"; name: string; columns: string[]; indexOid?: number; comment?: string }
-  | { kind: "unique"; name: string; columns: string[]; nullsNotDistinct: boolean; indexOid?: number; comment?: string }
+  | {
+      kind: "primary_key";
+      name: string;
+      columns: string[];
+      indexOid?: number;
+      comment?: string;
+      deferrable?: boolean;
+      initiallyDeferred?: boolean;
+    }
+  | {
+      kind: "unique";
+      name: string;
+      columns: string[];
+      nullsNotDistinct: boolean;
+      indexOid?: number;
+      comment?: string;
+      deferrable?: boolean;
+      initiallyDeferred?: boolean;
+    }
+  | {
+      kind: "exclude";
+      name: string;
+      method: string;
+      elements: Array<{ expr: Expr; operator: string }>;
+      where: Expr | null;
+      deferrable?: boolean;
+      initiallyDeferred?: boolean;
+      indexOid?: number;
+      comment?: string;
+    }
   | { kind: "check"; name: string; expr: Expr; comment?: string }
   | {
       kind: "foreign_key";
@@ -114,6 +145,7 @@ export interface TriggerMeta {
 }
 
 export class TableData {
+  options?: Array<{ name: string; value: string }>;
   /** @internal Optional physical row journal; IDs remain stable across heap splices. */
   durableChanges: ForkMap<number, { row: Datum[] | null; xmin: number }> | null = null;
   durableNextId = 0;
@@ -164,6 +196,7 @@ export class TableData {
     copy.unlogged = this.unlogged;
     copy.onCommit = this.onCommit;
     copy.comment = this.comment;
+    copy.options = this.options?.map((option) => ({ ...option }));
     return copy;
   }
 
@@ -323,6 +356,7 @@ export class TableData {
     t.unlogged = this.unlogged;
     t.onCommit = this.onCommit;
     t.comment = this.comment;
+    t.options = this.options?.map((option) => ({ ...option }));
     t.durableChanges = this.durableChanges?.fork() ?? null;
     t.durableIds = this.durableIds;
     t.durableNextId = this.durableNextId;
@@ -398,6 +432,7 @@ export class TableData {
 }
 
 export interface ViewData {
+  dependencies?: Array<{ schema: string; name: string; oid?: number }>;
   name: string;
   schema: string;
   query: SelectStmt;
@@ -413,6 +448,7 @@ export interface ViewData {
 }
 
 export interface SequenceData {
+  logCount?: bigint;
   /** COMMENT ON (pg_description) */
   comment?: string;
   name: string;
@@ -535,6 +571,11 @@ export class CatalogMap<V extends object> implements Map<string, V> {
     copy.#map = this.#map.fork();
     copy.#derived = this.#derived;
     return copy;
+  }
+
+  /** Catalog entries changed since a related snapshot, without visiting untouched entries. */
+  changes(previous?: CatalogMap<V>) {
+    return this.#map.changes(previous ? previous.#map : undefined);
   }
 
   /**
@@ -731,6 +772,9 @@ export interface AdvisoryLockKey {
 
 /** ANALYZE bookkeeping for pg_stat_user_tables, keyed by table oid in {@link DatabaseState.tableStats}. */
 export interface TableStats {
+  columns?: Map<string, ColumnStatistics>;
+  rows?: number;
+  pages?: number;
   analyzeCount: number;
   /** clock time (ms) of the most recent ANALYZE */
   lastAnalyze: number;
@@ -743,6 +787,7 @@ export interface EngineFaults {
 }
 
 export interface PreparedStatement {
+  resultColumns?: Array<{ name: string; type: TypeId; mod?: import("../types/value.ts").TypeMod | null }>;
   name: string;
   argTypes: TypeId[] | null;
   stmt: Statement;
@@ -754,10 +799,16 @@ export interface PreparedStatement {
 let constructingClone = false;
 
 export class DatabaseState {
+  mayHaveDeferredKeys = false;
+  usageStats: UsageStatistics = createUsageStatistics();
+  collations = new Map<string, CollationDefinition>();
+  defaultCollation = "C";
+  catalogExtensions = new Set<string>();
+  hypotheticalIndexes = new Map<number, IndexMeta>();
   schemas = new Map<string, SchemaData>();
-  settings = new Map<string, string>();
+  settings: Map<string, string> = new ForkMap();
   /** SET LOCAL values, cleared on COMMIT/ROLLBACK */
-  localSettings = new Map<string, string>();
+  localSettings: Map<string, string> = new ForkMap();
   /**
    * What `RESET` and `SET ... TO DEFAULT` return to, over the built-in defaults: the settings a
    * wire session started with. Belongs to the session executing, so clones do not carry it.
@@ -801,6 +852,8 @@ export class DatabaseState {
   deadlineTicks = 0;
 
   allocateXid(): number {
+    const allocate = databaseCatalogContext(this).allocateXid;
+    if (allocate) return allocate();
     if (this.xidCounter > 4294967295)
       throw pgError("program_limit_exceeded", "transaction ID space exhausted; xid wraparound is not modeled", "54000");
     return this.xidCounter++;
@@ -899,6 +952,8 @@ export class DatabaseState {
   }
 
   nextOid(): number {
+    const allocate = databaseCatalogContext(this).allocateOid;
+    if (allocate) return allocate();
     return this.oidCounter++;
   }
 
@@ -917,15 +972,23 @@ export class DatabaseState {
   }
 
   /** effective search path: existing schemas from search_path setting */
+  private parsedSearchPath: { raw: string; parts: string[] } | null = null;
+
   effectiveSearchPath(): string[] {
     const raw = this.getSetting("search_path") ?? "public";
-    const parts = raw
-      .split(",")
-      .map((p) => p.trim())
-      .map((p) => (p.startsWith('"') && p.endsWith('"') ? p.slice(1, -1) : p))
-      .filter((p) => p.length > 0);
+    if (this.parsedSearchPath?.raw !== raw) {
+      this.parsedSearchPath = {
+        raw,
+        parts: raw
+          .split(",")
+          .map((p) => p.trim())
+          .map((p) => (p.startsWith('"') && p.endsWith('"') ? p.slice(1, -1) : p))
+          .filter((p) => p.length > 0),
+      };
+    }
     const out: string[] = [];
-    for (const p of parts) {
+    // Only parsing is cached: CREATE/DROP and rollback still change schema visibility.
+    for (const p of this.parsedSearchPath.parts) {
       const name = p === "$user" ? "postgres" : p;
       if (this.schemas.has(name)) out.push(name);
     }
@@ -1104,6 +1167,12 @@ export class DatabaseState {
     const s = new DatabaseState(this.prng, this.clock);
     s.schemas = new Map();
     for (const [k, v] of this.schemas) s.schemas.set(k, v.clone());
+    s.mayHaveDeferredKeys = this.mayHaveDeferredKeys;
+    s.collations = new Map(this.collations);
+    s.defaultCollation = this.defaultCollation;
+    s.catalogExtensions = new Set(this.catalogExtensions);
+    s.hypotheticalIndexes = this.hypotheticalIndexes;
+    s.usageStats = this.usageStats;
     s.settings = new Map(this.settings);
     s.localSettings = new Map(this.localSettings);
     s.prepared = new Map(this.prepared);
@@ -1141,8 +1210,14 @@ export class DatabaseState {
     }
     s.schemas = new Map();
     for (const [k, v] of this.schemas) s.schemas.set(k, v.cloneShallow());
-    s.settings = new Map(this.settings);
-    s.localSettings = new Map(this.localSettings);
+    s.mayHaveDeferredKeys = this.mayHaveDeferredKeys;
+    s.collations = new Map(this.collations);
+    s.defaultCollation = this.defaultCollation;
+    s.catalogExtensions = new Set(this.catalogExtensions);
+    s.hypotheticalIndexes = this.hypotheticalIndexes;
+    s.usageStats = this.usageStats;
+    s.settings = (this.settings = forkable(this.settings)).fork();
+    s.localSettings = (this.localSettings = forkable(this.localSettings)).fork();
     s.prepared = (this.prepared = forkable(this.prepared)).fork();
     s.changes = this.changes;
     s.inTransaction = this.inTransaction;
@@ -1264,6 +1339,10 @@ export class DatabaseState {
   restoreFrom(other: DatabaseState, fromHold = false): void {
     if (!fromHold) this.freezeShared();
     this.schemas = other.schemas;
+    this.mayHaveDeferredKeys = other.mayHaveDeferredKeys;
+    this.collations = other.collations;
+    this.defaultCollation = other.defaultCollation;
+    this.catalogExtensions = other.catalogExtensions;
     this.settings = other.settings;
     this.localSettings = other.localSettings;
     this.prepared = other.prepared;
