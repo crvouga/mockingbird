@@ -37,7 +37,7 @@ export const CATEGORIES = {
     blurb: "Sign-in, OAuth, IAM, secrets, keys, bot checks and identity verification.",
   },
   databases: {
-    label: "Databases",
+    label: "Database",
     blurb: "In-memory SQL engines, key-value stores, connection poolers and search.",
   },
   storage: { label: "Storage", blurb: "Object and file storage APIs for binary test fixtures." },

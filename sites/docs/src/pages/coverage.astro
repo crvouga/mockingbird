@@ -3,6 +3,7 @@ import catalog from "virtual:mockingbird/catalog"
 import { PageHeader } from "@crvouga/mockingbird-ui/react"
 import Base from "../layouts/Base.astro"
 import { CATEGORIES, type CategorySlug } from "../lib/categories.ts"
+import { countedOperations } from "../lib/meta.ts"
 import { breadcrumbNode } from "../lib/structured-data.ts"
 import { CoverageLegend, type CoverageRow, CoverageTable } from "../ui/coverage.tsx"
 
@@ -14,8 +15,9 @@ const rows: CoverageRow[] = services.map((s) => ({
   parity: s.parity,
   category: CATEGORIES[s.category as CategorySlug].label,
   kind: s.kind,
-  opsSupported: s.opsSupported,
-  opsTotal: s.opsTotal,
+  opsSupported: countedOperations(s)?.supported ?? 0,
+  opsTotal: countedOperations(s)?.total ?? 0,
+  uncounted: s.kind === "sql" ? "SQL engine" : s.kind === "node" ? "Real server" : "RPC contract",
   inProcess: s.surfaces.inProcess,
   server: s.surfaces.server,
   cli: Boolean(s.surfaces.cli),
@@ -25,7 +27,7 @@ const rows: CoverageRow[] = services.map((s) => ({
 <Base title="Emulator coverage: operations emulated per service" description="Operations emulated and surfaces shipped by every Mockingbird emulator, computed from the packages at build time." jsonLd={[breadcrumbNode([{ name: "Emulators", path: "/services" }, { name: "Coverage" }])]}>
   <PageHeader
     title="Coverage"
-    description={`${totals.services} emulators. Each one declares its own parity, and every emulator is isomorphic: the same package runs in the browser, in a worker, and on a server. Across all of them, ${totals.opsSupported} of ${totals.opsTotal} contract operations are emulated, computed from each package at build time. Click a column to sort.`}
+    description={`${totals.services} emulators. Each one declares its own parity, and every emulator is isomorphic: the same package runs in the browser, in a worker, and on a server. Across the ${totals.servicesCounted} with an operation list, ${totals.opsSupported} of ${totals.opsTotal} operations are emulated, computed from each package at build time. Click a column to sort.`}
   />
   <CoverageTable client:load rows={rows} />
   <CoverageLegend />

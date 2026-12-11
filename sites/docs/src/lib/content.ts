@@ -28,7 +28,7 @@ export const IDENTITY = {
   icon: "🐦‍⬛",
   tagline: "Local emulators. Real API contracts.",
   /** The social card's summary (identity/social-card.png is a screenshot of it). */
-  note: "A catalog of high-fidelity emulators for public third-party APIs and databases.",
+  note: "Emulators for Stripe, Postgres, S3, Twilio, Redis and more, in TypeScript. Each runs in-process in your tests: no Docker, no network.",
   guide: `${HOME}/blob/main/docs/DESIGN.md`,
   home: HOME,
   /** Public docs site, including the service catalog at `/services`. */
@@ -80,7 +80,7 @@ export const RISK_DISCLAIMER = {
 }
 
 export const HEADLINE = {
-  lead: "High-fidelity",
+  lead: "In-process",
   accent: "emulators",
 }
 

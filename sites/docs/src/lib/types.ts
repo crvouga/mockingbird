@@ -155,6 +155,8 @@ export interface Catalog {
   categories: CategorySummary[]
   totals: {
     services: number
+    /** Services whose operations can be counted (see `countedOperations` in lib/meta.ts). */
+    servicesCounted: number
     opsSupported: number
     opsTotal: number
   }

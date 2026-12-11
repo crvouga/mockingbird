@@ -34,3 +34,17 @@
     -moz-osx-font-smoothing: grayscale;
   }
 }
+
+/*
+ * ThemeSwitch before it reads the stored choice (`data-pending`, the server-rendered markup):
+ * highlight the option `<html>` already carries, as HeroUI highlights a selected toggle, so the
+ * switch looks the same before and after hydration.
+ */
+@layer components {
+  :root:not([data-theme]) .mb-theme-switch[data-pending] [data-theme-option="system"],
+  :root[data-theme="light"] .mb-theme-switch[data-pending] [data-theme-option="light"],
+  :root[data-theme="dark"] .mb-theme-switch[data-pending] [data-theme-option="dark"] {
+    background-color: var(--toggle-button-bg-selected);
+    color: var(--toggle-button-fg-selected);
+  }
+}

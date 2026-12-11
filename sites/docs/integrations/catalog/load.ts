@@ -3,6 +3,7 @@ import { join, posix } from "node:path"
 import { pathToFileURL } from "node:url"
 import { CATEGORIES, isCategory } from "../../src/lib/categories.ts"
 import { guideInfo, sortGuides } from "../../src/lib/guides.ts"
+import { countedOperations } from "../../src/lib/meta.ts"
 import { EXPECTED_ERROR_SNIPPETS, SQL_SNIPPETS, splitStatements } from "../../src/lib/sql.ts"
 import type { Brand, Catalog, Operation, Service, ServiceKind } from "../../src/lib/types.ts"
 import { exampleSource, readExamples } from "./examples.ts"
@@ -338,11 +339,18 @@ export async function loadCatalog({ repoRoot, docsRoot }: CatalogPaths): Promise
     llmsTxt: readFileSync(join(repoRoot, "llms.txt"), "utf8"),
     services,
     categories,
-    totals: {
-      services: services.length,
-      opsSupported: services.reduce((n, s) => n + s.opsSupported, 0),
-      opsTotal: services.reduce((n, s) => n + s.opsTotal, 0),
-    },
+    totals: operationTotals(services),
+  }
+}
+
+/** Operations across the catalog, counted per service by {@link countedOperations}. */
+function operationTotals(services: Service[]): Catalog["totals"] {
+  const counted = services.flatMap((s) => countedOperations(s) ?? [])
+  return {
+    services: services.length,
+    servicesCounted: counted.length,
+    opsSupported: counted.reduce((n, c) => n + c.supported, 0),
+    opsTotal: counted.reduce((n, c) => n + c.total, 0),
   }
 }
 

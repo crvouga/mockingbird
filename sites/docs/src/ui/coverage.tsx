@@ -10,21 +10,29 @@ export type CoverageRow = {
   parity: string
   category: string
   kind: "http" | "sql" | "node"
+  /** Counted operations (`countedOperations`); both 0 when the service has none to count. */
   opsSupported: number
   opsTotal: number
+  /** Shown instead of a meter when there are no operations to count. */
+  uncounted: string
   inProcess: boolean
   server: boolean
   cli: boolean
 }
 
+/**
+ * The table lays out with fixed column widths (Parity takes what is left), sized to the widest
+ * cell of each column. An automatic layout re-sizes the columns as rows stream in while the page
+ * loads, which shifts the whole table.
+ */
 const COLUMNS = [
-  { id: "name", label: "Service", numeric: false },
-  { id: "parity", label: "Parity", numeric: false },
-  { id: "category", label: "Category", numeric: false },
-  { id: "coverage", label: "Operations", numeric: true },
-  { id: "inprocess", label: "In-process", numeric: true },
-  { id: "server", label: "Server", numeric: true },
-  { id: "cli", label: "CLI", numeric: true },
+  { id: "name", label: "Service", numeric: false, width: "w-[23rem]" },
+  { id: "parity", label: "Parity", numeric: false, width: "" },
+  { id: "category", label: "Category", numeric: false, width: "w-[9rem]" },
+  { id: "coverage", label: "Operations", numeric: true, width: "w-[12.5rem]" },
+  { id: "inprocess", label: "In-process", numeric: true, width: "w-[6rem]" },
+  { id: "server", label: "Server", numeric: true, width: "w-[4.75rem]" },
+  { id: "cli", label: "CLI", numeric: true, width: "w-[3.75rem]" },
 ] as const
 type Key = (typeof COLUMNS)[number]["id"]
 const isKey = (value: unknown): value is Key => COLUMNS.some((c) => c.id === value)
@@ -95,6 +103,7 @@ export function CoverageTable({ rows }: { rows: CoverageRow[] }) {
       <Table.ScrollContainer>
         <Table.Content
           aria-label="Coverage by service"
+          className="min-w-[70rem] table-fixed"
           {...(sort ? { sortDescriptor: sort } : {})}
           onSortChange={(next) => {
             // A number column sorts most first on its first click.
@@ -116,7 +125,7 @@ export function CoverageTable({ rows }: { rows: CoverageRow[] }) {
                 id={column.id}
                 allowsSorting
                 isRowHeader={column.id === "name"}
-                className={`whitespace-nowrap ${column.numeric && column.id !== "coverage" ? "text-center" : ""}`}
+                className={`whitespace-nowrap ${column.width} ${column.numeric && column.id !== "coverage" ? "text-center" : ""}`}
               >
                 {({ sortDirection }) => (
                   <Table.SortableColumnHeader sortDirection={sortDirection}>
@@ -157,9 +166,7 @@ export function CoverageTable({ rows }: { rows: CoverageRow[] }) {
                       </span>
                     </Meter>
                   ) : (
-                    <span className="text-muted">
-                      {row.kind === "sql" ? "SQL engine" : "Full server"}
-                    </span>
+                    <span className="text-muted">{row.uncounted}</span>
                   )}
                 </Table.Cell>
                 <Table.Cell>
@@ -190,7 +197,7 @@ export function CoverageLegend() {
     ["Parity", "The vendor surface this emulator keeps in step, declared by the package."],
     [
       "Operations",
-      "Emulated operations out of every operation in the package's vendored OpenAPI contract.",
+      "Emulated operations out of every operation in the package's vendored OpenAPI contract, or, for AWS, out of the operations its README lists as implemented or planned.",
     ],
     [
       "In-process",

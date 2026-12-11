@@ -265,6 +265,9 @@ Static Assets ([`sites/docs/wrangler.jsonc`](../sites/docs/wrangler.jsonc)) at
 Object, and no database. On every push to `main`,
 [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) builds the site (`bun run docs:build`,
 including `/storybook/`) and deploys `sites/docs/dist` with Wrangler using the repository's
-`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets.
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets. `www.mockingbird.codes` is routed to
+the same Worker, and a zone-level Cloudflare Single Redirect rule (`www_to_apex`, outside this
+repository) answers it with a 301 to the same path on `https://mockingbird.codes`, so search
+engines index one host.
 
 To build and preview locally, run `bun run docs:build && bun run --cwd sites/docs preview`.

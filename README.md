@@ -4,7 +4,7 @@
 
 <h1>🐦‍⬛ Mockingbird</h1>
 
-**High-fidelity emulators**
+**In-process emulators**
 
 [![CI](https://github.com/crvouga/mockingbird/actions/workflows/pr.yml/badge.svg)](https://github.com/crvouga/mockingbird/actions/workflows/pr.yml) [![License](https://img.shields.io/badge/license-MIT-2563eb)](#license)
 

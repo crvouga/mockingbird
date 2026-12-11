@@ -71,7 +71,7 @@ export function Stats({ services, ops }: { services: number; ops: number }) {
         <TextLink href="/services">{services} emulators</TextLink>
       </li>
       <li>
-        <TextLink href="/coverage">{ops} supported operations</TextLink>
+        <TextLink href="/coverage">{ops} operations emulated</TextLink>
       </li>
       <li>Node.js, Bun, browsers, Workers</li>
     </ul>
