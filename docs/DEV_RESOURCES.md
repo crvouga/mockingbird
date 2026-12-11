@@ -1,10 +1,10 @@
-# Dev resources
+# Dev resources: switch an emulator to a real sandbox
 
-Run an app against its emulators, then point any one third-party service at a real
-**non-production** resource (Stripe test mode, Junction's sandbox, your dev Resend account)
-without rebuilding, redeploying, or putting a credential in the browser. Production is never
-reachable: every credential must match a non-production allow-list you write, and known
-production formats are refused regardless.
+Dev resources let an app that runs against its emulators point any one third-party service at a
+real **non-production** resource. That can be Stripe test mode, Junction's sandbox or your dev
+Resend account, and switching needs no rebuild, no redeploy and no credential in the browser.
+Production is never reachable: every credential must match a non-production allow-list you write,
+and known production formats are refused regardless.
 
 Every emulator in a browser preview starts **Emulated**: it answers in-process, with fictional
 data. The System screen lists every service the app uses and switches each one, independently,
@@ -48,7 +48,7 @@ flowchart LR
 
 | Piece | Package | Job |
 | --- | --- | --- |
-| Forward mode | every emulator (`@crvouga/mockingbird-service-*`) | `createRuntime({ upstream })` gives the emulator a transport; `PUT /__admin/upstream {"mode":"forward"}` sends its requests there instead of answering them. The journal still records each one, marked `upstream`. |
+| Forward mode | every emulator (`@crvouga/mockingbird-service-*`) | `createRuntime({ upstream })` gives the emulator a transport; `PUT /__admin/upstream {"mode":"forward"}` sends its requests there instead of answering them. The [journal](admin-controls/JOURNAL_AND_STATE.md) still records each one, marked `upstream`. |
 | Dev resources client | `@crvouga/mockingbird-preview` (`createDevResources`) | Builds each emulator's transport to the proxy on the page's own origin, remembers the chosen modes, and gives the System screen its service controls. It never holds a credential. |
 | Dev proxy | `@crvouga/mockingbird-preview/dev-proxy` (`createDevProxy`, `devProxyWorker`) | A Fetch handler that maps `/<service>/<path>` to that service's resource, checks every credential against the allow-list, attaches them, and relays the response. Runs on Cloudflare Workers, Bun, Node or Deno. |
 | System screen | `@crvouga/mockingbird-ui` (`mountSystemHarness`) | Lists the apps (their order and which ones the switcher visits) and the services, each with **Emulated \| Dev** and, when Dev is unavailable, why. |

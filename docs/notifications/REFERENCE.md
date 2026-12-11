@@ -1,6 +1,6 @@
-# Reference
+# Notifications harness reference
 
-Every export of `@crvouga/mockingbird-notifications`, and what the harness does not show.
+This page lists every export of `@crvouga/mockingbird-notifications`, and what the harness does not show.
 
 <!-- search: reference api exports createNotificationHarness NotificationClient matches parseMime SERVICE_KINDS TEST_IDS selectors mountNotifications createApp STYLES createServer not covered limitations -->
 

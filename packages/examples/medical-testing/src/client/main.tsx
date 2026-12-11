@@ -4,6 +4,7 @@ import {
   CenteredCard,
   EmptyState,
   ErrorState,
+  FirstLoad,
   LoadingState,
   ThemeSwitch,
 } from "@crvouga/mockingbird-ui/react"
@@ -140,106 +141,108 @@ const App = ({ embedded }: { embedded: boolean }) => {
       : []),
   ]
   return (
-    <AppShell
-      product={PRODUCT}
-      nav={nav}
-      actions={
-        <>
-          <Button
-            size="sm"
-            variant={route === "account" ? "secondary" : "ghost"}
-            {...(route === "account" ? { "aria-current": "page" as const } : {})}
-            onPress={() => navigate("account")}
-          >
-            <Person className="size-4" />
-            Account
-          </Button>
-          <ThemeSwitch />
-        </>
-      }
-      footer="Demonstration workspace · Fictional data · No real charges or medical advice"
-    >
-      <div className="flex flex-col gap-4" id="cove-content">
-        {notice ? (
-          <Alert status="success" role="status" data-testid="app-notice">
-            <Alert.Indicator />
-            <Alert.Content>
-              <Alert.Description>{notice.text}</Alert.Description>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {notice.inbox ? (
+    <FirstLoad id={route} fallback={<LoadingState label="Loading workspace…" />}>
+      <AppShell
+        product={PRODUCT}
+        nav={nav}
+        actions={
+          <>
+            <Button
+              size="sm"
+              variant={route === "account" ? "secondary" : "ghost"}
+              {...(route === "account" ? { "aria-current": "page" as const } : {})}
+              onPress={() => navigate("account")}
+            >
+              <Person className="size-4" />
+              Account
+            </Button>
+            <ThemeSwitch />
+          </>
+        }
+        footer="Demonstration workspace · Fictional data · No real charges or medical advice"
+      >
+        <div className="flex flex-col gap-4" id="cove-content">
+          {notice ? (
+            <Alert status="success" role="status" data-testid="app-notice">
+              <Alert.Indicator />
+              <Alert.Content>
+                <Alert.Description>{notice.text}</Alert.Description>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {notice.inbox ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      data-testid="open-inbox"
+                      onPress={() => openInbox(notice.inbox)}
+                    >
+                      Open Notifications
+                    </Button>
+                  ) : null}
                   <Button
                     size="sm"
-                    variant="secondary"
-                    data-testid="open-inbox"
-                    onPress={() => openInbox(notice.inbox)}
+                    variant="ghost"
+                    aria-label="Dismiss notification"
+                    onPress={() => setNotice(null)}
                   >
-                    Open Notifications
+                    Dismiss
                   </Button>
-                ) : null}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  aria-label="Dismiss notification"
-                  onPress={() => setNotice(null)}
-                >
-                  Dismiss
-                </Button>
-              </div>
-            </Alert.Content>
-          </Alert>
-        ) : null}
-        {error ? (
-          <ErrorState
-            title="We couldn’t complete this request."
-            error={error}
-            onRetry={() => setError(null)}
-            retryLabel="Dismiss"
-          />
-        ) : null}
-        {route === "dashboard" ? <Dashboard user={user} /> : null}
-        {route === "shop" ? <Shop onCheckout={startCheckout} /> : null}
-        {route === "checkout" ? (
-          <Checkout
-            checkoutSessionId={checkoutId}
-            onPaid={() => {
-              setCheckoutId(null)
-              setNotice({
-                text: user.email
-                  ? `Payment successful. We emailed your receipt to ${user.email}.`
-                  : "Payment successful. Your order is being prepared.",
-                ...(user.email ? { inbox: { channel: "email", to: user.email } } : {}),
-              })
-              navigate("orders")
-            }}
-          />
-        ) : null}
-        {route === "orders" || route === "results" ? (
-          <Orders
-            key={route}
-            user={user}
-            resultsOnly={route === "results"}
-            onCheckout={startCheckout}
-          />
-        ) : null}
-        {route === "account" ? (
-          <Account user={user} onUpdated={setUser} onSignOut={signOut} signingOut={signingOut} />
-        ) : null}
-        {route === "admin" ? (
-          can(user.role, "users.manage") ? (
-            <Admin user={user} />
-          ) : (
-            <Card>
-              <EmptyState
-                icon={<Gear />}
-                title="Access restricted"
-                description="Administration requires an administrator role."
-                action={<Button onPress={() => navigate("dashboard")}>Back to overview</Button>}
-              />
-            </Card>
-          )
-        ) : null}
-      </div>
-    </AppShell>
+                </div>
+              </Alert.Content>
+            </Alert>
+          ) : null}
+          {error ? (
+            <ErrorState
+              title="We couldn’t complete this request."
+              error={error}
+              onRetry={() => setError(null)}
+              retryLabel="Dismiss"
+            />
+          ) : null}
+          {route === "dashboard" ? <Dashboard user={user} /> : null}
+          {route === "shop" ? <Shop onCheckout={startCheckout} /> : null}
+          {route === "checkout" ? (
+            <Checkout
+              checkoutSessionId={checkoutId}
+              onPaid={() => {
+                setCheckoutId(null)
+                setNotice({
+                  text: user.email
+                    ? `Payment successful. We emailed your receipt to ${user.email}.`
+                    : "Payment successful. Your order is being prepared.",
+                  ...(user.email ? { inbox: { channel: "email", to: user.email } } : {}),
+                })
+                navigate("orders")
+              }}
+            />
+          ) : null}
+          {route === "orders" || route === "results" ? (
+            <Orders
+              key={route}
+              user={user}
+              resultsOnly={route === "results"}
+              onCheckout={startCheckout}
+            />
+          ) : null}
+          {route === "account" ? (
+            <Account user={user} onUpdated={setUser} onSignOut={signOut} signingOut={signingOut} />
+          ) : null}
+          {route === "admin" ? (
+            can(user.role, "users.manage") ? (
+              <Admin user={user} />
+            ) : (
+              <Card>
+                <EmptyState
+                  icon={<Gear />}
+                  title="Access restricted"
+                  description="Administration requires an administrator role."
+                  action={<Button onPress={() => navigate("dashboard")}>Back to overview</Button>}
+                />
+              </Card>
+            )
+          ) : null}
+        </div>
+      </AppShell>
+    </FirstLoad>
   )
 }
 

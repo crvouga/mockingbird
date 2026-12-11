@@ -6,11 +6,22 @@ import Playground from "../../components/Playground.astro"
 import ServiceExamples from "../../components/ServiceExamples.astro"
 import SqlConsole from "../../components/SqlConsole.astro"
 import Base from "../../layouts/Base.astro"
-import { FLEET } from "../../lib/content.ts"
+import { CATEGORIES, type CategorySlug } from "../../lib/categories.ts"
+import { RUNTIMES } from "../../lib/content.ts"
+import { inline } from "../../lib/inline.ts"
+import { serviceDescription, serviceTitle } from "../../lib/meta.ts"
+import { breadcrumbNode, serviceNode } from "../../lib/structured-data.ts"
 import type { Service } from "../../lib/types.ts"
 import { Pager, Section, TextLink } from "../../ui/primitives.tsx"
 import { Prose } from "../../ui/prose.tsx"
-import { Operations, ServiceHeader, ServiceLayout } from "../../ui/service/service-page.tsx"
+import {
+  Comparison,
+  Operations,
+  Related,
+  ServiceHeader,
+  ServiceLayout,
+  Supported,
+} from "../../ui/service/service-page.tsx"
 
 export function getStaticPaths() {
   return catalog.services.map((service, i) => ({
@@ -30,12 +41,35 @@ interface Props {
 }
 
 const { service: s, prev, next } = Astro.props
+const category = CATEGORIES[s.category as CategorySlug].label
+const siblings = catalog.services
+  .filter((other) => other.category === s.category && other.name !== s.name)
+  .sort(
+    (a, b) => Number(a.scaffold) - Number(b.scaffold) || Number(b.featured) - Number(a.featured),
+  )
+  .map(({ name, displayName, parity, scaffold }) => ({ name, displayName, parity, scaffold }))
+const definition = `Written in isomorphic TypeScript: the same package runs in-process in ${RUNTIMES}, with no Docker and no network.${s.kind === "http" && !s.scaffold ? ` Point the ${s.brand.vendor} client your app already uses at it.` : ""}`
+const comparisonHtml = s.comparison ? inline(s.comparison.text) : null
 const toc = [
+  { depth: 2, slug: "quick-start", text: "Install and use" },
+  { depth: 2, slug: "supported", text: "What it supports" },
+  ...(s.comparison
+    ? [{ depth: 2, slug: "compared", text: `Compared with real ${s.displayName}` }]
+    : []),
   ...s.examples.map((e) => ({ depth: 2, slug: `example-${e.id}`, text: e.title })),
   ...(s.kind !== "node" ? [{ depth: 2, slug: "playground", text: "Playground" }] : []),
   ...(s.opsTotal > 0 ? [{ depth: 2, slug: "operations", text: "Operations" }] : []),
   { depth: 2, slug: "docs", text: "Documentation" },
   ...s.readme.toc.map((t) => ({ ...t, depth: t.depth + 1 })),
+  { depth: 2, slug: "related", text: "Related emulators" },
+]
+const jsonLd = [
+  serviceNode(s),
+  breadcrumbNode([
+    { name: "Emulators", path: "/services" },
+    { name: category, path: `/categories/${s.category}` },
+    { name: `${s.displayName} emulator` },
+  ]),
 ]
 // Remembers this service in the header's recently viewed list.
 const RECENT_SCRIPT = `try {
@@ -46,12 +80,20 @@ const RECENT_SCRIPT = `try {
 } catch (e) {}`
 ---
 
-<Base title={`${s.displayName} emulator`} description={s.description} markdown={`/services/${s.name}.md`}>
+<Base
+  title={serviceTitle(s)}
+  description={serviceDescription(s)}
+  markdown={`/services/${s.name}.md`}
+  noindex={s.scaffold}
+  jsonLd={jsonLd}
+>
   <InlineScript code={RECENT_SCRIPT} data-service={s.name} />
-  <ServiceHeader service={s} fleet={{ package: FLEET.package, configFile: FLEET.configFile }}>
+  <ServiceHeader service={s} definition={definition}>
     <Install slot="install" pkg={s.packageName} />
   </ServiceHeader>
   <ServiceLayout toc={toc}>
+    <Supported service={s} />
+    {comparisonHtml && <Comparison service={s} html={comparisonHtml} />}
     <ServiceExamples service={s} />
     {
       s.kind === "http" && (
@@ -83,6 +125,7 @@ const RECENT_SCRIPT = `try {
       </p>
       <Prose html={s.readme.html} as="article" className="[&_:not(pre)>code]:[overflow-wrap:anywhere]" />
     </Section>
+    <Related service={s} siblings={siblings} />
     <Pager
       label="Other services"
       previous={prev ? { href: `/services/${prev.name}`, title: prev.displayName } : null}

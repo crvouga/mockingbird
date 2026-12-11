@@ -1,4 +1,11 @@
-import { EmptyState, ErrorState, JsonView, PageHeader } from "@crvouga/mockingbird-ui/react"
+import {
+  EmptyState,
+  ErrorState,
+  JsonView,
+  PageHeader,
+  FirstLoad as SharedFirstLoad,
+  useHold,
+} from "@crvouga/mockingbird-ui/react"
 import { ArrowRotateRight, Eye } from "@gravity-ui/icons"
 import {
   Alert,
@@ -24,7 +31,7 @@ import {
   TextArea,
   TextField,
 } from "@heroui/react"
-import type { KeyboardEvent, ReactNode } from "react"
+import type { ComponentProps, KeyboardEvent, ReactNode } from "react"
 import {
   createContext,
   useCallback,
@@ -35,6 +42,7 @@ import {
   useRef,
   useState,
 } from "react"
+import { useRuntime } from "./environment.js"
 import type { Api } from "./model.js"
 import { errorMessage, text } from "./model.js"
 import { initialResource, resourceFor, resourceReducer } from "./resource.js"
@@ -259,6 +267,21 @@ export function Section({
 }
 
 /* -------------------------------------------------------------------------------------------------
+ * First paint
+ *
+ * A screen is drawn once, in its final layout (`FirstLoad` from the design system): what its first
+ * render asks for (every `useResource` and `useHold` below it) arrives before it is shown.
+ * -----------------------------------------------------------------------------------------------*/
+
+/** The design system's `FirstLoad`, waiting as long as the environment's `firstLoadTimeoutMs`. */
+export function FirstLoad(props: ComponentProps<typeof SharedFirstLoad>) {
+  const runtime = useRuntime()
+  return <SharedFirstLoad {...props} timeoutMs={props.timeoutMs ?? runtime.firstLoadTimeoutMs} />
+}
+
+export { useHold }
+
+/* -------------------------------------------------------------------------------------------------
  * Data
  * -----------------------------------------------------------------------------------------------*/
 
@@ -276,6 +299,7 @@ export function useResource<T>(api: Api, path: string, revision = 0, live = true
     initialResource<T>(initial),
   )
   const [retry, setRetry] = useState(0)
+  const firstLoad = useHold()
   // biome-ignore lint/correctness/useExhaustiveDependencies: revision and retry intentionally invalidate the request.
   useEffect(() => {
     const controller = new AbortController()
@@ -294,7 +318,11 @@ export function useResource<T>(api: Api, path: string, revision = 0, live = true
         }
       } finally {
         pending = false
-        if (current) dispatch({ type: "settled", source, foreground })
+        if (current) {
+          dispatch({ type: "settled", source, foreground })
+          // In the same batch as the reply, so the screen is revealed with it.
+          if (foreground) firstLoad()
+        }
       }
     }
     void load(true)

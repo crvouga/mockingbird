@@ -1,6 +1,6 @@
 # @crvouga/mockingbird-notifications
 
-> Local emulators. Real API contracts. Part of [Mockingbird](https://github.com/crvouga/mockingbird).
+> Local emulators. Real API contracts. Part of [Mockingbird](https://mockingbird.codes), a catalog of emulators for the services your code depends on, written in isomorphic TypeScript.
 
 A notification test harness for a Mockingbird fleet. It reads the same emulators your application
 sends through and shows every SMS, WhatsApp message, email, push and chat message the way the

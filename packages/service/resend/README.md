@@ -1,6 +1,6 @@
 # @crvouga/mockingbird-service-resend
 
-> Local emulators. Real API contracts. Part of [Mockingbird](https://github.com/crvouga/mockingbird).
+> **Resend emulator** in isomorphic TypeScript: it runs in-process in Node, Bun, browsers, and Workers, with no Docker and no network. Part of [Mockingbird](https://mockingbird.codes), a catalog of emulators for the services your code depends on. [Docs, operation coverage and a live playground](https://mockingbird.codes/services/resend).
 
 Stateful emulator of the **Resend** email API for test suites. Every send lands in an **outbox**
 that tests read (`GET /__admin/outbox`, and the links in each email). `Idempotency-Key` replays

@@ -38,6 +38,12 @@ export type AdminEnvironment = {
    * still shows its markup, with a notice pointing at the emulator's own admin page.
    */
   panelScript?: false | ((panel: Panel, api: AdminApiConfig) => PanelScript | undefined)
+  /**
+   * How long, in milliseconds, a screen waits for its first answers before it is drawn still
+   * loading. A screen whose answers arrive in time is drawn once, in its final layout. Default
+   * 1000; `Infinity` waits for them however long they take.
+   */
+  firstLoadTimeoutMs?: number
 }
 
 export type AdminRuntime = {
@@ -47,6 +53,7 @@ export type AdminRuntime = {
   shortcutTarget(): EventTarget
   viewport: Element | undefined
   panelScript(panel: Panel, api: AdminApiConfig): PanelScript | undefined
+  firstLoadTimeoutMs: number | undefined
 }
 
 /** `scripts/build.ts` sets this to false in the ES module build, which drops the compiler. */
@@ -82,6 +89,7 @@ export const resolveEnvironment = (env: AdminEnvironment = {}): AdminRuntime => 
         : panelScript === false
           ? () => undefined
           : panelScript,
+    firstLoadTimeoutMs: env.firstLoadTimeoutMs,
   }
 }
 

@@ -41,13 +41,19 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/slack"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/slack#readme",
+  "homepage": "https://mockingbird.codes/services/slack",
   "keywords": [
     "mockingbird",
     "service",
     "slack",
     "webhook",
-    "outbox"
+    "outbox",
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

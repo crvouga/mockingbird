@@ -1,6 +1,6 @@
 # @crvouga/mockingbird-ui
 
-> Local emulators. Real API contracts. Part of [Mockingbird](https://github.com/crvouga/mockingbird).
+> Local emulators. Real API contracts. Part of [Mockingbird](https://mockingbird.codes), a catalog of emulators for the services your code depends on, written in isomorphic TypeScript.
 
 ## Install
 

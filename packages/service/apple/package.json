@@ -41,11 +41,17 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/apple"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/apple#readme",
+  "homepage": "https://mockingbird.codes/services/apple",
   "keywords": [
     "mockingbird",
     "service",
-    "apple"
+    "apple",
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

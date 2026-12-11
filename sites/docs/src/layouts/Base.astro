@@ -4,7 +4,8 @@ import { ThemeSwitch } from "@crvouga/mockingbird-ui/react"
 import InlineScript from "../components/InlineScript.astro"
 import { IDENTITY, MARK_HREF, RISK_DISCLAIMER, SOCIAL_CARD } from "../lib/content.ts"
 import { inline } from "../lib/inline.ts"
-import { metaDescription } from "../lib/meta.ts"
+import { HOME_DESCRIPTION, HOME_TITLE, metaDescription } from "../lib/meta.ts"
+import { type JsonLdNode, jsonLdScript } from "../lib/structured-data.ts"
 import { SiteSearch } from "../ui/search.tsx"
 import { GithubAction, SiteShell } from "../ui/site-shell.tsx"
 import "../styles/app.css"
@@ -20,16 +21,21 @@ interface Props {
   noindex?: boolean
   /** The address to index when this content is also served elsewhere; defaults to this page's own. */
   canonicalPath?: string
+  /** The full `<title>`, without the " · Mockingbird" suffix `title` gets. For the homepage. */
+  fullTitle?: string
+  /** schema.org nodes for this page, written as one JSON-LD `@graph` (src/lib/structured-data.ts). */
+  jsonLd?: JsonLdNode[]
 }
 
 const {
   title,
-  description:
-    copy = `Stateful emulators for ${catalog.totals.services} third-party APIs and SQL databases. Every emulator runs in Node, Bun, browsers, and Workers.`,
+  description: copy = HOME_DESCRIPTION(catalog.totals.services),
   markdown,
   type = "website",
   noindex = false,
   canonicalPath,
+  fullTitle: titleOverride,
+  jsonLd = [],
 } = Astro.props
 // Runs before first paint so the page never flashes the wrong theme: the visitor's choice
 // (ThemeSwitch, `mb:theme`) pins light or dark; otherwise the page follows the system.
@@ -41,9 +47,7 @@ const THEME_SCRIPT = `try {
   }
 } catch (e) {}`
 const description = metaDescription(copy)
-const fullTitle = title
-  ? `${title} · Mockingbird`
-  : "Mockingbird · Stateful emulators for the APIs you depend on"
+const fullTitle = titleOverride ?? (title ? `${title} · ${IDENTITY.name}` : HOME_TITLE)
 const path = Astro.url.pathname.replace(/(?:\/index)?\.html$/, "").replace(/\/$/, "") || "/"
 // Crawlers need absolute URLs, and the same page must not be shared under two addresses.
 const canonical = new URL(canonicalPath ?? path, IDENTITY.docs).href
@@ -81,6 +85,7 @@ const socialImage = new URL(SOCIAL_CARD.href, IDENTITY.docs).href
     <link rel="icon" type="image/svg+xml" href={MARK_HREF} />
     <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt" />
     {markdown && <link rel="alternate" type="text/markdown" href={markdown} />}
+    {!noindex && jsonLd.length > 0 && <script type="application/ld+json" is:inline set:html={jsonLdScript(jsonLd)} />}
     <InlineScript code={THEME_SCRIPT} />
   </head>
   <body class="bg-background text-foreground antialiased">

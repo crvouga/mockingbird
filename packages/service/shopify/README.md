@@ -1,6 +1,6 @@
 # @crvouga/mockingbird-service-shopify
 
-> Local emulators. Real API contracts. Part of [Mockingbird](https://github.com/crvouga/mockingbird).
+> **Shopify emulator** in isomorphic TypeScript: it runs in-process in Node, Bun, browsers, and Workers, with no Docker and no network. Part of [Mockingbird](https://mockingbird.codes), a catalog of emulators for the services your code depends on. [Docs, operation coverage and a live playground](https://mockingbird.codes/services/shopify).
 
 Stateful emulator of the Shopify Admin GraphQL API for a backend that fulfils orders through
 Shopify: it creates orders (directly or through draft orders), reads their fulfilment status and

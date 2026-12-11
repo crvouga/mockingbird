@@ -1,4 +1,4 @@
-# Infrastructure and orchestration emulators
+# Infrastructure emulators: Docker, Hermes and GitHub
 
 This document defines the boundaries and planned evidence for the Docker Engine,
 Hermes peer-run, and GitHub REST packages.
@@ -25,8 +25,8 @@ versioned specification and select an explicit oracle. Hermes targets
 US-024 must select the GitHub API header version and OpenAPI revision. No new
 provider behavior is specified from memory in this boundary document.
 
-All packages use the standard health, reset, namespace, clock, fault, metrics and
-metadata-only journal controls described in
+All packages use the standard health, reset, [namespace](admin-controls/NAMESPACES.md), clock, fault, metrics and
+metadata-only [journal](admin-controls/JOURNAL_AND_STATE.md) controls described in
 [Authoring a service](AUTHORING_A_SERVICE.md#the-service-contract-what-crvougamockingbird-service-gives-you).
 Scenario controls belong to Mockingbird admin/runtime interfaces; they must not
 masquerade as vendor endpoints. Synthetic identity scopes and scripted denied

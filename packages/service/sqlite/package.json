@@ -5,7 +5,7 @@
   "bugs": {
     "url": "https://github.com/crvouga/mockingbird/issues"
   },
-  "description": "Pure TypeScript in-memory SQLite implementation with zero WASM/native dependencies",
+  "description": "SQLite emulator: a pure TypeScript, in-memory SQLite engine with zero WASM/native dependencies.",
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
     "@biomejs/biome": "^2.5.14",
@@ -66,14 +66,18 @@
     "CHANGELOG.md",
     "DISCOVERY.md"
   ],
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/sqlite#readme",
+  "homepage": "https://mockingbird.codes/services/sqlite",
   "keywords": [
     "mockingbird",
     "sqlite",
     "typescript",
     "in-memory",
     "database",
-    "sql"
+    "sql",
+    "emulator",
+    "mock",
+    "fake",
+    "testing"
   ],
   "license": "MIT",
   "main": "./dist/index.js",

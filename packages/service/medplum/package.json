@@ -38,7 +38,7 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/medplum"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/medplum#readme",
+  "homepage": "https://mockingbird.codes/services/medplum",
   "keywords": [
     "mockingbird",
     "service",
@@ -46,7 +46,12 @@
     "fhir",
     "fhir-r4",
     "ehr",
-    "emulator"
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

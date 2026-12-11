@@ -4,23 +4,61 @@
 
 <h1>🐦‍⬛ Mockingbird</h1>
 
-**High-fidelity emulators**
-
-A catalog of high-fidelity emulators for public third-party APIs and databases.
+**In-process emulators**
 
 [![CI](https://github.com/crvouga/mockingbird/actions/workflows/pr.yml/badge.svg)](https://github.com/crvouga/mockingbird/actions/workflows/pr.yml) [![License](https://img.shields.io/badge/license-MIT-2563eb)](#license)
 
-[Catalog](https://mockingbird.codes/services) · [Quick start](#quick-start) · [Notifications](#notifications) · [Why](docs/WHY.md) · [Design](docs/DESIGN.md) · [Guides](#guides) · [llms.txt](llms.txt)
+[Catalog](https://mockingbird.codes/services) · [Quick start](#quick-start) · [Fleets](#run-several-emulators-as-a-fleet) · [Notifications](#notifications) · [Why](docs/WHY.md) · [Guides](#guides) · [llms.txt](llms.txt)
 
 </div>
 
+**Mockingbird** is a catalog of emulators for the services your code depends on (Postgres, S3, Stripe, Twilio, Redis and more), written in isomorphic TypeScript, so each one runs in-process in Node, Bun, browsers, and Workers. No Docker, no network, no vendor account.
+
 Browse emulators by service, see which operations each one supports, and run it with your existing client. Test stateful workflows with vendor-compatible responses and deterministic controls.
 
-Each emulator is its own npm package. The catalog — names, parity, and what each one covers — is on the [docs site](https://mockingbird.codes/services).
+Each emulator is its own npm package. The catalog, with each emulator's install command, usage example, supported operations and gaps, is on the [docs site](https://mockingbird.codes/services).
 
 ## Quick start
 
-A fleet is the recommended way to run Mockingbird. One `mockingbird.json` names the emulators your app needs, and one command starts each of them on its own isolated port, with one controller to reset, snapshot and namespace them together and one dashboard for every emulator's admin UI and every notification your app sent.
+A passing test against the Stripe emulator, in-process, with the official Stripe SDK:
+
+```bash
+npm install -D @crvouga/mockingbird-service-stripe stripe vitest
+```
+
+`stripe.test.ts`:
+
+```ts
+import Stripe from "stripe"
+import { expect, test } from "vitest"
+import { createRuntime } from "@crvouga/mockingbird-service-stripe"
+
+// The Stripe emulator, inside the test process: no server, no network, no Stripe account.
+const emulator = createRuntime()
+
+// The official Stripe SDK. Only its HTTP client changes: requests go to the emulator.
+const stripe = new Stripe("sk_test_mockingbird", {
+  httpClient: Stripe.createFetchHttpClient((url: string, init: RequestInit) =>
+    emulator.fetch(new Request(url, init)),
+  ),
+})
+
+test("creates a customer and reads it back", async () => {
+  const created = await stripe.customers.create({ email: "ada@example.com" })
+  const found = await stripe.customers.retrieve(created.id)
+  expect(found).toMatchObject({ id: created.id, email: "ada@example.com" })
+})
+```
+
+```bash
+npx vitest run
+```
+
+Every HTTP emulator works the same way with its own SDK. [Getting started](docs/GETTING_STARTED.md) walks through it, and each emulator's page on the [docs site](https://mockingbird.codes/services) leads with its own example.
+
+## Run several emulators as a fleet
+
+A fleet runs several emulators together, for an app that talks to more than one service. One `mockingbird.json` names the emulators your app needs, and one command starts each of them on its own isolated port, with one controller to reset, snapshot and namespace them together and one dashboard for every emulator's admin UI and every notification your app sent.
 
 1. **Install.** The fleet tool and one package per emulator, as development dependencies.
 
@@ -70,7 +108,7 @@ The full guide: [docs/FLEETS.md](docs/FLEETS.md).
 
 ## Other ways to run it
 
-A fleet is the default. These are for when it is more than the job needs:
+Besides in-process and a fleet:
 
 - **One emulator.** `npx mockingbird-stripe serve --port 8787` serves a single emulator with the same admin controls. Use it when the app talks to one vendor.
 - **In-process, in a test.** `createRuntime().fetch(request)` answers the SDK inside the test process, with no port and no server. See the checkout below.
@@ -241,19 +279,19 @@ Start at [docs/ADMIN_CONTROLS.md](docs/ADMIN_CONTROLS.md). Each control has its 
 
 | Control | |
 | --- | --- |
-| [Namespaces](docs/admin-controls/NAMESPACES.md) | A namespace is an isolation key. Each key has its own records, clock, random streams, faults, latency, journal, metrics and snapshots, so parallel test workers share one emulator without seeing each other. |
-| [Reset](docs/admin-controls/RESET.md) | Reset returns a namespace to exactly the state it booted in: records, ids, clock, seed, faults, latency, snapshots, journal and metrics. A reset namespace cannot be told apart from a new one, which is what makes a test independent of the tests before it. |
-| [Snapshot and restore](docs/admin-controls/SNAPSHOT_AND_RESTORE.md) | A snapshot is a saved copy of a whole namespace. Take one after setting up the state a test needs, and restore it before each test: the namespace goes back to exactly that state, so the requests that follow give the same responses every time. |
-| [Clock](docs/admin-controls/CLOCK.md) | Every timestamp an emulator writes reads from its clock. Set it, freeze it or move it, and expiries, retry windows and renewals arrive in milliseconds instead of being waited for. |
-| [Checkpoints and branches](docs/admin-controls/CHECKPOINTS_AND_BRANCHES.md) | Every successful write checkpoints the namespace. Read the namespace as it was at any checkpoint, or branch from one and take a different path, without touching the main line. |
-| [Faults](docs/admin-controls/FAULTS.md) | A fault makes the emulator fail on purpose: answer `503`, drop the connection, cut a response off mid-body, or hold it back. It is how a test reaches a vendor's failure modes without the vendor. |
-| [Latency and timeouts](docs/admin-controls/LATENCY_AND_TIMEOUTS.md) | Make responses slow, or make them never arrive. Latency is how long every request takes; a timeout holds a request and then drops it. With virtual time, the waits are spent on the mock clock and cost no test time. |
-| [Seed and determinism](docs/admin-controls/SEED_AND_DETERMINISM.md) | Given the same boot controls and the same requests in the same order, an emulator answers the same bytes: ids, timestamps, which requests a fault hits, jitter, and the journal. The seed is what fixes every random choice. |
-| [The control document](docs/admin-controls/CONTROL_DOCUMENT.md) | Every control is described once, as JSON. The same document boots an emulator, is read and written over the admin API, and is what the request headers stand for. This page is its schema. |
-| [Boot](docs/admin-controls/BOOT.md) | An emulator starts with whatever controls you give it. That starting point is also what a reset returns to. |
-| [Request headers](docs/admin-controls/REQUEST_HEADERS.md) | A request can carry its own controls. Nothing needs to be set up first, and a client that can only set default headers still reaches every control. |
-| [Journal, metrics and state](docs/admin-controls/JOURNAL_AND_STATE.md) | Three ways to see what an emulator did and what it holds: the journal lists every request it received, metrics count them, and state reads and edits the stored rows directly. |
-| [Reference](docs/admin-controls/REFERENCE.md) | Every admin route, every control header, the error shape and how access is guarded, on one page. Each row links to the page that defines it. |
+| [Namespaces: isolate state per test worker](docs/admin-controls/NAMESPACES.md) | A namespace is an isolation key that lets parallel test workers share one emulator without seeing each other. Each key has its own records, clock, random streams, faults, latency, [journal](JOURNAL_AND_STATE.md), metrics and snapshots. |
+| [Reset an emulator to its boot state](docs/admin-controls/RESET.md) | Reset returns a [namespace](NAMESPACES.md) to exactly the state it booted in: records, ids, clock, seed, faults, latency, snapshots, [journal](JOURNAL_AND_STATE.md) and metrics. A reset namespace cannot be told apart from a new one, which is what makes a test independent of the tests before it. |
+| [Snapshot and restore emulator state](docs/admin-controls/SNAPSHOT_AND_RESTORE.md) | A snapshot is a saved copy of a whole [namespace](NAMESPACES.md). Take one after setting up the state a test needs, and restore it before each test: the namespace goes back to exactly that state, so the requests that follow give the same responses every time. |
+| [Freeze and advance the emulator clock](docs/admin-controls/CLOCK.md) | Set, freeze or advance the clock that every emulator timestamp reads from. Expiries, retry windows and renewals then arrive in milliseconds instead of being waited for. |
+| [Checkpoints and branches: read and fork past state](docs/admin-controls/CHECKPOINTS_AND_BRANCHES.md) | Every successful write checkpoints the [namespace](NAMESPACES.md) it wrote to. Read the namespace as it was at any checkpoint, or branch from one and take a different path, without touching the main line. |
+| [Fault injection: make an emulator fail on purpose](docs/admin-controls/FAULTS.md) | A fault makes the emulator fail on purpose: answer `503`, drop the connection, cut a response off mid-body, or hold it back. It is how a test reaches a vendor's failure modes without the vendor. |
+| [Simulate latency and request timeouts](docs/admin-controls/LATENCY_AND_TIMEOUTS.md) | Make responses slow, or make them never arrive. Latency is how long every request takes; a timeout holds a request and then drops it. With virtual time, the waits are spent on the mock clock and cost no test time. |
+| [Seed an emulator for deterministic responses](docs/admin-controls/SEED_AND_DETERMINISM.md) | Given the same boot controls and the same requests in the same order, an emulator answers the same bytes. That covers ids, timestamps, which requests a fault hits, jitter, and the [journal](JOURNAL_AND_STATE.md). The seed is what fixes every random choice. |
+| [Control document: one JSON schema for every control](docs/admin-controls/CONTROL_DOCUMENT.md) | The control document describes every admin control once, as JSON. The same document boots an emulator, is read and written over the admin API, and is what the request headers stand for. This page is its schema. |
+| [Boot an emulator with its starting controls](docs/admin-controls/BOOT.md) | An emulator starts with whatever controls you give it at boot: in code, on the command line, in the environment or in a [fleet](../FLEETS.md)'s `mockingbird.json`. That starting point is also what a [reset](RESET.md) returns to. |
+| [Set admin controls with request headers](docs/admin-controls/REQUEST_HEADERS.md) | A request can carry its own [admin controls](../ADMIN_CONTROLS.md) in `x-mockingbird-*` headers. Nothing needs to be set up first, and a client that can only set default headers still reaches every control. |
+| [Request journal, metrics and stored state](docs/admin-controls/JOURNAL_AND_STATE.md) | Three ways to see what an emulator did and what it holds: the journal, metrics and state. The journal lists every request it received, metrics count them, and state reads and edits the stored rows directly. |
+| [Admin controls reference: routes, headers, errors](docs/admin-controls/REFERENCE.md) | This page lists every admin route, every control header, the error shape and how access is guarded. Each row links to the page that defines it. |
 
 ## Notifications
 
@@ -307,13 +345,13 @@ Start at [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md), or open the [lab orderi
 
 | Page | |
 | --- | --- |
-| [Run against a fleet](docs/notifications/RUN_AGAINST_A_FLEET.md) | Start the harness with the fleet, with one flag: that is the recommended way. It can also run next to a fleet that is already running, or next to emulators you started yourself. It finds the messaging emulators, skips everything else, and serves the devices and the API on one port. |
-| [Devices](docs/notifications/DEVICES.md) | The harness page shows four devices side by side: a phone's Messages app, a push lock screen or notification shade, a webmail inbox, and a team chat window. Each one behaves like the real app, in a generic style with no vendor marks. |
-| [End-to-end tests](docs/notifications/END_TO_END_TESTS.md) | Assert on a text, WhatsApp message, email, push or chat message the way the user would see it. The harness UI is built to be driven by Playwright, Cypress or any WebDriver client: it says when it is ready, gives everything a test id, and puts the notification's fields on each element that shows it. |
-| [Client and in-process harness](docs/notifications/CLIENT.md) | Read what your application sent from a test, with no browser: wait for a text, pull the one-time code out of it, or check an email's HTML. Use `NotificationClient` against a running harness, or run the harness inside the test process. |
-| [Embed the UI](docs/notifications/EMBED.md) | Mount the devices inside your own page, for example as a tab of your development shell. With an in-process harness, the emulators, the harness and the UI all run in one browser tab, with no server. |
-| [HTTP API](docs/notifications/HTTP_API.md) | Every route of a running harness, its filters, and the shape of a notification. The client and the devices page use the same API. |
-| [Reference](docs/notifications/REFERENCE.md) | Every export of `@crvouga/mockingbird-notifications`, and what the harness does not show. |
+| [Run the notifications harness with a fleet](docs/notifications/RUN_AGAINST_A_FLEET.md) | The recommended way to run the notifications harness is to start it with a [fleet](../FLEETS.md) (the emulators one `mockingbird.json` runs), with one flag. It can also run next to a fleet that is already running, or next to emulators you started yourself. It finds the messaging emulators, skips everything else, and serves the devices and the API on one port. |
+| [Notification devices: phone, lock screen, inbox, chat](docs/notifications/DEVICES.md) | The [notifications harness](../NOTIFICATIONS.md) page shows each message on one of four devices, side by side. They are a phone's Messages app, a push lock screen or notification shade, a webmail inbox, and a team chat window. Each one behaves like the real app, in a generic style with no vendor marks. |
+| [Assert notifications in end-to-end tests](docs/notifications/END_TO_END_TESTS.md) | Assert on a text, WhatsApp message, email, push or chat message the way the user would see it. The harness UI is built to be driven by Playwright, Cypress or any WebDriver client: it says when it is ready, gives everything a test id, and puts the notification's fields on each element that shows it. |
+| [Notifications client and in-process harness](docs/notifications/CLIENT.md) | Read what your application sent from a test, with no browser: wait for a text, pull the one-time code out of it, or check an email's HTML. Use `NotificationClient` against a running [notifications harness](../NOTIFICATIONS.md), or run the harness inside the test process. |
+| [Embed the notifications UI in your own page](docs/notifications/EMBED.md) | Mount the notification [devices](DEVICES.md) inside your own page, for example as a tab of your development shell. With an in-process harness, the emulators, the harness and the UI all run in one browser tab, with no server. |
+| [Notifications harness HTTP API](docs/notifications/HTTP_API.md) | This page lists every route of a running notifications harness, its filters, and the shape of a notification. The client and the devices page use the same API. |
+| [Notifications harness reference](docs/notifications/REFERENCE.md) | This page lists every export of `@crvouga/mockingbird-notifications`, and what the harness does not show. |
 
 ## One contract for every HTTP service
 
@@ -367,22 +405,22 @@ Building, testing and `bun run check` need no secrets and no accounts. Live pari
 
 | Guide | |
 | --- | --- |
-| [Getting started](docs/GETTING_STARTED.md) | Run the emulators your application depends on as a fleet: one `mockingbird.json`, one command, each emulator on its own port, and one dashboard for their admin UIs and the notifications your app sends. A fleet is the recommended way to use Mockingbird; a single emulator and in-process use come after it on this page. |
-| [Fleets](docs/FLEETS.md) | A fleet is the recommended way to run Mockingbird: one `mockingbird.json`, one process, every emulator your application calls on its own port, one controller that resets and snapshots them together, and one dashboard for their admin UIs and the notifications your app sent. |
-| [Admin controls](docs/ADMIN_CONTROLS.md) | Every Mockingbird HTTP emulator answers the same controls: isolate state by key, reset it, snapshot and restore it, move the clock, inject faults, latency and timeouts, and replay all of it from a seed. They are the same on every emulator, and the same whether you set them at boot, call the admin API, or send a request header. |
-| [Notifications](docs/NOTIFICATIONS.md) | See every SMS, WhatsApp message, email, push and chat message your application sends, the way the person receiving it would: on a phone's Messages app, an iOS lock screen or Android notification shade, a webmail inbox, and a team chat window. The notifications harness reads the Twilio, Resend, FCM, SES, SNS, Customer.io, Mailosaur, Slack and Cognito emulators your app already sends through, and gives tests the same messages through a JSON API and a small client. |
-| [Why Mockingbird](docs/WHY.md) | Mockingbird is a catalog of high-fidelity emulators for public third-party APIs and databases. Each entry documents the vendor operations it supports and how to run them with your client. The project focuses on expanding that coverage and matching vendor behavior, including state changes, errors, and webhooks. |
-| [Testing and parity](docs/TESTING.md) | How every emulator is proven to behave like its vendor: differential contracts, property-based walks, and live parity against real sandboxes. |
-| [Authoring a Mockingbird service](docs/AUTHORING_A_SERVICE.md) | Build a custom HTTP emulator in your own project with the public runtime, or contribute a vendor emulator to the Mockingbird catalog. |
-| [Developing Mockingbird](docs/DEVELOPMENT.md) | Working on this repo: requirements, how the packages are layered, and the quality gates every change passes. |
-| [Design](docs/DESIGN.md) | Mockingbird is a developer toolkit for local API and database emulation. Its documentation uses neutral surfaces, clear navigation, technical examples, and explicit coverage. The project name stays Mockingbird; describe each service as an **emulator**. |
-| [Reporting issues](docs/REPORTING_ISSUES.md) | How coding agents in other projects file a GitHub issue when an emulator diverges from its oracle, lacks a feature they call, or breaks, or when they need a service emulated that the catalog does not have yet. Agents in this repository pick the issues up and resolve them. |
-| [Releasing](docs/RELEASING.md) | How packages get from `main` to npm using Trusted Publishing, without a stored npm token. |
-| [Secrets runbook](docs/SECRETS.md) | Where every credential lives, who needs it, and how to run live parity without ever holding a sandbox key: GitHub Actions repo secrets are the only secret store. |
-| [AWS implementation and oracle coverage](docs/AWS_COVERAGE.md) | The LocalStack expansion is work in progress. No new LocalStack or live AWS oracle run was performed during integration. Implemented services have local transport and state tests; scaffold packages explicitly reject vendor operations. `bun run parity` fails when no scenario exists or the local oracle is unavailable. |
-| [Dev resources](docs/DEV_RESOURCES.md) | Run an app against its emulators, then point any one third-party service at a real **non-production** resource (Stripe test mode, Junction's sandbox, your dev Resend account) without rebuilding, redeploying, or putting a credential in the browser. Production is never reachable: every credential must match a non-production allow-list you write, and known production formats are refused regardless. |
-| [Emulate coverage audit](docs/EMULATE_COVERAGE.md) | Mockingbird covers the 14 public providers in [Emulate](https://emulate.dev/) and [vercel-labs/emulate](https://github.com/vercel-labs/emulate). The comparison target is the npm package `emulate@0.12.1`, pinned in `packages/parity/package-oracle/package.json` and `bun.lock`. Licensed handler sources are pinned to commit `c77cb73e7ab525c5260dd36c04c91a54a23e7e75`; `packages/http/provider/port.json` records every source path and SHA-256 digest. |
-| [Infrastructure and orchestration emulators](docs/INFRASTRUCTURE_EMULATORS.md) | This document defines the boundaries and planned evidence for the Docker Engine, Hermes peer-run, and GitHub REST packages. |
+| [Getting started: your first test against an emulator](docs/GETTING_STARTED.md) | Install one emulator, point the vendor's own SDK at it, and run a passing test, with no Docker, no network and no vendor account. |
+| [Fleets: run every emulator from one mockingbird.json](docs/FLEETS.md) | A fleet is a set of emulators started together from one `mockingbird.json`, and it is the recommended way to run Mockingbird. One process runs every emulator your application calls on its own port, one controller resets and snapshots them together, and one dashboard shows their admin UIs and the notifications your app sent. |
+| [Admin controls: reset, snapshots, clock and faults](docs/ADMIN_CONTROLS.md) | Admin controls are the test controls every Mockingbird HTTP emulator answers: isolate state by key, reset it, snapshot and restore it, and move the clock. They also inject faults, latency and timeouts, and replay all of it from a seed. They are the same on every emulator, and the same whether you set them at boot, call the admin API, or send a request header. |
+| [Notifications harness for SMS, email and push](docs/NOTIFICATIONS.md) | The notifications harness shows every SMS, WhatsApp message, email, push and chat message your app sends, as the person receiving it would see it. It draws them on a phone's Messages app, an iOS lock screen or Android notification shade, a webmail inbox, and a team chat window. It reads the Twilio, Resend, FCM, SES, SNS, Customer.io, Mailosaur, Slack and Cognito emulators your app already sends through, and gives tests the same messages through a JSON API and a small client. |
+| [Why Mockingbird: local emulators of third-party APIs](docs/WHY.md) | Mockingbird is a catalog of high-fidelity emulators for public third-party APIs and databases. Each entry documents the vendor operations it supports and how to run them with your client. The project focuses on expanding that coverage and matching vendor behavior, including state changes, errors, and webhooks. |
+| [Testing emulators for parity with vendor APIs](docs/TESTING.md) | How every emulator is proven to behave like its vendor: differential contracts, property-based walks, and live parity against real sandboxes. |
+| [Build a custom emulator or add one to the catalog](docs/AUTHORING_A_SERVICE.md) | Build a custom HTTP emulator in your own project with the public runtime, or contribute a vendor emulator to the Mockingbird catalog. |
+| [Developing Mockingbird: setup, packages and checks](docs/DEVELOPMENT.md) | This guide covers working on the Mockingbird repository: requirements, how the packages are layered, and the quality gates every change passes. |
+| [Design guide: product language, color and components](docs/DESIGN.md) | This guide sets Mockingbird's product language, mark, color, typography, components and documentation surfaces. Mockingbird is a developer toolkit for local API and database emulation. Its documentation uses neutral surfaces, clear navigation, technical examples, and explicit coverage. The project name stays Mockingbird; describe each service as an **emulator**. |
+| [Report an emulator bug or request a new emulator](docs/REPORTING_ISSUES.md) | How coding agents in other projects report an emulator that diverges from its oracle, lacks a feature they call, or breaks, as a GitHub issue. Agents also file an issue when they need a service emulated that the catalog does not have yet. Agents in this repository pick the issues up and resolve them. |
+| [Releasing packages to npm](docs/RELEASING.md) | How packages get from `main` to npm using Trusted Publishing, without a stored npm token. |
+| [Secrets runbook: credentials and live parity](docs/SECRETS.md) | Where every credential lives, who needs it, and how to run live parity without ever holding a sandbox key. GitHub Actions repo secrets are the only secret store. |
+| [AWS emulator coverage and parity status](docs/AWS_COVERAGE.md) | This page lists the implementation status of each AWS service emulator and whether its parity with AWS is verified. The LocalStack expansion is work in progress. No new LocalStack or live AWS oracle run was performed during integration. Implemented services have local transport and state tests; scaffold packages explicitly reject vendor operations. `bun run parity` fails when no scenario exists or the local oracle is unavailable. |
+| [Dev resources: switch an emulator to a real sandbox](docs/DEV_RESOURCES.md) | Dev resources let an app that runs against its emulators point any one third-party service at a real **non-production** resource. That can be Stripe test mode, Junction's sandbox or your dev Resend account, and switching needs no rebuild, no redeploy and no credential in the browser. Production is never reachable: every credential must match a non-production allow-list you write, and known production formats are refused regardless. |
+| [Emulate coverage audit: providers and parity](docs/EMULATE_COVERAGE.md) | This audit records how Mockingbird covers the 14 public providers in [Emulate](https://emulate.dev/) and [vercel-labs/emulate](https://github.com/vercel-labs/emulate). The comparison target is the npm package `emulate@0.12.1`, pinned in `packages/parity/package-oracle/package.json` and `bun.lock`. Licensed handler sources are pinned to commit `c77cb73e7ab525c5260dd36c04c91a54a23e7e75`; `packages/http/provider/port.json` records every source path and SHA-256 digest. |
+| [Infrastructure emulators: Docker, Hermes and GitHub](docs/INFRASTRUCTURE_EMULATORS.md) | This document defines the boundaries and planned evidence for the Docker Engine, Hermes peer-run, and GitHub REST packages. |
 
 ## License
 

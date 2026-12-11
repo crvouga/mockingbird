@@ -1,6 +1,6 @@
 # @crvouga/mockingbird-service-sinch
 
-> Local emulators. Real API contracts. Part of [Mockingbird](https://github.com/crvouga/mockingbird).
+> **Sinch emulator** in isomorphic TypeScript: it runs in-process in Node, Bun, browsers, and Workers, with no Docker and no network. Part of [Mockingbird](https://mockingbird.codes), a catalog of emulators for the services your code depends on. [Docs, operation coverage and a live playground](https://mockingbird.codes/services/sinch).
 
 Emulates the Sinch SMS Verification API, OAuth client credentials, and Number Lookup v2.
 Each namespace keeps its own references, bearer tokens, lookup fixtures and SMS outbox.

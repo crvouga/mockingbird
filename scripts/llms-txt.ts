@@ -11,12 +11,14 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import {
   ADMIN_CONTROLS,
+  DEFINITION,
   FLEET,
   GUIDE_CHILDREN,
   IDENTITY,
   PITCH,
 } from "../sites/docs/src/lib/content.ts"
 import { guideInfo } from "../sites/docs/src/lib/guides.ts"
+import { FIRST_TEST } from "../sites/docs/src/lib/quick-start.ts"
 import { discoverPackages, REPO, root } from "./release/lib.ts"
 
 const RAW = `https://raw.githubusercontent.com/${REPO}/main`
@@ -89,11 +91,25 @@ for (const pkg of pkgs) {
 const body = [
   "# mockingbird",
   "",
-  `> ${IDENTITY.tagline} ${PITCH} Every HTTP emulator is a Fetch handler (\`createRuntime().fetch(request) → Promise<Response>\`) published to npm as \`@crvouga/mockingbird-service-<name>\`. Every emulator is isomorphic and runs in Node >= 22, Bun >= 1.2, browsers, and Workers.`,
+  `> ${DEFINITION} ${PITCH} Every HTTP emulator is a Fetch handler (\`createRuntime().fetch(request) → Promise<Response>\`) published to npm as \`@crvouga/mockingbird-service-<name>\`. Runtimes: Node >= 22, Bun >= 1.2, browsers, and Workers. Each emulator's page is \`${IDENTITY.docs}/services/<name>\` (markdown: \`/services/<name>.md\`).`,
   "",
-  "## Quick start: run a fleet",
+  "## Quick start: one emulator in a test",
   "",
-  `${FLEET.intro} Agents should set an application up this way too. Node >= 22.`,
+  "Install the emulator next to the vendor SDK the application already uses, hand the SDK the emulator's `fetch`, and run the test. No server, no port, no vendor account:",
+  "",
+  "```sh",
+  `npm install -D ${FIRST_TEST.packages.join(" ")}`,
+  "```",
+  "",
+  "```ts",
+  FIRST_TEST.code,
+  "```",
+  "",
+  `Run it with \`${FIRST_TEST.run}\`. Every HTTP emulator works the same way; its package README shows the SDK option to set.`,
+  "",
+  "## Several emulators: run a fleet",
+  "",
+  `${FLEET.intro} When an application calls several services at base URLs, agents should set it up this way. Node >= 22.`,
   "",
   "1. Install the fleet tool and one package per emulator the application calls:",
   "",

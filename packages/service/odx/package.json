@@ -37,14 +37,20 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/odx"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/odx#readme",
+  "homepage": "https://mockingbird.codes/services/odx",
   "keywords": [
     "mockingbird",
     "service",
     "odx",
     "optimal-dx",
     "hl7",
-    "lab-results"
+    "lab-results",
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

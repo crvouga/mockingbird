@@ -1,4 +1,4 @@
-# Latency and timeouts
+# Simulate latency and request timeouts
 
 Make responses slow, or make them never arrive. Latency is how long every request takes; a timeout holds a request and then drops it. With virtual time, the waits are spent on the mock clock and cost no test time.
 
@@ -23,7 +23,7 @@ Open `http://localhost:8787/__admin/ui#manual` for manual UI testing. Choose a m
 exact path and/or operation ID, then arm **Delay next request**, **Timeout next request**,
 or **Fail next request (503)**. The wait defaults to 3,000 milliseconds and the count to one,
 so the next retry can recover. Blank match fields target every vendor request in the current
-namespace; background requests can consume a rule. Multiple filled fields must all match.
+[namespace](NAMESPACES.md); background requests can consume a rule. Multiple filled fields must all match.
 
 Enable **Use real waits** to hold the response while you inspect your app. Virtual time
 finishes delays immediately. Each action adds a fault rule; existing rules and baseline latency

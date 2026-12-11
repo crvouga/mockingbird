@@ -37,13 +37,19 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/caretalk"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/caretalk#readme",
+  "homepage": "https://mockingbird.codes/services/caretalk",
   "keywords": [
     "mockingbird",
     "service",
     "caretalk",
     "forms",
-    "telehealth"
+    "telehealth",
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

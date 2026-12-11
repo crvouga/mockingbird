@@ -1,6 +1,6 @@
 # @crvouga/mockingbird-service-mosaic
 
-> Local emulators. Real API contracts. Part of [Mockingbird](https://github.com/crvouga/mockingbird).
+> **Mosaic Diagnostics emulator** in isomorphic TypeScript: it runs in-process in Node, Bun, browsers, and Workers, with no Docker and no network. Part of [Mockingbird](https://mockingbird.codes), a catalog of emulators for the services your code depends on. [Docs, operation coverage and a live playground](https://mockingbird.codes/services/mosaic).
 
 Emulate the Mosaic Diagnostics practitioner ordering API for patient records, sales orders,
 and lab results. The [OpenAPI contract](./openapi.yaml) uses the published v1 routes with corrections

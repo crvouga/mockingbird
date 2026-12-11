@@ -1,6 +1,6 @@
-# Notifications
+# Notifications harness for SMS, email and push
 
-See every SMS, WhatsApp message, email, push and chat message your application sends, the way the person receiving it would: on a phone's Messages app, an iOS lock screen or Android notification shade, a webmail inbox, and a team chat window. The notifications harness reads the Twilio, Resend, FCM, SES, SNS, Customer.io, Mailosaur, Slack and Cognito emulators your app already sends through, and gives tests the same messages through a JSON API and a small client.
+The notifications harness shows every SMS, WhatsApp message, email, push and chat message your app sends, as the person receiving it would see it. It draws them on a phone's Messages app, an iOS lock screen or Android notification shade, a webmail inbox, and a team chat window. It reads the Twilio, Resend, FCM, SES, SNS, Customer.io, Mailosaur, Slack and Cognito emulators your app already sends through, and gives tests the same messages through a JSON API and a small client.
 
 <!-- search: notifications harness sms text message email inbox push fcm lock screen notification shade twilio resend ses sns customer.io mailosaur slack chat channel whatsapp block kit webhook tabs one-time code otp verify e2e playwright screenshot outbox messages app webmail -->
 
@@ -17,7 +17,7 @@ npm install -D @crvouga/mockingbird-notifications
 npx mockingbird-notifications serve --manifest ready.json               # http://127.0.0.1:8790
 ```
 
-The harness only reads. It sends `GET` requests to each emulator's admin routes and never changes emulator state, so it can watch any fleet, any namespace, while your tests run. (The Emulators tab is each emulator's own admin UI, which does change state when you use it.) It is one package, `@crvouga/mockingbird-notifications`, with a CLI, a Node server, an in-process harness, a browser UI you can mount in your own page, and an HTTP client for tests.
+The harness only reads. It sends `GET` requests to each emulator's admin routes and never changes emulator state, so it can watch any fleet, any [namespace](admin-controls/NAMESPACES.md), while your tests run. (The Emulators tab is each emulator's own admin UI, which does change state when you use it.) It is one package, `@crvouga/mockingbird-notifications`, with a CLI, a Node server, an in-process harness, a browser UI you can mount in your own page, and an HTTP client for tests.
 
 ## Try it
 

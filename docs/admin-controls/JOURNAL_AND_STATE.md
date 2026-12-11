@@ -1,6 +1,6 @@
-# Journal, metrics and state
+# Request journal, metrics and stored state
 
-Three ways to see what an emulator did and what it holds: the journal lists every request it received, metrics count them, and state reads and edits the stored rows directly.
+Three ways to see what an emulator did and what it holds: the journal, metrics and state. The journal lists every request it received, metrics count them, and state reads and edits the stored rows directly.
 
 <!-- search: journal requests log history inspect assert received metrics counts unmatched state records rows collections seed data edit database admin ui debug verify called -->
 
@@ -29,7 +29,7 @@ Requests appear when they finish or fail. Status `0` means a dropped connection.
 
 ### `GET /__admin/requests`
 
-One entry per vendor request the namespace received, oldest first. Admin calls are not journaled. Bodies are never recorded.
+One entry per vendor request the [namespace](NAMESPACES.md) received, oldest first. Admin calls are not journaled. Bodies are never recorded.
 
 ```bash
 curl 'localhost:8787/__admin/requests?operationId=CreateCharge&status=503'

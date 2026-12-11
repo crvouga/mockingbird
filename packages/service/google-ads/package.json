@@ -37,13 +37,18 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/google-ads"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/google-ads#readme",
+  "homepage": "https://mockingbird.codes/services/google-ads",
   "keywords": [
     "mockingbird",
     "service",
     "google-ads",
     "ga4",
-    "testing"
+    "testing",
+    "emulator",
+    "mock",
+    "fake",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

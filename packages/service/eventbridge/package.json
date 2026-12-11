@@ -1,7 +1,7 @@
 {
   "name": "@crvouga/mockingbird-service-eventbridge",
   "version": "0.0.0-development",
-  "description": "Seeded AWS EventBridge rule and ECS target discovery with pagination.",
+  "description": "Stateful AWS EventBridge emulator: seeded rule and ECS target discovery with pagination.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -37,12 +37,17 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/eventbridge"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/eventbridge#readme",
+  "homepage": "https://mockingbird.codes/services/eventbridge",
   "keywords": [
     "mockingbird",
     "aws",
     "eventbridge",
-    "emulator"
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

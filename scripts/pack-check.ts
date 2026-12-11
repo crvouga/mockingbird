@@ -11,7 +11,7 @@
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { $ } from "bun"
-import { EPIGRAPH } from "../sites/docs/src/lib/content.ts"
+import { EPIGRAPH, serviceEpigraph } from "../sites/docs/src/lib/content.ts"
 
 const pkgDir = process.cwd()
 const errors: string[] = []
@@ -37,9 +37,12 @@ const pkg = await tryReadJson<{
   bin?: string | Record<string, string>
   repository?: { url?: string }
   publishConfig?: { access?: string; provenance?: boolean }
+  homepage?: string
+  keywords?: string[]
   mockingbird?: {
     runtime?: string
     layer?: string
+    displayName?: string
     discovery?: {
       guide?: string
       behavior?: string
@@ -170,9 +173,16 @@ if (isPublic) {
     if (!readme.startsWith(`# ${name}\n`)) {
       fail(`${name}: README.md must start with "# ${name}"`)
     }
-    if (readme.split("\n")[2] !== EPIGRAPH) {
+    // A service README opens with what it emulates and a link to its page; others share one line.
+    const displayName =
+      pkg.mockingbird?.layer === "service" ? pkg.mockingbird.displayName : undefined
+    const service = typeof displayName === "string"
+    const epigraph = service
+      ? serviceEpigraph(name.replace(/^@crvouga\/mockingbird-service-/, ""), displayName)
+      : EPIGRAPH
+    if (readme.split("\n")[2] !== epigraph) {
       fail(
-        `${name}: README.md line 3 must be the shared epigraph from sites/docs/src/lib/content.ts (${EPIGRAPH})`,
+        `${name}: README.md line 3 must be the ${service ? "service" : "shared"} epigraph from sites/docs/src/lib/content.ts (${epigraph})`,
       )
     }
     const section = (heading: string): string | null => {

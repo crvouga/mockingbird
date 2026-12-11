@@ -37,13 +37,18 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/openai"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/openai#readme",
+  "homepage": "https://mockingbird.codes/services/openai",
   "keywords": [
     "mockingbird",
     "service",
     "openai",
     "ai",
-    "testing"
+    "testing",
+    "emulator",
+    "mock",
+    "fake",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

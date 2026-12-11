@@ -1,6 +1,6 @@
 # @crvouga/mockingbird-service-s3-control
 
-> Local emulators. Real API contracts. Part of [Mockingbird](https://github.com/crvouga/mockingbird).
+> **Amazon S3 Control emulator** in isomorphic TypeScript: it runs in-process in Node, Bun, browsers, and Workers, with no Docker and no network. Part of [Mockingbird](https://mockingbird.codes), a catalog of emulators for the services your code depends on. [Docs, operation coverage and a live playground](https://mockingbird.codes/services/s3-control).
 
 Transport scaffold for Amazon S3 Control. ESM; Node 22+ or Bun 1.2+.
 

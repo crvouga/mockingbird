@@ -3,6 +3,7 @@ import catalog from "virtual:mockingbird/catalog"
 import ControlDirectory from "../../components/ControlDirectory.astro"
 import Base from "../../layouts/Base.astro"
 import { plainSummary } from "../../lib/guides.ts"
+import { breadcrumbNode } from "../../lib/structured-data.ts"
 import type { Guide } from "../../lib/types.ts"
 import { AllGuides, DocsIndexHeader, FeaturedSection, GuideSection } from "../../ui/docs-index.tsx"
 import { summarize } from "../../ui/service-card.tsx"
@@ -15,7 +16,11 @@ const sections = catalog.guides
   .filter((section) => section.pages.length > 0)
 ---
 
-<Base title="Docs" description="Guides for using, testing and contributing to Mockingbird. The same markdown GitHub renders.">
+<Base
+  title="Documentation: guides for Mockingbird emulators"
+  description="Guides for Mockingbird emulators: getting started with a first test, fleets, admin controls, notifications, testing for parity and contributing a new emulator."
+  jsonLd={[breadcrumbNode([{ name: "Docs" }])]}
+>
   <DocsIndexHeader />
   <AllGuides guides={catalog.guides.filter((g) => !g.parent).map(link)} />
   {

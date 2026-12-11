@@ -1,10 +1,11 @@
-import { KeyValueList, StatusChip } from "@crvouga/mockingbird-ui/react"
+import { KeyValueList, LoadingState, StatusChip } from "@crvouga/mockingbird-ui/react"
 import { Play } from "@gravity-ui/icons"
 import { Button, Chip, Form } from "@heroui/react"
 import { useEffect, useRef, useState } from "react"
 import {
   DataTable,
   ErrorNotice,
+  FirstLoad,
   Refresh,
   SearchSelect,
   Section,
@@ -79,12 +80,12 @@ export function SqlExplorer({ api, revision }: { api: Api; revision: number }) {
           className="w-full max-w-md"
         />
         {current && (
-          <TableBrowser
-            key={`${current.schema}.${current.name}`}
-            api={api}
-            table={current}
-            revision={revision}
-          />
+          <FirstLoad
+            id={`${current.schema}.${current.name}`}
+            fallback={<LoadingState label="Loading rows…" />}
+          >
+            <TableBrowser api={api} table={current} revision={revision} />
+          </FirstLoad>
         )}
       </Section>
       <Section title="Query runner">

@@ -1,7 +1,8 @@
 import { createRuntime as plane } from "@crvouga/mockingbird-service-plane"
 import type { Meta, StoryObj } from "@storybook/html-vite"
 import { expect, userEvent, waitFor, within } from "storybook/test"
-import { admin, choose, SHELL_SOURCES, shows } from "./admin.js"
+import { admin, choose, emulatorFetch, SHELL_SOURCES, shows } from "./admin.js"
+import { brandCatalog } from "./brand.js"
 import { fresh, store } from "./store.js"
 
 /**
@@ -58,6 +59,31 @@ StateCollection.play = async ({ canvasElement }) => {
   await shows(canvasElement, "New record")
   await choose(canvasElement, "Collection", "customers", /^Customers acct \w+ \(\d+\)$/)
   await shows(canvasElement, "alice@gmail.com")
+}
+
+/**
+ * Another collection chosen while its records are still on the way: the open collection's
+ * height is kept, a spinner over it, so the page does not jump up and back down.
+ */
+export const StateLoadingCollection: StoryObj = admin(
+  async () => {
+    const visit = await store()()
+    const forward = emulatorFetch(visit.emulator, visit.origin, await brandCatalog("stripe"))
+    return {
+      ...visit,
+      firstLoadTimeoutMs: Number.POSITIVE_INFINITY,
+      fetch: (input, init) =>
+        /\/__admin\/state\/customers\b/.test(String(input))
+          ? new Promise<Response>(() => {})
+          : forward(input, init),
+    }
+  },
+  { view: "state", ready: "New record" },
+)
+StateLoadingCollection.play = async ({ canvasElement }) => {
+  await shows(canvasElement, "New record")
+  await choose(canvasElement, "Collection", "customers", /^Customers acct \w+ \(\d+\)$/)
+  await shows(canvasElement, "Loading records")
 }
 
 /** A record opened in the editor. */

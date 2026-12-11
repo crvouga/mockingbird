@@ -1,4 +1,4 @@
-# Why Mockingbird
+# Why Mockingbird: local emulators of third-party APIs
 
 Mockingbird is a catalog of high-fidelity emulators for public third-party APIs and databases.
 Each entry documents the vendor operations it supports and how to run them with your client.
@@ -15,8 +15,9 @@ admin UIs and the notifications your app sent. Then point each official SDK at i
 In a test that can inject a `fetch`, hand the client the emulator's Fetch handler instead and no
 port is opened at all.
 
-The runtime gives development and CI the same controls: isolated namespaces, reproducible
-randomness, reset, snapshots, faults, and request journals. Exercise payment declines, rate
+The runtime gives development and CI the same [admin controls](ADMIN_CONTROLS.md): isolated
+[namespaces](admin-controls/NAMESPACES.md), reproducible randomness, reset, snapshots, faults, and
+request [journals](admin-controls/JOURNAL_AND_STATE.md). Exercise payment declines, rate
 limits, and repeated webhook deliveries using the service's documented controls.
 
 ## Stateful emulation

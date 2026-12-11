@@ -37,14 +37,20 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/sinch"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/sinch#readme",
+  "homepage": "https://mockingbird.codes/services/sinch",
   "keywords": [
     "mockingbird",
     "service",
     "sinch",
     "sms",
     "verification",
-    "number-lookup"
+    "number-lookup",
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

@@ -1,6 +1,6 @@
-# Boot
+# Boot an emulator with its starting controls
 
-An emulator starts with whatever controls you give it. That starting point is also what a reset returns to.
+An emulator starts with whatever controls you give it at boot: in code, on the command line, in the environment or in a [fleet](../FLEETS.md)'s `mockingbird.json`. That starting point is also what a [reset](RESET.md) returns to.
 
 <!-- search: boot startup start initial configuration cli flags environment variables env createRuntime createServer serve fleet mockingbird.json options -->
 
@@ -18,7 +18,7 @@ All of them take the same [control document](CONTROL_DOCUMENT.md).
 
 ## Admin page
 
-Boot is how the process starts, so the admin page does not edit it. **Overview** → [Reset namespace](RESET.md#admin-page) returns the selected namespace to that starting point.
+Boot is how the process starts, so the admin page does not edit it. **Overview** → [Reset namespace](RESET.md#admin-page) returns the selected [namespace](NAMESPACES.md) to that starting point.
 
 ## In code
 

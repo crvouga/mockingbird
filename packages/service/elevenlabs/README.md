@@ -1,6 +1,6 @@
 # @crvouga/mockingbird-service-elevenlabs
 
-> Local emulators. Real API contracts. Part of [Mockingbird](https://github.com/crvouga/mockingbird).
+> **ElevenLabs emulator** in isomorphic TypeScript: it runs in-process in Node, Bun, browsers, and Workers, with no Docker and no network. Part of [Mockingbird](https://mockingbird.codes), a catalog of emulators for the services your code depends on. [Docs, operation coverage and a live playground](https://mockingbird.codes/services/elevenlabs).
 
 Emulator of **ElevenLabs text to speech** for test suites: `POST /v1/text-to-speech/{voice_id}`
 answers with audio that really is what `output_format` says (decodable MPEG Layer III frames,

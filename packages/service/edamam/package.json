@@ -37,14 +37,20 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/edamam"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/edamam#readme",
+  "homepage": "https://mockingbird.codes/services/edamam",
   "keywords": [
     "mockingbird",
     "service",
     "edamam",
     "nutrition",
     "recipes",
-    "meal-planning"
+    "meal-planning",
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

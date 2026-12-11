@@ -37,12 +37,18 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/infisical"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/infisical#readme",
+  "homepage": "https://mockingbird.codes/services/infisical",
   "keywords": [
     "mockingbird",
     "service",
     "infisical",
-    "secrets"
+    "secrets",
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

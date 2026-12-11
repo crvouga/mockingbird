@@ -1,6 +1,6 @@
-# Namespaces
+# Namespaces: isolate state per test worker
 
-A namespace is an isolation key. Each key has its own records, clock, random streams, faults, latency, journal, metrics and snapshots, so parallel test workers share one emulator without seeing each other.
+A namespace is an isolation key that lets parallel test workers share one emulator without seeing each other. Each key has its own records, clock, random streams, faults, latency, [journal](JOURNAL_AND_STATE.md), metrics and snapshots.
 
 <!-- search: isolation isolate key tenant multi-tenant parallel workers namespace credential state isolation by key -->
 

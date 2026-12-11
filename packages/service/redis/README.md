@@ -1,6 +1,6 @@
 # @crvouga/mockingbird-service-redis
 
-> Local emulators. Real API contracts. Part of [Mockingbird](https://github.com/crvouga/mockingbird).
+> **Redis emulator** in isomorphic TypeScript: it runs in-process in Node, Bun, browsers, and Workers, with no Docker and no network. Part of [Mockingbird](https://mockingbird.codes), a catalog of emulators for the services your code depends on. [Docs, operation coverage and a live playground](https://mockingbird.codes/services/redis).
 
 In-process Redis for tests. `createRedis()` is a pure TypeScript RESP store: call commands on
 `redis.client()`, or speak RESP to the TCP server (`mockingbird-redis`, or `serve` from

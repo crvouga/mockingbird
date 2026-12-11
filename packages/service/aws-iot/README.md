@@ -1,6 +1,6 @@
 # @crvouga/mockingbird-service-aws-iot
 
-> Local emulators. Real API contracts. Part of [Mockingbird](https://github.com/crvouga/mockingbird).
+> **AWS IoT Core emulator** in isomorphic TypeScript: it runs in-process in Node, Bun, browsers, and Workers, with no Docker and no network. Part of [Mockingbird](https://mockingbird.codes), a catalog of emulators for the services your code depends on. [Docs, operation coverage and a live playground](https://mockingbird.codes/services/aws-iot).
 
 Stateful emulator of the **AWS IoT Core data plane** for test suites and local development:
 IoTDataPlane `Publish` over HTTP with Signature Version 4 verification, and the MQTT 5 message

@@ -1,0 +1,87 @@
+---
+import catalog from "virtual:mockingbird/catalog"
+import { PageHeader } from "@crvouga/mockingbird-ui/react"
+import Base from "../../layouts/Base.astro"
+import { RUNTIMES } from "../../lib/content.ts"
+import { categoryTitle } from "../../lib/meta.ts"
+import { breadcrumbNode } from "../../lib/structured-data.ts"
+import type { CategorySummary, Service } from "../../lib/types.ts"
+import { Crumbs, Section, TextLink } from "../../ui/primitives.tsx"
+import { ServiceGrid, summarize } from "../../ui/service-card.tsx"
+
+/** One page per category: its emulators, featured first, with scaffolds last. */
+export function getStaticPaths() {
+  return catalog.categories.map((category) => ({
+    params: { slug: category.slug },
+    props: {
+      category,
+      services: catalog.services
+        .filter((s) => s.category === category.slug)
+        .sort(
+          (a, b) =>
+            Number(a.scaffold) - Number(b.scaffold) ||
+            Number(b.featured) - Number(a.featured) ||
+            a.displayName.localeCompare(b.displayName),
+        ),
+    },
+  }))
+}
+
+interface Props {
+  category: CategorySummary
+  services: Service[]
+}
+const { category, services } = Astro.props
+const working = services.filter((s) => !s.scaffold)
+const scaffolds = services.filter((s) => s.scaffold)
+// The description names featured services first, then other vendors before the AWS services,
+// whose long names would fill it with one provider.
+const isAws = (s: Service) => /^(Amazon|AWS)\b/.test(s.displayName)
+const names = [...working]
+  .sort((a, b) => Number(b.featured) - Number(a.featured) || Number(isAws(a)) - Number(isAws(b)))
+  .map((s) => s.displayName)
+const listed =
+  names.length > 4
+    ? `${names.slice(0, 4).join(", ")} and ${names.length - 4} more`
+    : names.join(", ").replace(/, ([^,]*)$/, " and $1")
+const count = `${working.length} ${category.label.toLowerCase()} emulator${working.length === 1 ? "" : "s"}`
+const description = `${count} in TypeScript: ${listed}. Each runs in-process in ${RUNTIMES}, with no Docker and no network. ${category.blurb}`
+const others = catalog.categories.filter((c) => c.slug !== category.slug)
+---
+
+<Base
+  title={categoryTitle(category.label, names)}
+  description={description}
+  jsonLd={[breadcrumbNode([{ name: "Emulators", path: "/services" }, { name: `${category.label} emulators` }])]}
+>
+  <Crumbs items={[{ label: "Emulators", href: "/services" }, { label: category.label }]} />
+  <PageHeader eyebrow="Emulator category" title={`${category.label} emulators`} description={description} />
+  <Section title={count}>
+    <ServiceGrid services={working.map(summarize)} />
+  </Section>
+  {
+    scaffolds.length > 0 && (
+      <Section
+        title="Scaffolds"
+        description="These packages answer the transport, but no vendor operation is implemented yet. Each page lists what is planned."
+      >
+        <ServiceGrid services={scaffolds.map(summarize)} />
+      </Section>
+    )
+  }
+  <Section title="Other categories">
+    <ul class="m-0 flex list-none flex-wrap gap-x-5 gap-y-2 p-0 text-sm">
+      {
+        others.map((c) => (
+          <li>
+            <TextLink href={`/categories/${c.slug}`}>{c.label} emulators</TextLink>
+            <span class="text-muted"> ({c.count})</span>
+          </li>
+        ))
+      }
+    </ul>
+    <p class="mt-4 text-sm">
+      <TextLink href="/services" arrow>Search all {catalog.totals.services} emulators</TextLink>
+    </p>
+  </Section>
+</Base>

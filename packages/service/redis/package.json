@@ -1,7 +1,7 @@
 {
   "name": "@crvouga/mockingbird-service-redis",
   "version": "0.0.0-development",
-  "description": "In-process Redis RESP server for tests: strings, hashes, lists, sets, sorted sets, streams, transactions, pub/sub, and a Lua subset, with an injected clock. Not an HTTP emulator.",
+  "description": "Redis emulator for tests: an in-process RESP server with strings, hashes, lists, sets, sorted sets, streams, transactions, pub/sub, and a Lua subset, with an injected clock. Not an HTTP emulator.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -39,12 +39,17 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/redis"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/redis#readme",
+  "homepage": "https://mockingbird.codes/services/redis",
   "keywords": [
     "mockingbird",
     "redis",
     "resp",
-    "emulator"
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

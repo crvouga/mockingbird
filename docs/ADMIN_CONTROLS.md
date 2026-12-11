@@ -1,6 +1,6 @@
-# Admin controls
+# Admin controls: reset, snapshots, clock and faults
 
-Every Mockingbird HTTP emulator answers the same controls: isolate state by key, reset it, snapshot and restore it, move the clock, inject faults, latency and timeouts, and replay all of it from a seed. They are the same on every emulator, and the same whether you set them at boot, call the admin API, or send a request header.
+Admin controls are the test controls every Mockingbird HTTP emulator answers: isolate state by key, reset it, snapshot and restore it, and move the clock. They also inject faults, latency and timeouts, and replay all of it from a seed. They are the same on every emulator, and the same whether you set them at boot, call the admin API, or send a request header.
 
 <!-- search: admin controls control plane __admin snapshot restore reset clock time travel faults latency timeout namespace isolation seed deterministic headers -->
 

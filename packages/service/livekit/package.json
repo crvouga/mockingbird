@@ -46,7 +46,7 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/livekit"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/livekit#readme",
+  "homepage": "https://mockingbird.codes/services/livekit",
   "keywords": [
     "mockingbird",
     "livekit",
@@ -54,7 +54,12 @@
     "voice",
     "webrtc",
     "twirp",
-    "emulator"
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

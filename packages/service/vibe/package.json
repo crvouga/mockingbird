@@ -37,11 +37,17 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/vibe"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/vibe#readme",
+  "homepage": "https://mockingbird.codes/services/vibe",
   "keywords": [
     "mockingbird",
     "service",
-    "vibe"
+    "vibe",
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

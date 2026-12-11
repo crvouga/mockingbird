@@ -1,6 +1,6 @@
-# Reset
+# Reset an emulator to its boot state
 
-Reset returns a namespace to exactly the state it booted in: records, ids, clock, seed, faults, latency, snapshots, journal and metrics. A reset namespace cannot be told apart from a new one, which is what makes a test independent of the tests before it.
+Reset returns a [namespace](NAMESPACES.md) to exactly the state it booted in: records, ids, clock, seed, faults, latency, snapshots, [journal](JOURNAL_AND_STATE.md) and metrics. A reset namespace cannot be told apart from a new one, which is what makes a test independent of the tests before it.
 
 <!-- search: reset clear wipe clean state start over teardown beforeEach state reset -->
 

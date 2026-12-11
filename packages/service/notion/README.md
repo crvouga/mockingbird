@@ -1,6 +1,6 @@
 # @crvouga/mockingbird-service-notion
 
-> Local emulators. Real API contracts. Part of [Mockingbird](https://github.com/crvouga/mockingbird).
+> **Notion emulator** in isomorphic TypeScript: it runs in-process in Node, Bun, browsers, and Workers, with no Docker and no network. Part of [Mockingbird](https://mockingbird.codes), a catalog of emulators for the services your code depends on. [Docs, operation coverage and a live playground](https://mockingbird.codes/services/notion).
 
 WIP Notion **2022-06-28** database search, OAuth token exchange, database-parent page creation and
 block-children reads.

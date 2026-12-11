@@ -3,6 +3,7 @@ import catalog from "virtual:mockingbird/catalog"
 import GuideArticle from "../../components/GuideArticle.astro"
 import Base from "../../layouts/Base.astro"
 import { guideCanonicalPath } from "../../lib/guides.ts"
+import { articleNode, breadcrumbNode } from "../../lib/structured-data.ts"
 import type { Guide } from "../../lib/types.ts"
 
 export function getStaticPaths() {
@@ -13,14 +14,25 @@ interface Props {
   guide: Guide
 }
 const { guide } = Astro.props
+const path = guideCanonicalPath(guide.slug)
+const parent = guide.parent ? catalog.guides.find((g) => g.slug === guide.parent) : undefined
+const jsonLd = [
+  articleNode(guide, path),
+  breadcrumbNode([
+    { name: "Docs", path: "/docs" },
+    ...(parent ? [{ name: parent.title, path: `/docs/${parent.slug}` }] : []),
+    { name: guide.title },
+  ]),
+]
 ---
 
 <Base
   title={guide.title}
   description={guide.summary}
   markdown={`/docs/${guide.slug}.md`}
-  canonicalPath={guideCanonicalPath(guide.slug)}
+  canonicalPath={path}
   type="article"
+  jsonLd={jsonLd}
 >
   <GuideArticle guide={guide} repo={catalog.repo} />
 </Base>

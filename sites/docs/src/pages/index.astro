@@ -8,13 +8,17 @@ import {
   ADMIN_CONTROLS,
   AGENTS,
   CONTRACT,
+  DEFINITION,
   FLEET,
-  HEADLINE,
+  HEADLINE_SERVICES,
   NOTIFICATIONS,
-  QUICK_START,
+  RUNTIMES,
 } from "../lib/content.ts"
 import { guideSlug } from "../lib/guides.ts"
 import { inline } from "../lib/inline.ts"
+import { FIRST_TEST } from "../lib/quick-start.ts"
+import { projectNode, websiteNode } from "../lib/structured-data.ts"
+import { CodeFrame } from "../ui/code.tsx"
 import { BeforeAfter } from "../ui/landing/before-after.tsx"
 import {
   AgentDocs,
@@ -23,19 +27,31 @@ import {
   CodePanels,
   ContractTable,
   Devices,
-  FeaturedHeader,
   FeatureGrid,
   FleetSteps,
   Hero,
   Stats,
 } from "../ui/landing/landing.tsx"
 import { NotificationsDemo } from "../ui/landing/notifications-demo.tsx"
-import { QuickStartTabs } from "../ui/landing/quick-start.tsx"
-import { ButtonLink, Html, Section, TextLink } from "../ui/primitives.tsx"
+import { ButtonLink, FeatureCard, Html, Section, TextLink } from "../ui/primitives.tsx"
 import { ServiceGrid, summarize } from "../ui/service-card.tsx"
 
 const { totals } = catalog
 const featured = catalog.services.filter((s) => s.featured).map(summarize)
+const byName = new Map(catalog.services.map((s) => [s.name, s]))
+const headline = HEADLINE_SERVICES.map((name) => {
+  const s = byName.get(name)
+  if (!s) throw new Error(`HEADLINE_SERVICES names ${name}, which is not in the catalog`)
+  return { name: s.name, displayName: s.displayName, logo: s.brand.logo, parity: s.parity }
+})
+// "Emulators for Stripe, Postgres, S3, Twilio and 127 more services": the names people search.
+const shortName: Record<string, string> = { postgres: "Postgres", s3: "S3" }
+const headlineNames = headline.map((s) => shortName[s.name] ?? s.displayName)
+const title = `Emulators for ${headlineNames.join(", ")} and ${totals.services - headline.length} more services`
+const definitionHtml = inline(
+  `${DEFINITION.replace(/^Mockingbird is /, "**Mockingbird** is ")} No Docker, no network, no vendor account.`,
+)
+const firstTestHtml = await highlightSource(FIRST_TEST.code, "ts")
 const fleetConfigHtml = await highlightSource(FLEET.config, "json")
 const fleetServeHtml = await highlightSource(FLEET.serve, "bash")
 const fleetControlHtml = await highlightSource(FLEET.control, "bash")
@@ -69,47 +85,57 @@ const categories = catalog.categories.map((category) => ({
   ...category,
   members: catalog.services
     .filter((service) => service.category === category.slug)
-    .map((s) => ({ name: s.name, displayName: s.displayName, logo: s.brand.logo })),
+    .sort((a, b) => Number(a.scaffold) - Number(b.scaffold))
+    .map((s) => ({ name: s.name, displayName: s.displayName, scaffold: s.scaffold })),
 }))
+const beyond = [
+  {
+    title: "Fleets",
+    href: "#fleets",
+    html: "Run several emulators at once: one `mockingbird.json`, one command, each emulator on its own port, with one dashboard.",
+  },
+  {
+    title: "Admin controls",
+    href: "#admin-controls",
+    html: "Reset, snapshot, move the clock and inject faults on any HTTP emulator, between tests or per request.",
+  },
+  {
+    title: "Notifications",
+    href: "#notifications",
+    html: "See every SMS, email, push and chat message your app sent through the messaging emulators, on lifelike devices.",
+  },
+]
 ---
 
-<Base>
-  <Hero
-    lead={HEADLINE.lead}
-    accent={HEADLINE.accent}
-    description="Run stateful API and database emulators with your existing SDKs. Check supported operations and control test state."
-    config={{ file: FLEET.configFile, configHtml: fleetConfigHtml, serveHtml: fleetServeHtml }}
-  />
+<Base jsonLd={[websiteNode(), projectNode(totals.services)]}>
+  <Hero title={title} definitionHtml={definitionHtml} headline={headline} />
   <Stats services={totals.services} ops={totals.opsSupported} />
 
-  <Section id="quick-start" title="Run a fleet" description="One mockingbird.json starts every emulator on its own port, with one controller to reset, snapshot and namespace them together and one dashboard for their state and notifications.">
-    <div class="mb-4 max-w-4xl"><Install pkg={FLEET.packages.join(" ")} /></div>
-    <div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-2 lg:gap-10">
-      <FleetSteps steps={FLEET.steps.map((step) => ({ title: step.title, html: inline(step.body) }))} />
-      <CodePanels
-        columns={1}
-        panels={[{ label: "Control", file: "terminal", icon: "terminal", html: fleetControlHtml, ariaLabel: "Control the fleet" }]}
-      />
-    </div>
-    <div class="mt-2 flex flex-wrap gap-2.5">
-      <ButtonLink href="/docs/fleets" arrow>Fleets guide</ButtonLink>
-    </div>
+  <Section
+    id="catalog"
+    title="Browse emulators by category"
+    description={`Every emulator is its own npm package. Open one for its install command, a usage example, the operations it supports and a live playground.`}
+  >
+    <Fragment slot="actions"><TextLink href="/services" arrow>Search all {totals.services} emulators</TextLink></Fragment>
+    <div class="mb-8"><ServiceGrid services={featured} /></div>
+    <Categories categories={categories} />
   </Section>
 
   <Section
     id="in-process"
-    title="Run a checkout in process"
+    title="A passing test, in-process"
     description={{
-      html: "Pass an emulated <code>fetch</code> to the unmodified Stripe SDK. Seed PostgreSQL, write the checkout API, and place an order from a client, all in one process.",
+      html: `Install the emulator next to the SDK your app already uses, hand the SDK the emulator's <code>fetch</code>, and run the test. It runs in ${RUNTIMES} alike.`,
     }}
   >
-    <div class="mb-4 max-w-4xl"><Install pkg={QUICK_START.packages.join(" ")} /></div>
-    <QuickStartTabs client:visible steps={catalog.quickStart.steps} />
+    <div class="mb-4 max-w-4xl"><Install pkg={FIRST_TEST.packages.join(" ")} /></div>
+    <div class="max-w-4xl">
+      <CodeFrame ariaLabel="A test against the Stripe emulator" icon="file" label={FIRST_TEST.file} html={firstTestHtml} wrap />
+    </div>
     <p class="mt-3.5 text-xs leading-relaxed text-muted">
-      Save all three files next to the <code class="font-mono text-foreground">{QUICK_START.sdk}</code> SDK your app
-      already has, then run <code class="font-mono text-foreground">bun client.ts</code> or
-      <code class="font-mono text-foreground">npx tsx client.ts</code>.
-      <TextLink href="/docs/getting-started#build-a-checkout" arrow className="ml-2 text-xs">Follow the walkthrough</TextLink>
+      Run it with <code class="font-mono text-foreground">{FIRST_TEST.run}</code>. Every emulator's page shows the same
+      pattern with that service's own SDK.
+      <TextLink href="/docs/getting-started" arrow className="ml-2 text-xs">Getting started, step by step</TextLink>
     </p>
   </Section>
 
@@ -118,6 +144,30 @@ const categories = catalog.categories.map((category) => ({
     description="Live sandboxes add network latency and vendor outages to your tests. In-process emulators remove those calls."
   >
     <BeforeAfter services={figureServices} />
+  </Section>
+
+  <Section id="beyond" title="Beyond one emulator" description="Tools for whole test suites. Each is optional, and works the same for every emulator.">
+    <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+      {beyond.map((item) => <FeatureCard title={item.title} html={inline(item.html)} href={item.href} />)}
+    </div>
+  </Section>
+
+  <Section id="fleets" title="Run a fleet" description="A fleet is several emulators started from one mockingbird.json, each on its own port, with one controller to reset, snapshot and namespace them together and one dashboard for their state and notifications.">
+    <div class="mb-4 max-w-4xl"><Install pkg={FLEET.packages.join(" ")} /></div>
+    <div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-2 lg:gap-10">
+      <FleetSteps steps={FLEET.steps.map((step) => ({ title: step.title, html: inline(step.body) }))} />
+      <CodePanels
+        columns={1}
+        panels={[
+          { label: "Config", file: FLEET.configFile, icon: "file", html: fleetConfigHtml, ariaLabel: "A fleet configuration" },
+          { label: "Start", file: "terminal", icon: "terminal", html: fleetServeHtml, ariaLabel: "Start the fleet" },
+          { label: "Control", file: "terminal", icon: "terminal", html: fleetControlHtml, ariaLabel: "Control the fleet" },
+        ]}
+      />
+    </div>
+    <div class="mt-2 flex flex-wrap gap-2.5">
+      <ButtonLink href="/docs/fleets" arrow>Fleets guide</ButtonLink>
+    </div>
   </Section>
 
   <Section id="admin-controls" title="Admin controls" description={{ html: inline(ADMIN_CONTROLS.intro) }}>
@@ -147,13 +197,6 @@ const categories = catalog.categories.map((category) => ({
         <ButtonLink href="/docs/notifications" arrow>Notifications guide</ButtonLink>
       </Fragment>
     </Callout>
-  </Section>
-
-  <Section title="Emulator catalog">
-    <Fragment slot="actions"><TextLink href="/services" arrow>All {totals.services} emulators</TextLink></Fragment>
-    <FeaturedHeader />
-    <div class="mt-5 mb-8"><ServiceGrid services={featured} /></div>
-    <Categories categories={categories} />
   </Section>
 
   <Section title="HTTP emulator interface" description={{ html: inline(CONTRACT.intro) }}>

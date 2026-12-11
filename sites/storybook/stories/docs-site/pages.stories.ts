@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/html-vite"
+import { CATEGORIES } from "../../../docs/src/lib/categories.js"
 
 /**
  * The docs site (`sites/docs`, Astro): every page and page template, framed from the site itself.
@@ -22,6 +23,7 @@ export default {
       "sites/docs/src/pages/docs/[...slug].astro",
       "sites/docs/src/pages/services/index.astro",
       "sites/docs/src/pages/services/[name].astro",
+      "sites/docs/src/pages/categories/[slug].astro",
       "sites/docs/src/pages/examples/index.astro",
       "sites/docs/src/pages/examples/medical-testing.astro",
       "sites/docs/src/layouts/Base.astro",
@@ -84,7 +86,8 @@ function site(path: string, expand = true): HTMLElement {
 const at = (path: string): StoryObj => ({ render: () => site(path) })
 
 export const Home: StoryObj = at("/")
-export const QuickStartSection: StoryObj = at("/#quick-start")
+export const CatalogSection: StoryObj = at("/#catalog")
+export const FleetsSection: StoryObj = at("/#fleets")
 export const InProcessSection: StoryObj = at("/#in-process")
 export const AdminControlsSection: StoryObj = at("/#admin-controls")
 export const NotificationsSection: StoryObj = at("/#notifications")
@@ -110,6 +113,18 @@ export const Services: StoryObj = at("/services")
 export const ServicesFiltered: StoryObj = at("/services?category=payments&featured=1")
 /** The catalog's empty state: a query nothing matches. */
 export const ServicesNoMatch: StoryObj = at("/services?q=nothing-matches-this-query")
+
+/** A category's page (`categories/[slug].astro`): its emulators, scaffolds and the other categories. */
+export const Category: StoryObj<{ category: string }> = {
+  args: { category: "payments" },
+  argTypes: {
+    category: {
+      control: "select",
+      options: Object.keys(CATEGORIES),
+    },
+  },
+  render: ({ category }) => site(`/categories/${category}`),
+}
 
 /** A service's page (`services/[name].astro`); pick any emulator in Controls. */
 export const Service: StoryObj<{ service: string }> = {

@@ -1,6 +1,6 @@
-# Checkpoints and branches
+# Checkpoints and branches: read and fork past state
 
-Every successful write checkpoints the namespace. Read the namespace as it was at any checkpoint, or branch from one and take a different path, without touching the main line.
+Every successful write checkpoints the [namespace](NAMESPACES.md) it wrote to. Read the namespace as it was at any checkpoint, or branch from one and take a different path, without touching the main line.
 
 <!-- search: history timeline checkpoint branch fork checkout rewind undo what-if time travel state at -->
 

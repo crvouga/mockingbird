@@ -27,7 +27,8 @@ export const IDENTITY = {
   name: "Mockingbird",
   icon: "🐦‍⬛",
   tagline: "Local emulators. Real API contracts.",
-  note: "A catalog of high-fidelity emulators for public third-party APIs and databases.",
+  /** The social card's summary (identity/social-card.png is a screenshot of it). */
+  note: "Emulators for Stripe, Postgres, S3, Twilio, Redis and more, in TypeScript. Each runs in-process in your tests: no Docker, no network.",
   guide: `${HOME}/blob/main/docs/DESIGN.md`,
   home: HOME,
   /** Public docs site, including the service catalog at `/services`. */
@@ -45,8 +46,29 @@ export const SOCIAL_CARD = {
   alt: `${IDENTITY.name}. ${IDENTITY.tagline}`,
 }
 
-/** Opening line of every published package README. `pack:check` requires it verbatim. */
-export const EPIGRAPH = `> ${IDENTITY.tagline} Part of [${IDENTITY.name}](${IDENTITY.home}).`
+/**
+ * The one-sentence definition every surface leads with: the homepage, the README, `llms.txt`,
+ * `llms-full.txt`, `catalog.json` and every package README. Plain text, no markdown.
+ */
+export const DEFINITION =
+  "Mockingbird is a catalog of emulators for the services your code depends on (Postgres, S3, Stripe, Twilio, Redis and more), written in isomorphic TypeScript, so each one runs in-process in Node, Bun, browsers, and Workers."
+
+/** The services the homepage headline and title name, by package suffix, in that order. */
+export const HEADLINE_SERVICES = ["stripe", "postgres", "s3", "twilio"] as const
+
+/** What "isomorphic" means, for the line that follows the word. */
+export const RUNTIMES = "Node, Bun, browsers, and Workers"
+
+/** Opening line of every published package README that is not a service. `pack:check` requires it verbatim. */
+export const EPIGRAPH = `> ${IDENTITY.tagline} Part of [${IDENTITY.name}](${IDENTITY.docs}), a catalog of emulators for the services your code depends on, written in isomorphic TypeScript.`
+
+/**
+ * Opening line of a service package README (line 3): what it is, where it runs, and a link back
+ * to its page on the docs site. `pack:check` requires it verbatim, from the package's
+ * `mockingbird.displayName`.
+ */
+export const serviceEpigraph = (name: string, displayName: string): string =>
+  `> **${displayName} emulator** in isomorphic TypeScript: it runs in-process in ${RUNTIMES}, with no Docker and no network. Part of [${IDENTITY.name}](${IDENTITY.docs}), a catalog of emulators for the services your code depends on. [Docs, operation coverage and a live playground](${IDENTITY.docs}/services/${name}).`
 
 /**
  * Single toggle for the "use at your own risk" banner shown at the top of the README and every
@@ -58,7 +80,7 @@ export const RISK_DISCLAIMER = {
 }
 
 export const HEADLINE = {
-  lead: "High-fidelity",
+  lead: "In-process",
   accent: "emulators",
 }
 
@@ -99,14 +121,14 @@ export const FEATURES = [
 ] as const
 
 /**
- * The recommended way to run Mockingbird, and the quick start every doc leads with: one fleet.
- * `docs/FLEETS.md` is the guide. The same five steps open `docs/GETTING_STARTED.md`, `llms.txt`,
- * the fleet package README and each service's `DISCOVERY.md`; keep them in step with this.
+ * Several emulators at once: one fleet. `docs/FLEETS.md` is the guide. The same five steps appear
+ * in `docs/GETTING_STARTED.md` (after the first test), `llms.txt`, the fleet package README and
+ * each service's `DISCOVERY.md`; keep them in step with this.
  */
 export const FLEET = {
   title: "One config. Every emulator on its own port. One dashboard.",
   intro:
-    "A fleet is the recommended way to run Mockingbird. One `mockingbird.json` names the emulators your app needs, and one command starts each of them on its own isolated port, with one controller to reset, snapshot and namespace them together and one dashboard for every emulator's admin UI and every notification your app sent.",
+    "A fleet runs several emulators together, for an app that talks to more than one service. One `mockingbird.json` names the emulators your app needs, and one command starts each of them on its own isolated port, with one controller to reset, snapshot and namespace them together and one dashboard for every emulator's admin UI and every notification your app sent.",
   guide: "docs/FLEETS.md",
   package: "@crvouga/mockingbird-fleet",
   /** The fleet tool, then one package per emulator the config names. */

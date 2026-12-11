@@ -1,10 +1,11 @@
-import { EmptyState } from "@crvouga/mockingbird-ui/react"
+import { EmptyState, LoadingState } from "@crvouga/mockingbird-ui/react"
 import { Pencil, Plus } from "@gravity-ui/icons"
 import { Alert, Button, Chip, Form, Modal, Pagination } from "@heroui/react"
 import { useState } from "react"
 import {
   DataTable,
   ErrorNotice,
+  FirstLoad,
   Refresh,
   SearchSelect,
   Section,
@@ -76,13 +77,9 @@ export function StateExplorer({
               </Chip>
             ))}
           </div>
-          <Records
-            key={collection.name}
-            api={api}
-            collection={collection.name}
-            sql={sql}
-            revision={revision}
-          />
+          <FirstLoad id={collection.name} fallback={<LoadingState label="Loading records…" />}>
+            <Records api={api} collection={collection.name} sql={sql} revision={revision} />
+          </FirstLoad>
         </Section>
       )}
     </div>

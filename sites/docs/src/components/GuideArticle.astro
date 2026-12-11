@@ -39,6 +39,7 @@ const featured = catalog.services
 >
   {controlsGuide && (
     <Fragment slot="lead">
+      <h2 class="sr-only">Every admin control, by group</h2>
       <ControlDirectory current={guide.slug} variant={guide.parent ? "strip" : "full"} />
     </Fragment>
   )}

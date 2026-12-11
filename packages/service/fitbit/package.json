@@ -37,11 +37,17 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/fitbit"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/fitbit#readme",
+  "homepage": "https://mockingbird.codes/services/fitbit",
   "keywords": [
     "mockingbird",
     "service",
-    "fitbit"
+    "fitbit",
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

@@ -1,6 +1,6 @@
-# Reference
+# Admin controls reference: routes, headers, errors
 
-Every admin route, every control header, the error shape and how access is guarded, on one page. Each row links to the page that defines it.
+This page lists every admin route, every control header, the error shape and how access is guarded. Each row links to the page that defines it.
 
 <!-- search: reference api all routes endpoints list index cheat sheet admin key authentication access prefix errors health discovery admin page screens sidebar snapshot restore -->
 

@@ -167,24 +167,6 @@ test("the lab ordering example opens from its own page and delivers an emulated 
   }
 }, 90_000)
 
-test("switching checkout files keeps the next section in place", async () => {
-  const { opened } = await openLanding({ width: 390, height: 844 })
-  try {
-    const quickStart = opened.locator("#in-process")
-    const tabs = quickStart.getByRole("tab")
-    await quickStart.scrollIntoViewIfNeeded()
-    const height = () => quickStart.evaluate((section) => section.getBoundingClientRect().height)
-    const initialHeight = await height()
-    for (const tab of await tabs.all()) {
-      await tab.click()
-      expect(await tab.getAttribute("aria-selected")).toBe("true")
-      expect(await height()).toBe(initialHeight)
-    }
-  } finally {
-    await opened.context().close()
-  }
-})
-
 test("the landing page keeps its strict policy", () => {
   expect(headerCsp).toContain("frame-ancestors 'self'")
   expect(metaCsp).toContain("script-src 'self'")

@@ -1,7 +1,7 @@
 {
   "name": "@crvouga/mockingbird-service-checkr",
   "version": "0.0.0-development",
-  "description": "Stateful Checkr candidates, invitations, hierarchy and report reads.",
+  "description": "Stateful Checkr API emulator: candidates, invitations, hierarchy and report reads.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -37,11 +37,16 @@
     "url": "git+https://github.com/crvouga/mockingbird.git",
     "directory": "packages/service/checkr"
   },
-  "homepage": "https://github.com/crvouga/mockingbird/tree/main/packages/service/checkr#readme",
+  "homepage": "https://mockingbird.codes/services/checkr",
   "keywords": [
     "mockingbird",
     "checkr",
-    "emulator"
+    "emulator",
+    "mock",
+    "fake",
+    "testing",
+    "typescript",
+    "in-memory"
   ],
   "mockingbird": {
     "runtime": "portable",

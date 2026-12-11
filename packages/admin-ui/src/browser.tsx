@@ -32,9 +32,11 @@ import {
   Choose,
   Chrome,
   ErrorNotice,
+  FirstLoad,
   SearchSelect,
   Section,
   TextInput,
+  useHold,
   useResource,
 } from "./components.js"
 import {
@@ -135,6 +137,8 @@ function useResolvedTheme(pinned?: Theme): Theme {
 function Vendor({ config, service }: { config: AdminConfig; service: string }) {
   const runtime = useRuntime()
   const [brand, setBrand] = useState<ReturnType<typeof brandFor>>(null)
+  // The vendor line sits above the screen list: the shell waits for it rather than moving the list.
+  const settled = useHold()
   useEffect(() => {
     const controller = new AbortController()
     runtime
@@ -146,8 +150,9 @@ function Vendor({ config, service }: { config: AdminConfig; service: string }) {
         if (!controller.signal.aborted) setBrand(brandFor(service, catalog))
       })
       .catch(() => {})
+      .finally(settled)
     return () => controller.abort()
-  }, [config.brandsUrl, service, runtime])
+  }, [config.brandsUrl, service, runtime, settled])
   if (!brand) return null
   const links = [
     ["Website", brand.website],
@@ -506,7 +511,10 @@ function Workspace({ host, config }: { host: HTMLElement; config: AdminConfig })
         </>
       }
     >
-      <div>
+      <FirstLoad
+        pending={manifest.loading || namespaces.loading}
+        fallback={<LoadingState label="Loading administration…" />}
+      >
         <div
           className={narrow ? "flex flex-col gap-6" : "grid grid-cols-[14rem_minmax(0,1fr)] gap-8"}
         >
@@ -563,13 +571,16 @@ function Workspace({ host, config }: { host: HTMLElement; config: AdminConfig })
             {manifest.loading ? (
               <LoadingState label="Loading administration…" />
             ) : (
-              <div key={`${apiId}:${namespace}:${key}:${selected}`} className="min-w-0">
+              <FirstLoad
+                id={`${apiId}:${namespace}:${key}:${selected}`}
+                fallback={<LoadingState label="Loading administration…" />}
+              >
                 {content}
-              </div>
+              </FirstLoad>
             )}
           </div>
         </div>
-      </div>
+      </FirstLoad>
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
@@ -641,7 +652,9 @@ export function mountMembers(
 ): () => void {
   return mountRoot(host, env, () => (
     <Themed pinned={config.dark ? "dark" : "light"}>
-      <Members config={config} />
+      <FirstLoad fallback={<LoadingState label="Loading members…" />}>
+        <Members config={config} />
+      </FirstLoad>
     </Themed>
   ))
 }

@@ -1,6 +1,6 @@
 # @crvouga/mockingbird-service-emqx
 
-> Local emulators. Real API contracts. Part of [Mockingbird](https://github.com/crvouga/mockingbird).
+> **EMQX emulator** in isomorphic TypeScript: it runs in-process in Node, Bun, browsers, and Workers, with no Docker and no network. Part of [Mockingbird](https://mockingbird.codes), a catalog of emulators for the services your code depends on. [Docs, operation coverage and a live playground](https://mockingbird.codes/services/emqx).
 
 Stateful emulator of an **EMQX 5** MQTT broker for test suites and local development: an MQTT 5
 broker over TCP and WebSocket (`/mqtt`), EMQX's password and JWT authentication with JWT ACLs,
