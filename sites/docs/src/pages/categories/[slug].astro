@@ -34,7 +34,12 @@ interface Props {
 const { category, services } = Astro.props
 const working = services.filter((s) => !s.scaffold)
 const scaffolds = services.filter((s) => s.scaffold)
-const names = working.map((s) => s.displayName)
+// The description names featured services first, then other vendors before the AWS services,
+// whose long names would fill it with one provider.
+const isAws = (s: Service) => /^(Amazon|AWS)\b/.test(s.displayName)
+const names = [...working]
+  .sort((a, b) => Number(b.featured) - Number(a.featured) || Number(isAws(a)) - Number(isAws(b)))
+  .map((s) => s.displayName)
 const listed =
   names.length > 4
     ? `${names.slice(0, 4).join(", ")} and ${names.length - 4} more`

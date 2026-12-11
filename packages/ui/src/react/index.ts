@@ -15,6 +15,7 @@ export {
 export { Brand, type BrandProps, Logo, type LogoProps } from "./brand.js"
 export { CenteredCard, type CenteredCardProps } from "./centered-card.js"
 export { CodeBlock, type CodeBlockProps, JsonView, type JsonViewProps } from "./code-block.js"
+export { FIRST_LOAD_TIMEOUT_MS, FirstLoad, useHold } from "./first-load.js"
 export { type KeyValueItem, KeyValueList, type KeyValueListProps } from "./key-value-list.js"
 export { PageHeader, type PageHeaderProps } from "./page-header.js"
 export {

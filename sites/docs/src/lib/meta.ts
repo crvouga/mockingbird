@@ -61,11 +61,28 @@ interface ServiceMeta {
   opsSupported: number
   opsTotal: number
   scaffold: boolean
-  awsOperations: { implemented: string[] } | null
+  awsOperations: { implemented: string[]; planned?: string[] } | null
   rpcContract: boolean
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
+
+/**
+ * The operations a service can be counted by: an AWS service by the operation names its README
+ * lists (implemented and planned), any other by its vendored contract. Null when the contract
+ * lists only transport or RPC envelopes, or there is no contract (SQL engines, real servers), so
+ * totals never add envelope counts to real ones.
+ */
+export function countedOperations(
+  s: Pick<ServiceMeta, "awsOperations" | "rpcContract" | "opsSupported" | "opsTotal">,
+): { supported: number; total: number } | null {
+  if (s.awsOperations) {
+    const supported = s.awsOperations.implemented.length
+    return { supported, total: supported + (s.awsOperations.planned?.length ?? 0) }
+  }
+  if (s.opsTotal === 0 || s.rpcContract) return null
+  return { supported: s.opsSupported, total: s.opsTotal }
+}
 
 /**
  * How much of the vendor's API an emulator covers, from its coverage data: the AWS operations it

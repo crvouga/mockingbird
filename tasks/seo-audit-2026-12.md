@@ -85,31 +85,52 @@ CI does not run them.
 - **SES, SNS, KMS comparisons:** partly based on reading `src/`, not on a parity run.
 - **Persona, Healthie, Google Maps:** their READMEs mention a private consuming app.
 - **`docs/SECRETS.md`:** links to `.github/workflows/advisory.yml`, which does not exist.
-- **Categories that look wrong:** ECS and EventBridge are under communication; CloudFormation,
-  Redshift and OpenSearch under storage; aws-secrets under identity.
-- **Transport operations:** the homepage's "supported operations" stat and `/coverage` still count
-  AWS transport operations (`AwsQuery…`) and RPC contract operations. Service pages and cards now
-  use the README's AWS operation lists instead.
 
-## Decisions for the owner
+## Decisions (made 2026-12-10)
 
-1. **Comparison pages with named tools.** Candidates, from the research notes: DynamoDB Local,
-   MinIO, LocalStack, PGlite and pg-mem, sql.js, ioredis-mock, cognito-local, Emulate,
-   @medplum/mock, Checkr fake mode, PostHog bootstrap, Sentry Spotlight, Stripe CLI and
-   stripe-mock, Firebase Emulator Suite, `livekit-server --dev`, Mailpit and the Slack CLI. None
-   were written.
-2. **Scaffold pages.** The 15 scaffold service pages are `noindex`. They become indexable once
-   their package implements operations.
-3. **Recategorize** the services listed above.
-4. **The homepage operation stat and `/coverage`:** count AWS services by operation name, as the
-   service pages now do.
-5. **The GitHub repository description** (not changed; it is set outside the repo). Suggested:
-   "Emulators for Stripe, Postgres, S3, Twilio and 127 more services, in isomorphic TypeScript:
-   each runs in-process in Node, Bun, browsers and Workers. No Docker, no network."
-6. **Redirect `www.` to the apex domain** with a Cloudflare redirect rule. Today the canonical
-   covers `www.`, but both hosts answer.
-7. **The social card** (`/identity/social-card`) still shows the original tagline. Regenerate it
-   if the tagline should match the new definition.
+The owner delegated these decisions. Outcomes:
+
+1. **Comparison pages with named tools: not written.** Each would make claims about another
+   project that would need verifying against that project's current release, and would go stale
+   when it changes. The comparison on each service page is with the vendor's own sandbox or test
+   mode, which the cited vendor docs support. The candidates stay listed here for later:
+   DynamoDB Local, MinIO, LocalStack, PGlite and pg-mem, sql.js, ioredis-mock, cognito-local,
+   Emulate, @medplum/mock, Checkr fake mode, PostHog bootstrap, Sentry Spotlight, Stripe CLI and
+   stripe-mock, Firebase Emulator Suite, `livekit-server --dev`, Mailpit and the Slack CLI.
+2. **Scaffold pages stay `noindex`.** A page is indexed automatically once its package implements
+   an operation (`scaffold` in `integrations/catalog/load.ts`).
+3. **Recategorized.**
+   - Moved to infrastructure: ECS, CloudFormation, Cloud Control, Resource Groups and the
+     Resource Groups Tagging API.
+   - Moved to databases: Redshift, OpenSearch, Elasticsearch and DynamoDB Streams.
+   - Unchanged: EventBridge and Scheduler stay in communication with SNS, SQS and Kinesis
+     (messaging and events). Secrets Manager, KMS, SSM and ACM stay in identity.
+   - The blurbs for infrastructure, communication, identity and databases now describe their
+     members. The databases label is now "Database", so pages read "Database emulators". Service
+     and category URLs did not change.
+   - Category descriptions name featured services and other vendors before AWS services.
+4. **Operation totals are counted honestly.** `countedOperations` (`sites/docs/src/lib/meta.ts`)
+   counts an AWS service by the operation names in its README, any other by its contract. It skips
+   services whose contract lists only transport or RPC envelopes, and SQL engines and real servers.
+   The homepage stat ("1903 operations emulated") and `/coverage` (1903 of 2326, across the 119
+   services with an operation list) use it. `/coverage` shows "RPC contract", "SQL engine" or
+   "Real server" where there is nothing to count.
+5. **GitHub repository description and topics set** with `gh repo edit`. The description is the
+   one suggested above. The topics are emulator, mock, mock-server, fake, testing,
+   integration-testing, typescript, isomorphic, stripe, postgresql, s3, twilio, redis and aws.
+6. **`www` redirects to the apex.**
+   - A zone-level Cloudflare Single Redirect rule (`www_to_apex`) answers
+     `www.mockingbird.codes` with a 301 to the same path and query on `https://mockingbird.codes`.
+   - It was created through the Rulesets API by a one-off workflow on a temporary branch, using
+     the repository's `CLOUDFLARE_API_TOKEN`; the branch was then deleted.
+   - The zone had no redirect ruleset before, so no rule was replaced.
+   - The rule is recorded in `docs/DEVELOPMENT.md`.
+7. **Social card regenerated.**
+   - Headline: "In-process emulators".
+   - Eyebrow: "Isomorphic TypeScript".
+   - Summary: "Emulators for Stripe, Postgres, S3, Twilio, Redis and more, in TypeScript. Each runs
+     in-process in your tests: no Docker, no network."
+   - The README's bold line follows the same headline.
 
 ## Per-route inventory, before
 

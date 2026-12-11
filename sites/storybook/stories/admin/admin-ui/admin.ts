@@ -53,6 +53,8 @@ export type AdminVisit = {
   /** Answers the UI's requests in place of the emulator (a stalled or failing network). */
   fetch?: AdminEnvironment["fetch"]
   panelScript?: AdminEnvironment["panelScript"]
+  /** How long a screen waits for its first answers before it is drawn still loading. */
+  firstLoadTimeoutMs?: number
 }
 
 export type AdminOptions = {
@@ -121,11 +123,14 @@ function host(options: AdminOptions): { outer: HTMLElement; inner: HTMLElement }
   return { outer, inner }
 }
 
-/** Wait for the text a loaded screen shows, so `verify` and screenshots see real data. */
+/**
+ * Wait for the text a loaded screen shows, so `verify` and screenshots see real data. Visible
+ * text only (`innerText`): a screen is laid out, invisible, until its first requests settle.
+ */
 export async function shows(canvas: HTMLElement, text: string | RegExp): Promise<void> {
   await waitFor(
     () => {
-      const body = canvas.textContent ?? ""
+      const body = canvas.innerText ?? ""
       if (typeof text === "string" ? !body.includes(text) : !text.test(body))
         throw new Error(`The admin never showed ${String(text)}`)
     },
@@ -199,6 +204,9 @@ export function admin(
         location: { href },
         shortcutTarget: inner,
         ...(visit.panelScript !== undefined ? { panelScript: visit.panelScript } : {}),
+        ...(visit.firstLoadTimeoutMs !== undefined
+          ? { firstLoadTimeoutMs: visit.firstLoadTimeoutMs }
+          : {}),
       })
       return outer
     },

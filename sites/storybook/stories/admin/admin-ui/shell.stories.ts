@@ -74,12 +74,26 @@ Sidebar.play = async ({ canvasElement }) => {
   await shows(canvasElement, "Current time")
 }
 
-/** Waiting on the first answer from the emulator. */
+/**
+ * The first paint: until the emulator's first answers arrive, a spinner stands in for the
+ * navigation and the screen, so nothing is drawn that would move when they land.
+ */
+export const FirstPaint: StoryObj = admin(
+  async () => ({
+    ...fresh(),
+    fetch: () => new Promise<Response>(() => {}),
+    firstLoadTimeoutMs: Number.POSITIVE_INFINITY,
+  }),
+  { ready: "Loading administration" },
+)
+
+/**
+ * Still waiting on the first answer from the emulator a second later: the shell is drawn anyway,
+ * the screen still loading.
+ */
 export const Loading: StoryObj = admin(
   async () => ({ ...fresh(), fetch: () => new Promise<Response>(() => {}) }),
-  {
-    ready: "Loading administration",
-  },
+  { ready: /Connect[\s\S]*Loading administration/ },
 )
 
 /** The emulator cannot be reached: every request fails. */

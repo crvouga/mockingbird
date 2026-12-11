@@ -1,4 +1,4 @@
-import { type Status, StatusChip } from "@crvouga/mockingbird-ui/react"
+import { type Status, StatusChip, useHold } from "@crvouga/mockingbird-ui/react"
 import { Card } from "@heroui/react"
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react"
 import { message, statusLabel } from "../format.js"
@@ -7,6 +7,7 @@ export { date, message, price, statusLabel } from "../format.js"
 
 /** Ignores stale responses and keeps successful data on background refresh failure. */
 export function useResource<T>(loader: () => Promise<T>, key = "") {
+  const release = useHold()
   const latest = useRef(loader)
   latest.current = loader
   const ticket = useRef(0)
@@ -24,9 +25,12 @@ export function useResource<T>(loader: () => Promise<T>, key = "") {
     } catch (error) {
       if (ticket.current === generation) setError(message(error))
     } finally {
-      if (ticket.current === generation) setBusy(false)
+      if (ticket.current === generation) {
+        setBusy(false)
+        release()
+      }
     }
-  }, [])
+  }, [release])
   useEffect(() => {
     activeKey.current = key
     setData(null)

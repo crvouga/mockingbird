@@ -6,7 +6,7 @@
  */
 import { loaders } from "virtual:mockingbird/runtimes"
 import { createNotificationHarness, type Notification } from "@crvouga/mockingbird-notifications"
-import { type AppHandle, mountNotifications } from "@crvouga/mockingbird-notifications/ui"
+import { type AppHandle, mountNotifications, STYLES } from "@crvouga/mockingbird-notifications/ui"
 import { chipClass, methodChipClass } from "../../ui/landing/chips.ts"
 import {
   CHECKOUT_STEPS,
@@ -43,6 +43,22 @@ const createRuntimes = async (): Promise<DemoRuntimes> => {
   return Object.fromEntries(
     names.map((name, i) => [name, modules[i].createRuntime()]),
   ) as DemoRuntimes
+}
+
+/**
+ * The harness's device skins, scoped to its root class. The rest of its styling (HeroUI and the
+ * utility classes it uses) is compiled into the site's own stylesheet (`styles/app.css`): the
+ * full design-system sheet `mountNotifications` would otherwise inject lands after the site's and
+ * re-declares base utilities, which overrides the page's responsive ones and shifts the layout
+ * above the demo when it loads.
+ */
+const installSkins = () => {
+  const id = "mockingbird-notifications-styles"
+  if (document.getElementById(id)) return
+  const style = document.createElement("style")
+  style.id = id
+  style.textContent = STYLES
+  document.head.append(style)
 }
 
 /** Boot the demo inside `root` (`ui/landing/notifications-demo.tsx`). Resolves to its teardown. */
@@ -95,7 +111,9 @@ export const mountNotificationsDemo = async (root: HTMLElement): Promise<() => v
   }
 
   const mountUi = () => {
+    installSkins()
     ui = mountNotifications(host, {
+      injectStyles: false,
       harness,
       layout: layout.layout,
       scale: layout.scale,

@@ -572,7 +572,7 @@ function Workspace({ host, config }: { host: HTMLElement; config: AdminConfig })
               <LoadingState label="Loading administration…" />
             ) : (
               <FirstLoad
-                key={`${apiId}:${namespace}:${key}:${selected}`}
+                id={`${apiId}:${namespace}:${key}:${selected}`}
                 fallback={<LoadingState label="Loading administration…" />}
               >
                 {content}

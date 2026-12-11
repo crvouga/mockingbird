@@ -38,7 +38,7 @@ export function SocialCard({
       <div className="my-auto">
         <p className="mb-6 flex items-center gap-3.5 font-mono text-xl tracking-[0.14em] text-muted uppercase">
           <span aria-hidden="true" className="size-3 rounded-full bg-success" />
-          API &amp; database emulation
+          Isomorphic TypeScript
         </p>
         <h1 className="text-[96px] leading-[1.02] font-semibold tracking-[-0.045em]">
           {lead}

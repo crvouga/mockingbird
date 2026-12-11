@@ -10,6 +10,11 @@
 @source "../";
 /* The build-time markdown renderer emits the code frames of every README and guide. */
 @source "../../integrations/catalog/markdown.ts";
+/*
+ * The homepage's notifications demo mounts the harness UI without its own copy of the design
+ * system (see client/notificationsDemo/mount.ts), so its utility classes are compiled in here.
+ */
+@source "../../../../packages/notifications/src/ui";
 
 /*
  * Shiki colors each token for both themes (`--shiki-light`, `--shiki-dark`); show the one the page

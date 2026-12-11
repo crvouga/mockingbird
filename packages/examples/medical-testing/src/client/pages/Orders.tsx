@@ -626,7 +626,7 @@ export const Orders = ({
             onPress={() => void resource.refresh()}
           >
             <ArrowRotateRight className="size-4" />
-            {resource.busy ? "Refreshing…" : "Refresh"}
+            Refresh
           </Button>
         </div>
         {resource.error ? (
