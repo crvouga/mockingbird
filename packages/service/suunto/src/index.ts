@@ -115,8 +115,8 @@ export type SampleKind = (typeof SAMPLE_KINDS)[number]
 export type Sample = { subject: string; timestamp: number; entryData: Record<string, unknown> }
 export type SeedSample = {
   subject?: string
-  /** Epoch milliseconds. */
-  timestamp: number
+  /** Epoch milliseconds, or an ISO 8601 string with an offset (`Z` or `±HH:MM`). */
+  timestamp: number | string
   entryData: Record<string, unknown>
 }
 export type DailyStatistic = {
@@ -142,6 +142,17 @@ export type SuuntoAPIOptions = APIOptions & {
   dailyStatistics?: SeedDailyStatistic[]
   settings?: Partial<Settings>
 }
+
+const OFFSET_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/
+/** A seeded sample time as epoch milliseconds: a finite number, or ISO 8601 with an offset. */
+const sampleTime = (value: unknown): number | undefined => {
+  if (finite(value)) return value
+  if (typeof value !== "string" || !OFFSET_ISO.test(value)) return undefined
+  const ms = Date.parse(value)
+  return Number.isFinite(ms) ? ms : undefined
+}
+/** A sample's wire `timestamp`: ISO 8601 in UTC with milliseconds and a `+00:00` offset. */
+const isoTimestamp = (ms: number) => new Date(ms).toISOString().replace(/Z$/, "+00:00")
 
 /** Azure API Management style gateway rejection: `{statusCode, message}`. */
 export const gatewayError = (status: number, message: string) =>
@@ -363,9 +374,16 @@ export class SuuntoAPI implements FetchAPI {
 
   /** Add a 24/7 sample; a second one at the same timestamp for the same user replaces it. */
   seedSample(kind: SampleKind, seed: SeedSample): Sample {
-    if (!finite(seed.timestamp) || !isRecord(seed.entryData))
-      throw new Error("sample: timestamp (number) and entryData (object) are required")
-    const sample = { subject: seed.subject ?? this.defaultSubject(), ...seed }
+    const timestamp = sampleTime(seed.timestamp)
+    if (timestamp === undefined || !isRecord(seed.entryData))
+      throw new Error(
+        "sample: timestamp (epoch milliseconds or ISO 8601 with an offset) and entryData (object) are required",
+      )
+    const sample: Sample = {
+      subject: seed.subject ?? this.defaultSubject(),
+      timestamp,
+      entryData: seed.entryData,
+    }
     const collections = {
       sleep: this.sleepSamples,
       activity: this.activitySamples,
@@ -641,8 +659,9 @@ export class SuuntoAPI implements FetchAPI {
         .list({
           where: (s) => s.subject === subject && s.timestamp >= from && s.timestamp < to,
         })
-        .map((r) => ({ timestamp: r.value.timestamp, entryData: r.value.entryData }))
-        .sort((a, b) => a.timestamp - b.timestamp),
+        .map((r) => r.value)
+        .sort((a, b) => a.timestamp - b.timestamp)
+        .map((s) => ({ timestamp: isoTimestamp(s.timestamp), entryData: s.entryData })),
     )
   }
 

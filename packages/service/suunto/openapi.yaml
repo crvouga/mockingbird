@@ -226,8 +226,9 @@ paths:
   /247samples/sleep:
     get:
       operationId: ListSleepSamples
-      description: 'Sleep samples with timestamp in [from, to] (epoch milliseconds), oldest first, as a
-        top-level array. A window longer than the vendor limit is a 400.'
+      description: 'Sleep samples with timestamp in [from, to] (from and to are epoch milliseconds), oldest
+        first, as a top-level array; each timestamp is an ISO 8601 string with an offset. A window longer
+        than the vendor limit is a 400.'
       x-mockingbird:
         supported: true
         parity:
@@ -266,8 +267,9 @@ paths:
   /247samples/activity:
     get:
       operationId: ListActivitySamples
-      description: 'Activity samples with timestamp in [from, to] (epoch milliseconds), oldest first, as a
-        top-level array. A window longer than the vendor limit is a 400.'
+      description: 'Activity samples with timestamp in [from, to] (from and to are epoch milliseconds), oldest
+        first, as a top-level array; each timestamp is an ISO 8601 string with an offset. A window longer
+        than the vendor limit is a 400.'
       x-mockingbird:
         supported: true
         parity:
@@ -306,8 +308,9 @@ paths:
   /247samples/recovery:
     get:
       operationId: ListRecoverySamples
-      description: 'Recovery samples with timestamp in [from, to] (epoch milliseconds), oldest first, as a
-        top-level array. A window longer than the vendor limit is a 400.'
+      description: 'Recovery samples with timestamp in [from, to] (from and to are epoch milliseconds), oldest
+        first, as a top-level array; each timestamp is an ISO 8601 string with an offset. A window longer
+        than the vendor limit is a 400.'
       x-mockingbird:
         supported: true
         parity:
@@ -607,8 +610,9 @@ components:
       - entryData
       properties:
         timestamp:
-          type: integer
-          description: Epoch milliseconds
+          type: string
+          format: date-time
+          description: ISO 8601 with milliseconds and an offset, e.g. 2026-09-03T00:00:00.000+00:00
         entryData:
           type: object
           additionalProperties: true
@@ -648,8 +652,9 @@ components:
       - entryData
       properties:
         timestamp:
-          type: integer
-          description: Epoch milliseconds
+          type: string
+          format: date-time
+          description: ISO 8601 with milliseconds and an offset, e.g. 2026-09-03T00:00:00.000+00:00
         entryData:
           type: object
           additionalProperties: true
@@ -673,8 +678,9 @@ components:
       - entryData
       properties:
         timestamp:
-          type: integer
-          description: Epoch milliseconds
+          type: string
+          format: date-time
+          description: ISO 8601 with milliseconds and an offset, e.g. 2026-09-03T00:00:00.000+00:00
         entryData:
           type: object
           additionalProperties: true
