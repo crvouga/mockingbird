@@ -188,6 +188,7 @@
     "test:isolation": "bun test tests/concurrency/isolation.test.ts tests/concurrency/history-checker.test.ts"
   },
   "sideEffects": [
+    "./dist/chunk-*.js",
     "./src/serialization/codec.ts",
     "./src/schema/catalog-tables.ts",
     "./src/executor/triggers-exec.ts"
