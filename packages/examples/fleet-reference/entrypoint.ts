@@ -79,12 +79,13 @@ const stop = async () => {
     await fleet.close()
     console.log(JSON.stringify({ event: "stopped", status: "success" }))
     process.exitCode = 0
-  } catch {
+  } catch (error) {
     stopping = false
     console.error(
       JSON.stringify({
         event: "shutdown-backup",
         status: "failed",
+        error: error instanceof Error ? error.message : String(error),
         action: "fleet retained; resolve active work/storage failure, then signal again",
       }),
     )
