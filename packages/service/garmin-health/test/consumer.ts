@@ -152,6 +152,14 @@ export class GarminConsumer {
     throw new GarminError(response.status, await response.text())
   }
 
+  /** One activity by id; a 404 means it is gone, anything else that fails throws. */
+  async activity(id: string | number): Promise<Record<string, unknown> | undefined> {
+    const response = await this.api(`/wellness-api/rest/activities/${encodeURIComponent(id)}`)
+    if (response.status === 404) return undefined
+    if (!response.ok) throw new GarminError(response.status, await response.text())
+    return (await response.json()) as Record<string, unknown>
+  }
+
   /** Status only; an expired token answering 401 is tolerated. */
   async deregister(): Promise<number> {
     const response = await this.fetcher(

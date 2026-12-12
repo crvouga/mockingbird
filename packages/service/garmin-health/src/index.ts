@@ -344,6 +344,7 @@ export class GarminHealthAPI implements FetchAPI {
         RequestBackfill: (c) => this.backfill(c),
         DeleteRegistration: (c) => this.deregister(c),
         GetCallbackSummaries: (c) => this.callback(c),
+        GetActivity: (c) => this.activity(c),
       }),
     })
     this.app = this.service.app
@@ -724,6 +725,25 @@ export class GarminHealthAPI implements FetchAPI {
         userId: s.userId,
       })),
     )
+  }
+
+  /** One seeded activity of the token's user, matched on `activityId` or `summaryId`. */
+  private activity(c: OperationContext): Response {
+    const user = this.authenticate(c.request)
+    if (!user) return unauthorized()
+    const id = c.params.activityId ?? ""
+    const found = this.summaries
+      .list({ order: "oldest" })
+      .map((r) => r.value)
+      .find(
+        (s) =>
+          s.userId === user.userId &&
+          s.type === "activities" &&
+          (String(s.data.activityId ?? "") === id || String(s.data.summaryId ?? "") === id),
+      )
+    return found
+      ? jsonRes(200, { ...found.data, userId: found.userId })
+      : apiError(404, "not_found", `Unknown activity ${id}.`)
   }
 
   private deregister(c: OperationContext): Response {

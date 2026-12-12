@@ -2,9 +2,9 @@
 
 Generated from `openapi.yaml`; do not edit by hand.
 
-- operations in spec: **6**
-- supported by the emulator: **6**
-- parity enabled: **5**
+- operations in spec: **7**
+- supported by the emulator: **7**
+- parity enabled: **6**
 
 | operationId | route | emulator | parity | notes |
 | --- | --- | --- | --- | --- |
@@ -13,4 +13,5 @@ Generated from `openapi.yaml`; do not edit by hand.
 | `GetUserId` | `GET /wellness-api/rest/user/id` | ✅ supported | ✅ |  |
 | `RequestBackfill` | `GET /wellness-api/rest/backfill/{type}` | ✅ supported | ⚠️ unsafe (opt-in) |  |
 | `DeleteRegistration` | `DELETE /wellness-api/rest/user/registration` | ✅ supported | ⚠️ unsafe (opt-in) |  |
+| `GetActivity` | `GET /wellness-api/rest/activities/{activityId}` | ✅ supported | ✅ |  |
 | `GetCallbackSummaries` | `GET /wellness-api/rest/{type}` | ✅ supported | ✅ |  |
