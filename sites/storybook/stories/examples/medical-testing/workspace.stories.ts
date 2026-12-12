@@ -100,9 +100,13 @@ export const SignInFromTheEmail: StoryObj = workspace(async (page) => {
   row.click()
   const frame = await page.find<HTMLIFrameElement>('iframe[name="email-body"]')
   let link: HTMLAnchorElement | null | undefined
+  // The frame's load handler is what hands a click on the link to the app, so wait for the load,
+  // not just for the link to be parsed: a click before it would navigate the frame instead.
   for (let attempt = 0; attempt < 100 && !link; attempt += 1) {
-    link = frame.contentDocument?.querySelector<HTMLAnchorElement>('a[href*="sign-in="]')
-    if (!link) await new Promise((resolve) => setTimeout(resolve, 30))
+    const doc = frame.contentDocument
+    if (doc?.readyState === "complete")
+      link = doc.querySelector<HTMLAnchorElement>('a[href*="sign-in="]')
+    await new Promise((resolve) => setTimeout(resolve, 30))
   }
   if (!link) throw new Error("The email has no sign-in link")
   const url = new URL(link.href)
