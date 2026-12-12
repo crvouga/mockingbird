@@ -5,7 +5,7 @@
  * crvouga/mockingbird, plus every public workspace package (including one that
  * is not on npm yet). npm can only record a publisher on a package that already
  * exists, and direct `npm publish` from this repo's Release workflow needs a
- * GitHub Actions publisher for crvouga/mockingbird, workflow ci.yml, with no
+ * GitHub Actions publisher for crvouga-organization/mockingbird, workflow ci.yml, with no
  * environment and permission to publish (not stage-only). The fix is the
  * package access page.
  */
@@ -48,7 +48,7 @@ export type PackageTrust = {
 export type PublisherGap = "missing" | "stage-only" | "environment" | "not-published"
 
 const GAP_SUMMARY: Record<PublisherGap, string> = {
-  missing: `No GitHub Actions publisher for ${REPO} ${WORKFLOW_FILE}. On the access page add one and allow npm publish. Organization crvouga, repository mockingbird, workflow filename ci.yml, environment empty.`,
+  missing: `No GitHub Actions publisher for ${REPO} ${WORKFLOW_FILE}. On the access page add one and allow npm publish. Organization crvouga-organization, repository mockingbird, workflow filename ci.yml, environment empty.`,
   "stage-only":
     "GitHub Actions publisher does not allow npm publish (stage only). On the access page, allow npm publish.",
   environment:

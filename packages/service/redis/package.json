@@ -36,7 +36,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/crvouga/mockingbird.git",
+    "url": "git+https://github.com/crvouga-organization/mockingbird.git",
     "directory": "packages/service/redis"
   },
   "homepage": "https://mockingbird.codes/services/redis",
@@ -83,7 +83,7 @@
         "README.md public test controls",
         "SUPPORT.md compatibility and divergence evidence"
       ],
-      "reporting": "https://github.com/crvouga/mockingbird/blob/main/docs/REPORTING_ISSUES.md"
+      "reporting": "https://github.com/crvouga-organization/mockingbird/blob/main/docs/REPORTING_ISSUES.md"
     }
   },
   "scripts": {

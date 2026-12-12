@@ -3,7 +3,7 @@
     "mockingbird-sqlite": "./dist/socket/cli.js"
   },
   "bugs": {
-    "url": "https://github.com/crvouga/mockingbird/issues"
+    "url": "https://github.com/crvouga-organization/mockingbird/issues"
   },
   "description": "SQLite emulator: a pure TypeScript, in-memory SQLite engine with zero WASM/native dependencies.",
   "devDependencies": {
@@ -110,7 +110,7 @@
         "README.md public test controls",
         "COMPATIBILITY.md compatibility and divergence evidence"
       ],
-      "reporting": "https://github.com/crvouga/mockingbird/blob/main/docs/REPORTING_ISSUES.md"
+      "reporting": "https://github.com/crvouga-organization/mockingbird/blob/main/docs/REPORTING_ISSUES.md"
     }
   },
   "module": "./dist/index.js",
@@ -121,7 +121,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/crvouga/mockingbird.git",
+    "url": "git+https://github.com/crvouga-organization/mockingbird.git",
     "directory": "packages/service/sqlite"
   },
   "scripts": {

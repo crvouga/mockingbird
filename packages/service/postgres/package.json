@@ -3,7 +3,7 @@
     "mockingbird-postgres": "./dist/wire/cli.js"
   },
   "bugs": {
-    "url": "https://github.com/crvouga/mockingbird/issues"
+    "url": "https://github.com/crvouga-organization/mockingbird/issues"
   },
   "description": "PostgreSQL emulator: a pure TypeScript, in-memory PostgreSQL engine with zero WASM/native dependencies, for tests and the browser.",
   "devDependencies": {
@@ -128,7 +128,7 @@
         "README.md public test controls",
         "COMPATIBILITY.md compatibility and divergence evidence"
       ],
-      "reporting": "https://github.com/crvouga/mockingbird/blob/main/docs/REPORTING_ISSUES.md"
+      "reporting": "https://github.com/crvouga-organization/mockingbird/blob/main/docs/REPORTING_ISSUES.md"
     }
   },
   "module": "./dist/index.js",
@@ -139,7 +139,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/crvouga/mockingbird.git",
+    "url": "git+https://github.com/crvouga-organization/mockingbird.git",
     "directory": "packages/service/postgres"
   },
   "scripts": {

@@ -20,7 +20,7 @@ import type { WebChallenge } from "./web-auth.ts"
 const github = (overrides: TrustConfig = {}): TrustConfig => ({
   type: "github",
   permissions: ["createPackage"],
-  claims: { repository: "crvouga/mockingbird", workflow_ref: { file: "ci.yml" } },
+  claims: { repository: "crvouga-organization/mockingbird", workflow_ref: { file: "ci.yml" } },
   ...overrides,
 })
 
@@ -35,7 +35,7 @@ describe("publisherGap", () => {
         {
           type: "github",
           file: "ci.yml",
-          repository: "crvouga/mockingbird",
+          repository: "crvouga-organization/mockingbird",
           permissions: ["createPackage"],
         },
       ]),
@@ -48,7 +48,7 @@ describe("publisherGap", () => {
         {
           type: "github",
           claims: {
-            repository: "crvouga/mockingbird",
+            repository: "crvouga-organization/mockingbird",
             workflow_ref: { file: "ci.yml" },
           },
         },
@@ -61,8 +61,8 @@ describe("publisherGap", () => {
       publisherGap(true, [
         github({
           claims: {
-            repository: "crvouga/mockingbird",
-            workflow_ref: "crvouga/mockingbird/.github/workflows/ci.yml@refs/heads/main",
+            repository: "crvouga-organization/mockingbird",
+            workflow_ref: "crvouga-organization/mockingbird/.github/workflows/ci.yml@refs/heads/main",
           },
         }),
       ]),
@@ -80,7 +80,7 @@ describe("publisherGap", () => {
       publisherGap(true, [
         github({
           claims: {
-            repository: "crvouga/mockingbird",
+            repository: "crvouga-organization/mockingbird",
             workflow_ref: { file: "release.yml" },
           },
         }),
@@ -100,7 +100,7 @@ describe("publisherGap", () => {
       publisherGap(true, [
         github({
           claims: {
-            repository: "crvouga/mockingbird",
+            repository: "crvouga-organization/mockingbird",
             workflow_ref: { file: "ci.yml" },
             environment: "release",
           },
@@ -141,7 +141,7 @@ describe("trustedPublisherReport", () => {
         "",
         "trusted publisher — 4 to fix",
         "",
-        "No GitHub Actions publisher for crvouga/mockingbird ci.yml. On the access page add one and allow npm publish. Organization crvouga, repository mockingbird, workflow filename ci.yml, environment empty.",
+        "No GitHub Actions publisher for crvouga-organization/mockingbird ci.yml. On the access page add one and allow npm publish. Organization crvouga-organization, repository mockingbird, workflow filename ci.yml, environment empty.",
         accessUrl("@crvouga/mockingbird-service-fullscript"),
         "",
         "GitHub Actions publisher does not allow npm publish (stage only). On the access page, allow npm publish.",
