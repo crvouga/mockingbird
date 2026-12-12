@@ -2,9 +2,9 @@
 
 Generated from `openapi.yaml`; do not edit by hand.
 
-- operations in spec: **7**
-- supported by the emulator: **7**
-- parity enabled: **6**
+- operations in spec: **8**
+- supported by the emulator: **8**
+- parity enabled: **7**
 
 | operationId | route | emulator | parity | notes |
 | --- | --- | --- | --- | --- |
@@ -14,4 +14,5 @@ Generated from `openapi.yaml`; do not edit by hand.
 | `GetWorkout` | `GET /v3/workouts/{workoutKey}` | ✅ supported | ✅ |  |
 | `ListSleepSamples` | `GET /247samples/sleep` | ✅ supported | ✅ |  |
 | `ListActivitySamples` | `GET /247samples/activity` | ✅ supported | ✅ |  |
+| `ListRecoverySamples` | `GET /247samples/recovery` | ✅ supported | ✅ |  |
 | `ListDailyActivityStatistics` | `GET /247/daily-activity-statistics` | ✅ supported | ✅ |  |

@@ -63,7 +63,7 @@
       "docs": "https://apizone.suunto.com/how-to-start",
       "description": "Suunto Cloud API for sports watch workouts and 24/7 health samples."
     },
-    "parity": "OAuth, workouts and 24/7 sleep, activity and daily samples",
+    "parity": "OAuth, workouts and 24/7 sleep, activity, recovery and daily samples",
     "parityTier": "cold",
     "playground": {
       "headers": {
