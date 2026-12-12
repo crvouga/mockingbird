@@ -175,6 +175,7 @@ export class OuraAPI implements FetchAPI {
         OAuthToken: (c) => this.exchange(c),
         GetPersonalInfo: (c) => this.personalInfo(c),
         ListWorkout: (c) => this.list(c, "workout"),
+        GetWorkout: (c) => this.document(c, "workout", c.params.document_id ?? ""),
         ListSleep: (c) => this.list(c, "sleep"),
         ListHeartrate: (c) => this.list(c, "heartrate"),
         ListDailyActivity: (c) => this.list(c, "daily_activity"),
@@ -277,6 +278,18 @@ export class OuraAPI implements FetchAPI {
       .list({ order: "oldest" })
       .map((r) => r.value)
       .find((r) => r.collection === "personal_info" && r.userId === grant.userId)
+    return row ? jsonRes(200, row.data) : jsonRes(404, { detail: "Not Found" })
+  }
+  /** One document of a collection by its `data.id`, for the token's user (Oura's single-document routes). */
+  private document(c: OperationContext, collection: CollectionName, id: string): Response {
+    const grant = this.grants.get(bearerToken(c.request) ?? "")
+    if (!grant || grant.expiresAt <= this.now()) return unauthorized()
+    if (!grant.scopes.includes(COLLECTION_SCOPES[collection]))
+      return jsonRes(403, { detail: "Access forbidden." })
+    const row = this.records
+      .list({ order: "oldest" })
+      .map((r) => r.value)
+      .find((r) => r.collection === collection && r.userId === grant.userId && r.data.id === id)
     return row ? jsonRes(200, row.data) : jsonRes(404, { detail: "Not Found" })
   }
   private async exchange(c: OperationContext): Promise<Response> {

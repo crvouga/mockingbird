@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { createRuntime, type DataRecord, OuraAPI } from "./src/index.js"
 import { createServer } from "./src/server.js"
-import { refresh, synchronize } from "./test/consumer.js"
+import { refresh, synchronize, workout } from "./test/consumer.js"
 
 const base = "http://oura.test"
 const records: DataRecord[] = ["2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04"].map(
@@ -630,4 +630,59 @@ test("personal_info honors a forced 429 and isolates namespaces", async () => {
   const limited = await getInfo(runtime, "t1")
   expect(limited.status).toBe(429)
   expect(limited.headers.get("retry-after")).toBe("1")
+})
+test("a single workout document is the token user's record for that id", async () => {
+  const api = new OuraAPI({
+    records: [
+      ...records,
+      {
+        key: "other",
+        userId: "someone-else",
+        collection: "workout",
+        data: { id: "other-workout", day: "2026-01-02" },
+      },
+    ],
+  })
+  const fetcher = (r: Request) => api.fetch(r)
+  expect(await workout(fetcher, base, "mock_oura_token", "synthetic-workout-2")).toEqual({
+    status: 200,
+    body: records[2]?.data as Record<string, unknown>,
+  })
+  // Another user's workout and an unknown id are both a plain 404.
+  for (const id of ["other-workout", "missing"])
+    expect(await workout(fetcher, base, "mock_oura_token", id)).toEqual({
+      status: 404,
+      body: { detail: "Not Found" },
+    })
+})
+test("a single workout document needs the workout scope and a live token", async () => {
+  const api = new OuraAPI({
+    records,
+    now: () => Date.UTC(2026, 0, 1),
+    grants: [
+      {
+        token: "daily_only",
+        refreshToken: "r1",
+        clientId: "mock_client",
+        userId: "synthetic-user",
+        scopes: ["daily"],
+        expiresAt: Date.UTC(2030, 0, 1),
+      },
+      {
+        token: "expired",
+        refreshToken: "r2",
+        clientId: "mock_client",
+        userId: "synthetic-user",
+        scopes: ["workout"],
+        expiresAt: Date.UTC(2025, 0, 1),
+      },
+    ],
+  })
+  const fetcher = (r: Request) => api.fetch(r)
+  expect(await workout(fetcher, base, "daily_only", "synthetic-workout-0")).toEqual({
+    status: 403,
+    body: { detail: "Access forbidden." },
+  })
+  for (const token of ["expired", "unknown"])
+    expect((await workout(fetcher, base, token, "synthetic-workout-0")).status).toBe(401)
 })

@@ -10,6 +10,8 @@ import {
 import { document } from "./generated/openapi.js"
 import {
   accessToken,
+  SAMPLE_KINDS,
+  type SampleKind,
   type SeedDailyStatistic,
   type SeedSample,
   type SeedWorkout,
@@ -156,15 +158,13 @@ const adminRoutes = (runtime: ServiceRuntime<SuuntoAPI>): AdminRoutes => ({
   "POST /workouts": ({ body, namespace }) =>
     seeded(() => runtime.instance(namespace).seedWorkout(body as SeedWorkout), body),
   "POST /samples/:kind": ({ params, body, namespace }) =>
-    params.kind === "sleep" || params.kind === "activity"
+    (SAMPLE_KINDS as readonly string[]).includes(params.kind ?? "")
       ? seeded(
           () =>
-            runtime
-              .instance(namespace)
-              .seedSample(params.kind as "sleep" | "activity", body as SeedSample),
+            runtime.instance(namespace).seedSample(params.kind as SampleKind, body as SeedSample),
           body,
         )
-      : adminError(404, "kind is sleep or activity"),
+      : adminError(404, "kind is sleep, activity or recovery"),
   "POST /daily-statistics": ({ body, namespace }) =>
     seeded(() => runtime.instance(namespace).seedStatistic(body as SeedDailyStatistic), body),
   "POST /tokens": ({ body, namespace }) => {

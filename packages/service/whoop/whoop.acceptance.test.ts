@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { createRuntime, type DataRecord, WhoopAPI } from "./src/index.js"
 import { createServer } from "./src/server.js"
-import { refresh, synchronize } from "./test/consumer.js"
+import { refresh, synchronize, workout } from "./test/consumer.js"
 
 const base = "http://whoop.test"
 const records: DataRecord[] = [1, 2, 3, 4].map((i) => ({
@@ -556,4 +556,59 @@ test("profile/basic honors a forced 429 and isolates namespaces", async () => {
   const limited = await getProfile(runtime, "t1")
   expect(limited.status).toBe(429)
   expect(limited.headers.get("retry-after")).toBe("1")
+})
+test("get workout by id returns the token user's workout and 404s another user's or an unknown id", async () => {
+  const api = new WhoopAPI({
+    records: [
+      ...records,
+      {
+        key: "other",
+        userId: "someone-else",
+        collection: "workout",
+        data: { ...records[0]?.data, id: "00000000-0000-4000-8000-000000000099" },
+      },
+    ],
+  })
+  const fetcher = (r: Request) => api.fetch(r)
+  expect(await workout(fetcher, base, "mock_whoop_token", records[2]?.data.id as string)).toEqual({
+    status: 200,
+    body: records[2]?.data as Record<string, unknown>,
+  })
+  for (const id of ["00000000-0000-4000-8000-000000000099", "00000000-0000-4000-8000-0000000000ff"])
+    expect((await workout(fetcher, base, "mock_whoop_token", id)).status).toBe(404)
+})
+test("get workout by id needs read:workout and a live token, like the collection", async () => {
+  const api = new WhoopAPI({
+    records,
+    now: () => Date.UTC(2026, 0, 1),
+    grants: [
+      {
+        token: "sleep_only",
+        refreshToken: "",
+        clientId: "mock_client",
+        userId: "synthetic-user",
+        scopes: ["read:sleep"],
+        expiresAt: Date.UTC(2030, 0, 1),
+      },
+      {
+        token: "expired",
+        refreshToken: "",
+        clientId: "mock_client",
+        userId: "synthetic-user",
+        scopes: ["read:workout"],
+        expiresAt: Date.UTC(2025, 0, 1),
+      },
+    ],
+  })
+  const fetcher = (r: Request) => api.fetch(r),
+    id = records[0]?.data.id as string
+  expect(await workout(fetcher, base, "sleep_only", id)).toEqual({
+    status: 403,
+    body: { detail: "Access forbidden." },
+  })
+  for (const token of ["expired", "unknown"])
+    expect(await workout(fetcher, base, token, id)).toEqual({
+      status: 401,
+      body: { message: "Unauthorized" },
+    })
 })

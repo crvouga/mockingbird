@@ -42,3 +42,17 @@ export const refresh = (
       }),
     }),
   )
+// Open Wearables reads one workout by id after a webhook or to fill in a summary.
+export const workout = async (
+  fetcher: (request: Request) => Promise<Response>,
+  base: string,
+  token: string,
+  id: string,
+) => {
+  const response = await fetcher(
+    new Request(`${base}/v2/usercollection/workout/${encodeURIComponent(id)}`, {
+      headers: { authorization: `Bearer ${token}` },
+    }),
+  )
+  return { status: response.status, body: (await response.json()) as Record<string, unknown> }
+}

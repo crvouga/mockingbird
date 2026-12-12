@@ -57,6 +57,10 @@ const seeds: SuuntoAPIOptions = {
     { timestamp: T0 + 4 * DAY, entryData: { HR: 61, StepCount: 12 } },
     { timestamp: T0 + 2 * DAY, entryData: { HR: 58 } },
   ],
+  recoverySamples: [
+    { timestamp: T0 + 6 * DAY, entryData: { Balance: 0.42, StressState: 2 } },
+    { timestamp: T0 + 1 * DAY, entryData: { Balance: 0.91, StressState: 0 } },
+  ],
   dailyStatistics: [
     { name: "stepcount", time: "2026-09-02T00:00:00+00:00", value: 8000 },
     { name: "stepcount", time: "2026-09-03T00:00:00+00:00", value: 9100 },
@@ -449,6 +453,18 @@ describe("8-10 24/7 samples", () => {
     expect(samples[1]?.entryData).toEqual({ HR: 61, StepCount: 12 })
   })
 
+  test("recovery: a top-level array in timestamp order, the same window rule", async () => {
+    const consumer = setup().make({ accessToken: DEFAULT_ACCESS_TOKEN })
+    const samples = await consumer.recovery(...range)
+    expect(samples).toEqual([
+      { timestamp: T0 + 1 * DAY, entryData: { Balance: 0.91, StressState: 0 } },
+      { timestamp: T0 + 6 * DAY, entryData: { Balance: 0.42, StressState: 2 } },
+    ])
+    // `to` is exclusive and `from` inclusive, as for sleep and activity.
+    expect(await consumer.recovery(T0 + 1 * DAY, T0 + 6 * DAY)).toHaveLength(1)
+    expect(await consumer.recovery(T0 + 7 * DAY, T0 + 9 * DAY)).toEqual([])
+  })
+
   test("daily statistics: one entry per Name with Sources[].Samples[]", async () => {
     const ctx = setup()
     const consumer = ctx.make({ accessToken: DEFAULT_ACCESS_TOKEN })
@@ -506,6 +522,8 @@ describe("8-10 24/7 samples", () => {
       ["/247samples/sleep", {}],
       ["/247samples/sleep", { from: "a", to: "b" }],
       ["/247samples/activity", { from: String(T0 + DAY), to: String(T0) }],
+      ["/247samples/recovery", {}],
+      ["/247samples/recovery", { from: String(T0 + DAY), to: String(T0) }],
       ["/247/daily-activity-statistics", { startdate: "2026-09-01" }],
       ["/247/daily-activity-statistics", { startdate: "yesterday", enddate: "today" }],
     ] as const) {
@@ -522,8 +540,9 @@ describe("11 window limit", () => {
     // The consumer chunked at 40 days here, past the 28-day limit.
     expect(await consumer.sleep(T0, T0 + 40 * DAY, 40)).toEqual([])
     expect(await consumer.activity(T0, T0 + 40 * DAY, 40)).toEqual([])
+    expect(await consumer.recovery(T0, T0 + 40 * DAY, 40)).toEqual([])
     expect(await consumer.dailyStatistics(T0, T0 + 40 * DAY, 40)).toEqual([])
-    expect(consumer.skipped.map((e) => e.status)).toEqual([400, 400, 400])
+    expect(consumer.skipped.map((e) => e.status)).toEqual([400, 400, 400, 400])
     expect(consumer.skipped[0]?.body).toMatchObject({ error: expect.stringContaining("28 days") })
   })
 
@@ -667,7 +686,19 @@ describe("15 namespaces", () => {
     ).toBe(201)
     expect(await consumer("a").workouts()).toHaveLength(4)
     expect(await consumer("b").workouts()).toHaveLength(3)
+    expect(
+      (await post("/__admin/samples/recovery", { timestamp: T0 + DAY, entryData: { Balance: 1 } }))
+        .status,
+    ).toBe(201)
+    expect((await post("/__admin/samples/heart", { timestamp: T0, entryData: {} })).status).toBe(
+      404,
+    )
     expect(await consumer("a").sleep(T0, T0 + 10 * DAY)).toHaveLength(3)
+    expect(await consumer("a").recovery(T0, T0 + 10 * DAY)).toHaveLength(2)
+    expect(await consumer("b").recovery(T0, T0 + 10 * DAY)).toEqual([
+      { timestamp: T0 + 1 * DAY, entryData: { Balance: 0.91, StressState: 0 } },
+      { timestamp: T0 + 6 * DAY, entryData: { Balance: 0.42, StressState: 2 } },
+    ])
     expect(await consumer("b").sleep(T0, T0 + 10 * DAY)).toHaveLength(2)
     await call("b", "/__admin/reset", { method: "POST" })
     expect(await consumer("a").workouts()).toHaveLength(4)

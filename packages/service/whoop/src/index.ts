@@ -169,6 +169,7 @@ export class WhoopAPI implements FetchAPI {
         OAuthToken: (c) => this.exchange(c),
         GetProfileBasic: (c) => this.profile(c),
         ListWorkout: (c) => this.list(c, "workout"),
+        GetWorkoutById: (c) => this.byId(c, "workout", c.params.workoutId ?? ""),
         ListSleep: (c) => this.list(c, "sleep"),
         ListRecovery: (c) => this.list(c, "recovery"),
         ListCycle: (c) => this.list(c, "cycle"),
@@ -266,6 +267,18 @@ export class WhoopAPI implements FetchAPI {
       .list({ order: "oldest" })
       .map((r) => r.value)
       .find((r) => r.collection === "profile" && r.userId === grant.userId)
+    return row ? jsonRes(200, row.data) : jsonRes(404, { detail: "Not Found" })
+  }
+  /** One record of a collection by its `data.id`, for the token's user. */
+  private byId(c: OperationContext, collection: CollectionName, id: string): Response {
+    const grant = this.grants.get(bearerToken(c.request) ?? "")
+    if (!grant || grant.expiresAt <= this.now()) return unauthorized()
+    if (!grant.scopes.includes(COLLECTION_SCOPES[collection]))
+      return jsonRes(403, { detail: "Access forbidden." })
+    const row = this.records
+      .list({ order: "oldest" })
+      .map((r) => r.value)
+      .find((r) => r.collection === collection && r.userId === grant.userId && r.data.id === id)
     return row ? jsonRes(200, row.data) : jsonRes(404, { detail: "Not Found" })
   }
   private async exchange(c: OperationContext): Promise<Response> {

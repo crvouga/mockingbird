@@ -50,7 +50,7 @@ consumer-side workaround.
 
 ## Parity and oracle
 
-- Declared parity surface: **OAuth, workouts and 24/7 sleep, activity and daily samples**.
+- Declared parity surface: **OAuth, workouts and 24/7 sleep, activity, recovery and daily samples**.
 - Parity tier: **cold** (the repository controls when live checks run).
 - Oracle: **Live vendor API or sandbox**.
 - Repository command: `bun run parity:service -- suunto`.

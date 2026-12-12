@@ -137,6 +137,118 @@
         }
       }
     },
+    "/developer/v2/activity/workout/{workoutId}": {
+      "get": {
+        "tags": [
+          "Workout"
+        ],
+        "description": "Get the workout for the specified ID",
+        "operationId": "GetWorkoutById",
+        "parameters": [
+          {
+            "name": "workoutId",
+            "in": "path",
+            "description": "ID of the workout to retrieve",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "ecfc6a15-4661-442f-a9a4-f160dd7afae8"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkoutV2"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Provider error (preset body is a scripted fixture)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Provider error (preset body is a scripted fixture)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Provider error (preset body is a scripted fixture)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No workout with that id for the user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Provider error (preset body is a scripted fixture)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Provider error (preset body is a scripted fixture)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth": [
+              "read:workout"
+            ]
+          }
+        ],
+        "x-mockingbird": {
+          "parity": {
+            "safe": true
+          }
+        }
+      }
+    },
     "/developer/v2/activity/sleep": {
       "get": {
         "tags": [

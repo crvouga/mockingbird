@@ -4,7 +4,7 @@ info:
   version: '1'
   description: |
     The Fitbit legacy Web API subset a scheduled health sync calls: OAuth 2.0 authorization code
-    with PKCE (authorize, token, refresh, revoke), the profile, the activity log list, the sleep
+    with PKCE (authorize, token, refresh, revoke), the profile, the activity log list, one activity log by id, the sleep
     log by date and the daily activity summary. Vendor reference:
     https://dev.fitbit.com/build/reference/web-api/. The vendor documents support for the legacy
     API ending 2026-09-30; error envelopes the reference does not pin down are documented best
@@ -224,6 +224,40 @@ paths:
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
+  /1/user/{userId}/activities/{logId}.json:
+    get:
+      operationId: GetActivityLog
+      summary: One activity log entry of the user by its logId
+      x-mockingbird:
+        supported: true
+        parity: { enabled: true, safe: true }
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - name: logId
+          in: path
+          required: true
+          description: The activity log id (`logId` in the activity list)
+          schema: { type: string, minLength: 1, example: '1001' }
+      responses:
+        '200':
+          description: The activity log entry
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [activityLog]
+                properties:
+                  activityLog:
+                    type: object
+                    required: [logId, startTime]
+                    properties:
+                      logId: { type: integer }
+                      startTime: { type: string }
+                    additionalProperties: true
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
   /1/user/{userId}/sleep/date/{date}.json:
     get:
       operationId: GetSleepByDate

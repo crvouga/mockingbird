@@ -7,6 +7,7 @@ import {
 } from "./src/index.js"
 import { createServer } from "./src/server.js"
 import {
+  activityLog,
   authorizeUrl,
   type Config,
   consent,
@@ -406,6 +407,67 @@ describe("5-6. activity list pagination", () => {
         ((await response.json()) as { errors: { errorType: string }[] }).errors[0]?.errorType,
       ).toBe("validation")
     }
+  })
+})
+
+describe("activity log by id", () => {
+  test("returns the seeded log of the authorized user, with - or the encoded id", async () => {
+    const { fetcher } = setup()
+    const tokens = await login(fetcher)
+    const seeded = activityLogs.find((a) => a.log.logId === 1003)?.log
+    const found = await activityLog(fetcher, config, tokens.access, 1003)
+    expect(found).toEqual({ status: 200, log: seeded as Record<string, unknown> })
+    const byId = await get(fetcher, config, tokens.access, "/1/user/ABC123/activities/1003.json")
+    expect(await byId.json()).toEqual({ activityLog: seeded })
+  })
+
+  test("an unknown or another user's log is 404; list.json and date/{date}.json still route", async () => {
+    const { fetcher } = setup({
+      users: [{ encodedId: "ABC123" }, { encodedId: "XYZ789" }],
+      activityLogs: [
+        ...activityLogs,
+        { userId: "XYZ789", log: { logId: 5000, startTime: "2026-09-02T08:00:00.000" } },
+      ],
+    })
+    const tokens = await login(fetcher)
+    for (const id of [5000, 999999, "abc"]) {
+      const response = await get(fetcher, config, tokens.access, `/1/user/-/activities/${id}.json`)
+      expect(response.status).toBe(404)
+      expect(await response.json()).toMatchObject({
+        errors: [{ errorType: "not_found" }],
+        success: false,
+      })
+    }
+    expect(
+      (
+        await get(
+          fetcher,
+          config,
+          tokens.access,
+          "/1/user/-/activities/list.json?afterDate=2026-09-01&sort=asc&limit=20&offset=0",
+        )
+      ).status,
+    ).toBe(200)
+    const day = await get(
+      fetcher,
+      config,
+      tokens.access,
+      "/1/user/-/activities/date/2026-09-10.json",
+    )
+    expect(await day.json()).toMatchObject({ summary: { steps: 9876 } })
+  })
+
+  test("needs the activity scope and the token's own user", async () => {
+    const { fetcher } = setup()
+    const tokens = await login(fetcher, "profile sleep")
+    const scoped = await get(fetcher, config, tokens.access, "/1/user/-/activities/1003.json")
+    expect(scoped.status).toBe(403)
+    expect(await scoped.json()).toMatchObject({ errors: [{ errorType: "insufficient_scope" }] })
+    const full = await login(fetcher)
+    expect(
+      (await get(fetcher, config, full.access, "/1/user/XYZ789/activities/1003.json")).status,
+    ).toBe(403)
+    expect((await get(fetcher, config, "nope", "/1/user/-/activities/1003.json")).status).toBe(401)
   })
 })
 

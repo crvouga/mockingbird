@@ -148,6 +148,34 @@ paths:
       x-mockingbird:
         supported: true
         parity: { enabled: true, safe: false }
+  /wellness-api/rest/activities/{activityId}:
+    get:
+      operationId: GetActivity
+      summary: One activity summary of the token's user, by its activityId (or summaryId)
+      parameters:
+        - { name: activityId, in: path, required: true, schema: { type: string, example: '9001' } }
+      responses:
+        '200':
+          description: The activity summary as seeded, plus userId
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [userId]
+                properties:
+                  userId: { type: string }
+                  summaryId: { type: string }
+                  activityId: { type: [integer, string] }
+                additionalProperties: true
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: No activity with that id for the user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+      x-mockingbird:
+        supported: true
+        parity: { enabled: true, safe: true }
   /wellness-api/rest/{type}:
     get:
       operationId: GetCallbackSummaries

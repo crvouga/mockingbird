@@ -238,6 +238,14 @@ export class SuuntoClient {
     )
   }
 
+  recovery(from: number, to: number, days = 20) {
+    return this.chunked<{ timestamp: number; entryData: Record<string, unknown> }>(
+      "/247samples/recovery",
+      (a, b) => ({ from: String(a), to: String(b) }),
+      windows(from, to, days),
+    )
+  }
+
   dailyStatistics(from: number, to: number, days = 14) {
     return this.chunked<{
       Name: string

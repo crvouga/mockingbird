@@ -109,6 +109,9 @@ export type Workout = {
 }
 /** A workout to seed: `subject` defaults to the first user, `modifiedAt` to `stopTime`. */
 export type SeedWorkout = WorkoutFields & { subject?: string; modifiedAt?: number }
+/** The 24/7 sample families: `/247samples/{sleep,activity,recovery}`. */
+export const SAMPLE_KINDS = ["sleep", "activity", "recovery"] as const
+export type SampleKind = (typeof SAMPLE_KINDS)[number]
 export type Sample = { subject: string; timestamp: number; entryData: Record<string, unknown> }
 export type SeedSample = {
   subject?: string
@@ -135,6 +138,7 @@ export type SuuntoAPIOptions = APIOptions & {
   workouts?: SeedWorkout[]
   sleepSamples?: SeedSample[]
   activitySamples?: SeedSample[]
+  recoverySamples?: SeedSample[]
   dailyStatistics?: SeedDailyStatistic[]
   settings?: Partial<Settings>
 }
@@ -219,6 +223,7 @@ export class SuuntoAPI implements FetchAPI {
   readonly workouts: Collection<Workout>
   readonly sleepSamples: Collection<Sample>
   readonly activitySamples: Collection<Sample>
+  readonly recoverySamples: Collection<Sample>
   readonly dailyStatistics: Collection<DailyStatistic>
   readonly settings: Collection<Settings>
   private readonly initialized: Collection<{ value: boolean }>
@@ -231,6 +236,7 @@ export class SuuntoAPI implements FetchAPI {
     workouts: SeedWorkout[]
     sleepSamples: SeedSample[]
     activitySamples: SeedSample[]
+    recoverySamples: SeedSample[]
     dailyStatistics: SeedDailyStatistic[]
     settings: Partial<Settings>
   }
@@ -247,6 +253,7 @@ export class SuuntoAPI implements FetchAPI {
     this.workouts = new Collection(sqlite, namespace, "workouts")
     this.sleepSamples = new Collection(sqlite, namespace, "sleep_samples")
     this.activitySamples = new Collection(sqlite, namespace, "activity_samples")
+    this.recoverySamples = new Collection(sqlite, namespace, "recovery_samples")
     this.dailyStatistics = new Collection(sqlite, namespace, "daily_statistics")
     this.settings = new Collection(sqlite, namespace, "settings")
     this.initialized = new Collection(sqlite, namespace, "initialized")
@@ -257,6 +264,7 @@ export class SuuntoAPI implements FetchAPI {
       workouts: options.workouts ?? [],
       sleepSamples: options.sleepSamples ?? [],
       activitySamples: options.activitySamples ?? [],
+      recoverySamples: options.recoverySamples ?? [],
       dailyStatistics: options.dailyStatistics ?? [],
       settings: options.settings ?? {},
     })
@@ -278,6 +286,7 @@ export class SuuntoAPI implements FetchAPI {
         GetWorkout: (c) => this.getWorkout(c),
         ListSleepSamples: (c) => this.listSamples(c, this.sleepSamples),
         ListActivitySamples: (c) => this.listSamples(c, this.activitySamples),
+        ListRecoverySamples: (c) => this.listSamples(c, this.recoverySamples),
         ListDailyActivityStatistics: (c) => this.listStatistics(c),
       }),
     })
@@ -307,6 +316,7 @@ export class SuuntoAPI implements FetchAPI {
     for (const workout of this.fixtures.workouts) this.seedWorkout(workout)
     for (const sample of this.fixtures.sleepSamples) this.seedSample("sleep", sample)
     for (const sample of this.fixtures.activitySamples) this.seedSample("activity", sample)
+    for (const sample of this.fixtures.recoverySamples) this.seedSample("recovery", sample)
     for (const stat of this.fixtures.dailyStatistics) this.seedStatistic(stat)
     this.initialized.insert("seed", { value: true })
   }
@@ -352,14 +362,16 @@ export class SuuntoAPI implements FetchAPI {
   }
 
   /** Add a 24/7 sample; a second one at the same timestamp for the same user replaces it. */
-  seedSample(kind: "sleep" | "activity", seed: SeedSample): Sample {
+  seedSample(kind: SampleKind, seed: SeedSample): Sample {
     if (!finite(seed.timestamp) || !isRecord(seed.entryData))
       throw new Error("sample: timestamp (number) and entryData (object) are required")
     const sample = { subject: seed.subject ?? this.defaultSubject(), ...seed }
-    ;(kind === "sleep" ? this.sleepSamples : this.activitySamples).insert(
-      `${sample.subject}:${sample.timestamp}`,
-      sample,
-    )
+    const collections = {
+      sleep: this.sleepSamples,
+      activity: this.activitySamples,
+      recovery: this.recoverySamples,
+    }
+    collections[kind].insert(`${sample.subject}:${sample.timestamp}`, sample)
     return sample
   }
 

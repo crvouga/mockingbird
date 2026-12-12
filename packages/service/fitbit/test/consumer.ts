@@ -187,3 +187,17 @@ export const syncSummaries = async (
   }
   return { status: 200, summaries }
 }
+
+/** One activity log by its logId, for the authorized user ("-"); undefined when it is not found. */
+export const activityLog = async (
+  fetcher: Fetcher,
+  config: Config,
+  accessToken: string,
+  logId: number | string,
+) => {
+  const response = await get(fetcher, config, accessToken, `/1/user/-/activities/${logId}.json`)
+  if (response.status === 404) return { status: 404, log: undefined }
+  if (!response.ok) return { status: response.status, log: undefined }
+  const body = (await response.json()) as { activityLog: Record<string, unknown> }
+  return { status: 200, log: body.activityLog }
+}

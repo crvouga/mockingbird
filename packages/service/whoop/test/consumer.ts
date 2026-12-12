@@ -46,3 +46,17 @@ export const refresh = (
       }),
     }),
   )
+// Open Wearables reads one workout by id (WHOOP "Get Workout By ID").
+export const workout = async (
+  fetcher: (request: Request) => Promise<Response>,
+  base: string,
+  token: string,
+  id: string,
+) => {
+  const response = await fetcher(
+    new Request(`${base}/developer/v2/activity/workout/${encodeURIComponent(id)}`, {
+      headers: { authorization: `Bearer ${token}` },
+    }),
+  )
+  return { status: response.status, body: (await response.json()) as Record<string, unknown> }
+}

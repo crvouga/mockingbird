@@ -29,6 +29,7 @@ const seeds: SuuntoAPIOptions = {
   workouts: [workout(1001, 1), workout(1002, 5), workout(1003, 9)],
   sleepSamples: [{ timestamp: T0 + 2 * DAY, entryData: { Duration: 27000 } }],
   activitySamples: [{ timestamp: T0 + 2 * DAY, entryData: { HR: 58 } }],
+  recoverySamples: [{ timestamp: T0 + 2 * DAY, entryData: { Balance: 0.8, StressState: 1 } }],
   dailyStatistics: [{ name: "stepcount", time: "2026-09-02T00:00:00+00:00", value: 8000 }],
 }
 const create = () => new SuuntoAPI(seeds)

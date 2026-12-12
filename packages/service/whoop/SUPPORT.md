@@ -2,13 +2,14 @@
 
 Generated from `openapi.yaml`; do not edit by hand.
 
-- operations in spec: **7**
-- supported by the emulator: **7**
-- parity enabled: **7**
+- operations in spec: **8**
+- supported by the emulator: **8**
+- parity enabled: **8**
 
 | operationId | route | emulator | parity | notes |
 | --- | --- | --- | --- | --- |
 | `ListWorkout` | `GET /developer/v2/activity/workout` | ✅ supported | ✅ |  |
+| `GetWorkoutById` | `GET /developer/v2/activity/workout/{workoutId}` | ✅ supported | ✅ |  |
 | `ListSleep` | `GET /developer/v2/activity/sleep` | ✅ supported | ✅ |  |
 | `ListRecovery` | `GET /developer/v2/recovery` | ✅ supported | ✅ |  |
 | `ListCycle` | `GET /developer/v2/cycle` | ✅ supported | ✅ |  |

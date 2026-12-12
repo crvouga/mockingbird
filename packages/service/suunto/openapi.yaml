@@ -3,7 +3,7 @@ info:
   title: Suunto Cloud API (Mockingbird subset)
   description: 'Stateful emulator subset of the Suunto Cloud API: the OAuth 2.0 authorization-code flow
     (authorize, token with authorization_code and refresh_token grants), workouts, and the 24/7 sleep,
-    activity and daily-statistics samples, behind the API management gateway''s subscription key.
+    activity, recovery and daily-statistics samples, behind the API management gateway''s subscription key.
     Hand-authored from the consumer''s wire shapes (a Python httpx client). The per-operation schemas
     live in the Suunto API Zone developer portal and are not public; only the authorize, token and
     subscription-key behavior is documented at https://apizone.suunto.com/how-to-start. Every other
@@ -285,6 +285,46 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/ActivitySample'
+        '400':
+          description: Missing or malformed window, or a window longer than the limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Gateway rejection (subscription key or access token)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+        '429':
+          description: Rate limited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+  /247samples/recovery:
+    get:
+      operationId: ListRecoverySamples
+      description: 'Recovery samples with timestamp in [from, to] (epoch milliseconds), oldest first, as a
+        top-level array. A window longer than the vendor limit is a 400.'
+      x-mockingbird:
+        supported: true
+        parity:
+          enabled: true
+          safe: true
+      parameters:
+      - $ref: '#/components/parameters/From'
+      - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: Samples
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RecoverySample'
         '400':
           description: Missing or malformed window, or a window longer than the limit
           content:
@@ -625,6 +665,23 @@ components:
             EnergyConsumption:
               type: number
             HRV:
+              type: number
+    RecoverySample:
+      type: object
+      required:
+      - timestamp
+      - entryData
+      properties:
+        timestamp:
+          type: integer
+          description: Epoch milliseconds
+        entryData:
+          type: object
+          additionalProperties: true
+          properties:
+            Balance:
+              type: number
+            StressState:
               type: number
     DailyStatistic:
       type: object

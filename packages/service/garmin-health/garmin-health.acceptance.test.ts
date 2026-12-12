@@ -674,6 +674,47 @@ describe("the Health API (behaviors 4-12)", () => {
     expect((await runtime.fetch(new Request(callback))).status).toBe(401)
   })
 
+  test("one activity by activityId or summaryId, as seeded plus userId", async () => {
+    const { consumer } = harness()
+    const activity = await consumer.activity(9001)
+    expect(activity).toMatchObject({
+      userId: "garmin-user-1",
+      summaryId: "act-1",
+      activityId: 9001,
+      activityType: "RUNNING",
+      durationInSeconds: 1800,
+    })
+    expect(await consumer.activity("act-1")).toEqual(activity)
+    // Another type's summaryId is not an activity, and an unknown id is a 404.
+    expect(await consumer.activity("sleep-1")).toBeUndefined()
+    expect(await consumer.activity(404404)).toBeUndefined()
+  })
+
+  test("one activity is the token user's only; no token is 401 and the generic route still works", async () => {
+    const { runtime, consumer, admin } = harness()
+    await admin("/users", [{ userId: "garmin-user-2" }])
+    await admin("/summaries", [
+      {
+        userId: "garmin-user-2",
+        type: "activities",
+        data: { summaryId: "act-2", activityId: 9002, startTimeInSeconds: DAY },
+      },
+    ])
+    expect(await consumer.activity(9002)).toBeUndefined()
+    const response = await get(runtime, "/wellness-api/rest/activities/9001")
+    expect(response.status).toBe(401)
+    expect(await response.json()).toMatchObject({ error: "unauthorized" })
+    // The one-segment callback route keeps answering for /wellness-api/rest/activities.
+    expect(
+      (
+        await get(
+          runtime,
+          `/wellness-api/rest/activities?uploadStartTimeInSeconds=${DAY}&uploadEndTimeInSeconds=${DAY + 1}&token=nope`,
+        )
+      ).status,
+    ).toBe(401)
+  })
+
   test("backfill request validation: bad bounds are 400, an unknown type 404", async () => {
     const { runtime } = harness()
     const call = (type: string, query: string) =>

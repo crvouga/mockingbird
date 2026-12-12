@@ -2,9 +2,9 @@
 
 Generated from `openapi.yaml`; do not edit by hand.
 
-- operations in spec: **8**
-- supported by the emulator: **8**
-- parity enabled: **7**
+- operations in spec: **9**
+- supported by the emulator: **9**
+- parity enabled: **8**
 
 | operationId | route | emulator | parity | notes |
 | --- | --- | --- | --- | --- |
@@ -14,5 +14,6 @@ Generated from `openapi.yaml`; do not edit by hand.
 | `GetProfile` | `GET /1/user/{userId}/profile.json` | ✅ supported | ✅ |  |
 | `ListActivityLogs` | `GET /1/user/{userId}/activities/list.json` | ✅ supported | ✅ |  |
 | `GetDailyActivitySummary` | `GET /1/user/{userId}/activities/date/{date}.json` | ✅ supported | ✅ |  |
+| `GetActivityLog` | `GET /1/user/{userId}/activities/{logId}.json` | ✅ supported | ✅ |  |
 | `GetSleepByDate` | `GET /1/user/{userId}/sleep/date/{date}.json` | ✅ supported | ✅ |  |
 | `GetSleepByDateV12` | `GET /1.2/user/{userId}/sleep/date/{date}.json` | ✅ supported | ✅ |  |
