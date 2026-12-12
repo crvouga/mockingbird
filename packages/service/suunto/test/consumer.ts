@@ -223,7 +223,7 @@ export class SuuntoClient {
   }
 
   sleep(from: number, to: number, days = 20) {
-    return this.chunked<{ timestamp: number; entryData: Record<string, unknown> }>(
+    return this.chunked<{ timestamp: string; entryData: Record<string, unknown> }>(
       "/247samples/sleep",
       (a, b) => ({ from: String(a), to: String(b) }),
       windows(from, to, days),
@@ -231,7 +231,7 @@ export class SuuntoClient {
   }
 
   activity(from: number, to: number, days = 20) {
-    return this.chunked<{ timestamp: number; entryData: Record<string, unknown> }>(
+    return this.chunked<{ timestamp: string; entryData: Record<string, unknown> }>(
       "/247samples/activity",
       (a, b) => ({ from: String(a), to: String(b) }),
       windows(from, to, days),
@@ -239,7 +239,7 @@ export class SuuntoClient {
   }
 
   recovery(from: number, to: number, days = 20) {
-    return this.chunked<{ timestamp: number; entryData: Record<string, unknown> }>(
+    return this.chunked<{ timestamp: string; entryData: Record<string, unknown> }>(
       "/247samples/recovery",
       (a, b) => ({ from: String(a), to: String(b) }),
       windows(from, to, days),

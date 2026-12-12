@@ -22,6 +22,8 @@ const base = "http://suunto.test"
 const redirectUri = "http://localhost:8000/callback"
 const DAY = 86_400_000
 const T0 = Date.UTC(2026, 8, 1)
+/** A sample's wire timestamp: ISO 8601 in UTC with milliseconds and a `+00:00` offset. */
+const iso = (ms: number) => new Date(ms).toISOString().replace("Z", "+00:00")
 const REAL_NOW = Date.UTC(2026, 8, 20)
 
 const workout = (
@@ -441,7 +443,7 @@ describe("8-10 24/7 samples", () => {
   test("sleep: the samples inside the window; an empty window is []", async () => {
     const consumer = setup().make({ accessToken: DEFAULT_ACCESS_TOKEN })
     const samples = await consumer.sleep(...range)
-    expect(samples.map((s) => s.timestamp)).toEqual([T0 + 2 * DAY, T0 + 3 * DAY])
+    expect(samples.map((s) => s.timestamp)).toEqual([iso(T0 + 2 * DAY), iso(T0 + 3 * DAY)])
     expect(samples[0]?.entryData).toMatchObject({ Duration: 27000, IsNap: false })
     expect(await consumer.sleep(T0 + 5 * DAY, T0 + 8 * DAY)).toEqual([])
   })
@@ -449,7 +451,7 @@ describe("8-10 24/7 samples", () => {
   test("activity: a top-level array in timestamp order", async () => {
     const consumer = setup().make({ accessToken: DEFAULT_ACCESS_TOKEN })
     const samples = await consumer.activity(...range)
-    expect(samples.map((s) => s.timestamp)).toEqual([T0 + 2 * DAY, T0 + 4 * DAY])
+    expect(samples.map((s) => s.timestamp)).toEqual([iso(T0 + 2 * DAY), iso(T0 + 4 * DAY)])
     expect(samples[1]?.entryData).toEqual({ HR: 61, StepCount: 12 })
   })
 
@@ -457,12 +459,54 @@ describe("8-10 24/7 samples", () => {
     const consumer = setup().make({ accessToken: DEFAULT_ACCESS_TOKEN })
     const samples = await consumer.recovery(...range)
     expect(samples).toEqual([
-      { timestamp: T0 + 1 * DAY, entryData: { Balance: 0.91, StressState: 0 } },
-      { timestamp: T0 + 6 * DAY, entryData: { Balance: 0.42, StressState: 2 } },
+      { timestamp: iso(T0 + 1 * DAY), entryData: { Balance: 0.91, StressState: 0 } },
+      { timestamp: iso(T0 + 6 * DAY), entryData: { Balance: 0.42, StressState: 2 } },
     ])
     // `to` is exclusive and `from` inclusive, as for sleep and activity.
     expect(await consumer.recovery(T0 + 1 * DAY, T0 + 6 * DAY)).toHaveLength(1)
     expect(await consumer.recovery(T0 + 7 * DAY, T0 + 9 * DAY)).toEqual([])
+  })
+
+  test("every sample route gives timestamp as ISO 8601 with an offset, as Suunto's 247 export does", async () => {
+    const ctx = setup({
+      activitySamples: [{ timestamp: Date.UTC(2026, 8, 3, 8, 15, 30, 250), entryData: { HR: 70 } }],
+    })
+    const consumer = ctx.make({ accessToken: DEFAULT_ACCESS_TOKEN })
+    const all = [
+      ...(await consumer.sleep(...range)),
+      ...(await consumer.activity(...range)),
+      ...(await consumer.recovery(...range)),
+    ]
+    expect(all.length).toBeGreaterThan(0)
+    for (const sample of all)
+      expect(sample.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}\+00:00$/)
+    expect((await consumer.activity(...range)).map((s) => s.timestamp)).toEqual([
+      "2026-09-03T08:15:30.250+00:00",
+    ])
+  })
+
+  test("a sample may be seeded with an ISO 8601 timestamp; the window still filters by its instant", async () => {
+    const ctx = setup({
+      sleepSamples: [
+        { timestamp: "2026-09-03T01:00:00-07:00", entryData: { Duration: 1 } },
+        { timestamp: T0 + 2 * DAY + DAY / 2, entryData: { Duration: 2 } },
+        { timestamp: "2026-09-05T00:00:00Z", entryData: { Duration: 3 } },
+      ],
+    })
+    const consumer = ctx.make({ accessToken: DEFAULT_ACCESS_TOKEN })
+    expect(await consumer.sleep(T0 + 2 * DAY, T0 + 4 * DAY)).toEqual([
+      { timestamp: "2026-09-03T08:00:00.000+00:00", entryData: { Duration: 1 } },
+      { timestamp: "2026-09-03T12:00:00.000+00:00", entryData: { Duration: 2 } },
+    ])
+    // `to` is exclusive for an ISO-seeded sample too.
+    expect(await consumer.sleep(T0 + 3 * DAY, T0 + 4 * DAY)).toEqual([])
+    expect(await consumer.sleep(T0 + 3 * DAY, T0 + 4 * DAY + 1)).toHaveLength(1)
+    expect(
+      () => new SuuntoAPI({ sleepSamples: [{ timestamp: "2026-09-02T01:00:00", entryData: {} }] }),
+    ).toThrow(/timestamp/)
+    expect(
+      () => new SuuntoAPI({ sleepSamples: [{ timestamp: "yesterday", entryData: {} }] }),
+    ).toThrow(/timestamp/)
   })
 
   test("daily statistics: one entry per Name with Sources[].Samples[]", async () => {
@@ -497,7 +541,11 @@ describe("8-10 24/7 samples", () => {
     expect(windows(T0, T0 + 45 * DAY, 20)).toHaveLength(3)
     // T0 + 40 days is exactly where one chunk ends and the next begins: `to` is exclusive.
     const sleep = await consumer.sleep(T0, T0 + 45 * DAY)
-    expect(sleep.map((s) => s.timestamp)).toEqual([T0 + 2 * DAY, T0 + 3 * DAY, T0 + 40 * DAY])
+    expect(sleep.map((s) => s.timestamp)).toEqual([
+      iso(T0 + 2 * DAY),
+      iso(T0 + 3 * DAY),
+      iso(T0 + 40 * DAY),
+    ])
     expect(consumer.skipped).toEqual([])
   })
 
@@ -696,8 +744,8 @@ describe("15 namespaces", () => {
     expect(await consumer("a").sleep(T0, T0 + 10 * DAY)).toHaveLength(3)
     expect(await consumer("a").recovery(T0, T0 + 10 * DAY)).toHaveLength(2)
     expect(await consumer("b").recovery(T0, T0 + 10 * DAY)).toEqual([
-      { timestamp: T0 + 1 * DAY, entryData: { Balance: 0.91, StressState: 0 } },
-      { timestamp: T0 + 6 * DAY, entryData: { Balance: 0.42, StressState: 2 } },
+      { timestamp: iso(T0 + 1 * DAY), entryData: { Balance: 0.91, StressState: 0 } },
+      { timestamp: iso(T0 + 6 * DAY), entryData: { Balance: 0.42, StressState: 2 } },
     ])
     expect(await consumer("b").sleep(T0, T0 + 10 * DAY)).toHaveLength(2)
     await call("b", "/__admin/reset", { method: "POST" })
