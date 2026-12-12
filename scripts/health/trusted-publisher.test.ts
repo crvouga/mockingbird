@@ -62,7 +62,8 @@ describe("publisherGap", () => {
         github({
           claims: {
             repository: "crvouga-organization/mockingbird",
-            workflow_ref: "crvouga-organization/mockingbird/.github/workflows/ci.yml@refs/heads/main",
+            workflow_ref:
+              "crvouga-organization/mockingbird/.github/workflows/ci.yml@refs/heads/main",
           },
         }),
       ]),

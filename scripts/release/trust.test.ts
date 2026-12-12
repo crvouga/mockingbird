@@ -16,7 +16,10 @@ describe("local seed trust reconciliation", () => {
       { ...config, permissions: ["createStagedPackage"] },
       { ...config, environment: "production" },
       { ...config, claims: { ...config.claims, workflow_ref: { file: "other.yml" } } },
-      { ...config, claims: { ...config.claims, repository: "crvouga-organization/mockingbird-extra" } },
+      {
+        ...config,
+        claims: { ...config.claims, repository: "crvouga-organization/mockingbird-extra" },
+      },
     ]) {
       expect(hasReleasePublisher(JSON.stringify([other]))).toBe(false)
     }

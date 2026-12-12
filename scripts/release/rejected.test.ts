@@ -64,5 +64,12 @@ test("the latest failed main release supplies the bounded refresh set", async ()
   expect([...result]).toEqual([alpha, beta])
   expect(calls[0]).toContain("ci.yml")
   expect(calls[0]).toContain("main")
-  expect(calls[1]).toEqual(["run", "view", "42", "--repo", "crvouga-organization/mockingbird", "--log-failed"])
+  expect(calls[1]).toEqual([
+    "run",
+    "view",
+    "42",
+    "--repo",
+    "crvouga-organization/mockingbird",
+    "--log-failed",
+  ])
 })
