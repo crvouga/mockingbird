@@ -231,6 +231,7 @@ export class FitbitAPI implements FetchAPI {
         GetProfile: (c) => this.profile(c),
         ListActivityLogs: (c) => this.listActivityLogs(c),
         GetDailyActivitySummary: (c) => this.dailySummary(c),
+        GetActivityLog: (c) => this.activityLog(c),
         GetSleepByDate: (c) => this.sleepByDate(c),
         GetSleepByDateV12: (c) => this.sleepByDate(c),
       }),
@@ -558,6 +559,17 @@ export class FitbitAPI implements FetchAPI {
         sort,
       },
     })
+  }
+  private activityLog(c: OperationContext): Response {
+    const session = this.session(c, "activity")
+    if ("response" in session) return session.response
+    const logId = c.params.logId ?? ""
+    const stored = /^\d+$/.test(logId)
+      ? this.activityLogs.get(`${session.grant.userId}:${Number(logId)}`)
+      : undefined
+    return stored
+      ? jsonRes(200, { activityLog: stored.log })
+      : fitbitError(404, "not_found", `The resource with id ${logId} was not found.`)
   }
   private dailySummary(c: OperationContext): Response {
     const session = this.session(c, "activity")

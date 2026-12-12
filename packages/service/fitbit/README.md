@@ -46,6 +46,7 @@ Run `mockingbird-fitbit serve --port 12141`. Fitbit publishes no JS SDK and the 
 | `POST /oauth2/revoke` | Basic client auth (or, for a `type: "client"` app, an optional body `client_id`), form `token=<access or refresh token>`. 200; every token of that user for the client is gone. |
 | `GET /1/user/{-\|encodedId}/profile.json` | `{ user: { encodedId, displayName, ... } }`. Scope `profile`. |
 | `GET /1/user/-/activities/list.json` | `afterDate` (with `sort=asc`) or `beforeDate` (with `sort=desc`), `limit` (1 to 100), `offset`. Scope `activity`. |
+| `GET /1/user/{-\|encodedId}/activities/{logId}.json` | `{ activityLog: {...} }`, the seeded log with that `logId`. Scope `activity`. An unknown `logId`, a non-numeric one or another user's log is 404 `not_found`. `list.json` and `date/{date}.json` keep their own routes. |
 | `GET /1/user/-/activities/date/{date}.json` | `{ activities, goals, summary }`. Scope `activity`. |
 | `GET /1/user/-/sleep/date/{date}.json` and `/1.2/...` | `{ sleep, summary }`. Scope `sleep`. Both path versions serve the same data. |
 
@@ -80,6 +81,7 @@ Nothing here was observed against a live Fitbit account (the legacy API has no s
 - the `afterDate`/`sort` pairing rules and the `limit` 1 to 100 bound being enforced as 400 `validation`;
 - `/1/` and `/1.2/` sleep serving identical data, including `levels.summary` stage totals;
 - revoke answering 200 `{}` and an unknown token also 200 (RFC 7009), an unknown user id in the path answering 403;
+- `GET /1/user/-/activities/{logId}.json`: the reference documents only the `.tcx` download and `/workout-summary` per log, not a JSON log by id. The `activityLog` wrapper is inferred from the Create Activity Log response, and the 404 `not_found` envelope from the error-messages guide. Open Wearables does not call this route;
 - the 429 body and header set, and the defaults for profile, goals and an empty day.
 
 ## Oracle and tests
@@ -88,7 +90,7 @@ Nothing here was observed against a live Fitbit account (the legacy API has no s
 
 ## Deliberately not modelled
 
-Intraday time series, heart-rate and SpO2 time series, devices, friends, subscriptions and webhooks, writes (create log, goals), the implicit and client-credentials grants, `GET /1/user/-/activities/{id}.json` (not a documented per-user route), the TCX download, the Google Health API, a consent UI (consent is decided by the `consent` control and the browser is only redirected), the `#_=_` fragment the vendor appends to the redirect, rate-limit accounting (limits are only scripted through presets), real health data and device pairing.
+Intraday time series, heart-rate and SpO2 time series, devices, friends, subscriptions and webhooks, writes (create log, goals), the implicit and client-credentials grants, the TCX download, the Google Health API, a consent UI (consent is decided by the `consent` control and the browser is only redirected), the `#_=_` fragment the vendor appends to the redirect, rate-limit accounting (limits are only scripted through presets), real health data and device pairing.
 
 ## API
 
